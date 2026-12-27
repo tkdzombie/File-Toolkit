@@ -27,6 +27,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case outline
     case officeFormat
     case officeSlim
+    case officeAssembly
     var id: Self { self }
 
     static let grid: [[Tool]] = [
@@ -103,6 +104,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .outline: return Info("书签目录", "bookmark", .orange, "按文件名或自定义标题生成 PDF 一级书签", direct: false)
         case .officeFormat: return Info("格式互转", "arrow.triangle.2.circlepath", .blue, "按文件批量转换新版、旧版 Office 和 OpenDocument，保留可编辑内容", direct: false)
         case .officeSlim: return Info("文档瘦身","doc.zipper",.green,"压缩 Word、Excel、PPT 中的照片和插图，保留原格式")
+        case .officeAssembly: return Info("文档拆合","rectangle.2.swap",.blue,"多份同类文件合并，单份 Word 按章、PPT 按页、Excel 按表拆分")
         }
     }
     var title: String { info.title }
@@ -124,11 +126,12 @@ enum Tool: String, CaseIterable, Identifiable {
     var imageOutput: Bool { self == .raster || self == .longImage }
     var perPageOnly: Bool { self == .raster || self == .resize || self == .cutout }
     var printable: Bool { pdfOutput && self != .protect }
-    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .officeSlim, .highlights].contains(self) }
+    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .officeSlim, .officeAssembly, .highlights].contains(self) }
+    var readsOfficeDirectly:Bool { self == .extract || self == .officeAssembly }
     var inputTypes: [String] {
         if self == .edit { return ["pdf"] + Self.documents }
         if self == .officeFormat { return Self.office }
-        if self == .officeSlim { return OfficeParts.extensions }
+        if self == .officeSlim || self == .officeAssembly { return OfficeParts.extensions }
         if self == .extract { return ["pdf"] + OfficeParts.extensions }
         return self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
@@ -151,6 +154,9 @@ enum Tool: String, CaseIterable, Identifiable {
     }
     static func shouldRun(_ request: Tool?, files: [URL]) -> Bool {
         let tool = resolved(request, files: files)
+        if tool == .officeAssembly {
+            return Set(files).count>1 && Set(files.map { $0.pathExtension.lowercased() }).count==1
+        }
         return tool.canRunDirectly && !(tool == .organize && files.count == 1)
     }
 }

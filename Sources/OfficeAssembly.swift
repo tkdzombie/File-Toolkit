@@ -4,7 +4,7 @@ import Foundation
 /// embedded in an output, and no intermediate PDF is used for reconstruction.
 enum OfficeAssembly {
     enum Division:Equatable {
-        case headings(Int),sections,breaks
+        case automatic,headings(Int),sections,breaks
         case every(Int),ranges(String)
 
         func groups(_ count:Int) throws -> [[Int]] {
@@ -58,7 +58,7 @@ enum OfficeAssembly {
         }
     }
 
-    static func merge(_ files:[URL],to target:URL) throws {
+    static func merge(_ files:[URL],to target:URL,progress:(Int,Int)->Void={_,_ in}) throws {
         try Task.checkCancellation()
         let stamps=try inputs(files,target:target)
         guard files.count>=2,files[0].pathExtension.lowercased()==target.pathExtension.lowercased() else {
@@ -73,22 +73,25 @@ enum OfficeAssembly {
             let composer=WordAssembly()
             for (i,file) in files.enumerated() {
                 try Task.checkCancellation()
+                progress(i+1,files.count)
                 let doc=try WordParts(file)
                 try composer.append(doc.all,source:doc,final:i==files.count-1)
             }
             try composer.save(to:stage)
         case "pptx":
             let deck=SlideAssembly()
-            for file in files {
+            for (i,file) in files.enumerated() {
                 try Task.checkCancellation()
+                progress(i+1,files.count)
                 let doc=try SlideParts(file)
                 try deck.append(doc,indices:Array(doc.slides.indices))
             }
             try deck.save(to:stage)
         case "xlsx":
             let book=BookAssembly()
-            for file in files {
+            for (i,file) in files.enumerated() {
                 try Task.checkCancellation()
+                progress(i+1,files.count)
                 let source=try BookParts(file)
                 try book.append(source,indices:Array(source.tabs.indices))
             }
@@ -104,7 +107,7 @@ enum OfficeAssembly {
         switch file.pathExtension.lowercased() {
         case "docx":
             let doc=try WordParts(file)
-            let parts=try doc.divided(by:division)
+            let parts=try doc.divided(by:division == .automatic ? doc.suggested : division)
             return Plan(labels:parts.map(\.title)) { index,target in
                 let composer=WordAssembly()
                 try composer.append(parts[index],source:doc,final:true)

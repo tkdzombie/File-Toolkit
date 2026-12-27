@@ -55,6 +55,22 @@ import SwiftUI
             }
             return page
         }
+        let joined=try await load(.officeAssembly,files:["A","B"].map { samples.appendingPathComponent("word-assembly/"+$0+".docx") })
+        await desk.prepareAssembly()
+        try await capture(Editor(tool:.officeAssembly,page:joined),"assembly-merge")
+        try await capture(Editor(tool:.officeAssembly,page:joined),"assembly-merge-night",dark:true,w:1020,h:674)
+        let word=try await load(.officeAssembly,files:[samples.appendingPathComponent("word-assembly/combined.docx")])
+        await desk.prepareAssembly()
+        desk.toggleAssembly(0)
+        try await capture(Editor(tool:.officeAssembly,page:word),"assembly-chapters")
+        desk.options.assembly.word = .breaks
+        await desk.prepareAssembly()
+        try await capture(Editor(tool:.officeAssembly,page:word),"assembly-missing",dark:true)
+        let slides=try await load(.officeAssembly,files:[samples.appendingPathComponent("slide-assembly/combined.pptx")])
+        desk.options.assembly.custom=true
+        desk.options.assembly.ranges="1,2-3,4"
+        await desk.prepareAssembly()
+        try await capture(Editor(tool:.officeAssembly,page:slides),"assembly-slides")
         let p = try await load(.organize,files:[doc])
         guard let map = try PageText(p) else { throw DeskError("文字") }
         desk.selection = map.word(at:.init(x:0.107,y:0.055))
@@ -166,6 +182,7 @@ import SwiftUI
             switch tool {
             case .officeFormat,.word: files = ["native.docx"]
             case .officeSlim: files = ["slim.docx"]
+            case .officeAssembly: files = ["book-assembly/joined.xlsx"]
             case .extract: files = ["slim.docx","slim.xlsx","slim.pptx","placed.pdf"]
             case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
             case .form: files = ["filled.pdf"]
@@ -177,6 +194,12 @@ import SwiftUI
             default: files = ["材料.pdf"]
             }
             let page = try await load(tool,files:files.map { samples.appendingPathComponent($0) })
+            if tool == .officeAssembly {
+                await desk.prepareAssembly()
+                desk.options.assembly.freeze=true
+                guard desk.assemblyInfo?.parts.count==4 else { throw DeskError("拆合预览失效") }
+                desk.toggleAssembly(2)
+            }
             if tool == .extract {
                 await desk.prepareMedia()
                 guard let first=desk.media?.included.first else { throw DeskError("没有图片预览") }

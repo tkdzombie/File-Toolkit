@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum ToolGroup: String, CaseIterable, Identifiable {
-    case common = "常用", pdf = "PDF", convert = "转换", image = "图片与识别", review = "审阅"
+    case common = "常用", pdf = "PDF", convert = "转换", office = "Office", image = "图片与识别", review = "审阅"
     var id: Self { self }
     var items: [Tool] {
         switch self {
         case .common: return Tool.grid.flatMap { $0 }
         case .pdf: return [.organize, .edit, .split, .crop, .join, .layout, .slice, .compress, .mark, .searchable, .protect, .extract, .annotate, .redact]
         case .convert: return [.word, .photo, .docx, .xlsx, .pptx, .raster, .longImage, .text, .csv, .markdown, .html, .rtf, .officeFormat, .officeSlim]
+        case .office: return [.officeAssembly, .officeSlim, .officeFormat, .word, .extract, .docx, .xlsx, .pptx, .compare, .visual]
         case .review: return [.edit, .find, .compare, .visual, .form, .annotate, .highlights, .redact, .outline, .mark, .protect, .clean, .searchable]
         case .image: return [.photo, .scan, .resize, .cutout, .cards, .raster, .longImage, .crop, .extract, .text, .searchable, .docx, .xlsx, .codes]
         }
@@ -55,6 +56,12 @@ extension Tool {
         case .docx: return ["识别文档", "图片转word"]
         case .officeFormat: return ["doc转docx","xls转xlsx","ppt转pptx","docx转doc","xlsx转xls","pptx转ppt","odt","ods","odp","Office","批量改格式"]
         case .officeSlim: return ["Word压缩","压缩Word","Excel压缩","压缩Excel","PPT压缩","压缩PPT","Office压缩","压缩文档","文件瘦身","图片压缩","压缩插图","docx压缩","xlsx压缩","pptx压缩"]
+        case .officeAssembly:
+            var aliases=["按标题拆分","批量分表","按章节拆分","合并工作簿"]
+            for name in ["Word","Excel","PPT","Office","docx","xlsx","pptx","文档","表格","幻灯片","工作表"] {
+                aliases+=["合并\(name)","拆分\(name)","\(name)合并","\(name)拆分","\(name)拆合"]
+            }
+            return aliases
         case .extract: return ["导出图片","嵌入图片","导出插图","批量保存图片","提取原图","图片去重"] +
             ["Word","Excel","PPT","PDF","docx","xlsx","pptx"].flatMap { [$0+"提取图片",$0+"导出图片",$0+"提取原图"] }
         default: return []

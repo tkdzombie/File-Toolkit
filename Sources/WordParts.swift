@@ -132,6 +132,15 @@ final class WordParts {
         return title.isEmpty ? nil : title
     }
 
+    var suggested:OfficeAssembly.Division {
+        if blocks.lazy.compactMap({ self.heading($0,maxLevel:1) }).prefix(2).count>=2 { return .headings(1) }
+        if blocks.contains(where:{ $0.first("w:pPr")?.first("w:sectPr") != nil }) { return .sections }
+        if blocks.contains(where:{ $0.first("w:pPr")?.first("w:pageBreakBefore") != nil ||
+            $0.descendants("w:br").contains(where:{ $0["w:type"]=="page" }) }) { return .breaks }
+        if blocks.lazy.compactMap({ self.heading($0,maxLevel:2) }).prefix(2).count>=2 { return .headings(2) }
+        return .headings(1)
+    }
+
     func divided(by division:OfficeAssembly.Division) throws -> [Piece] {
         var starts=[0],labels=[String](),elements=[PartXML]()
         func boundary() {
@@ -140,7 +149,7 @@ final class WordParts {
         for block in blocks {
             try Task.checkCancellation()
             switch division {
-            case .every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
+            case .automatic,.every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
             case .sections:
                 elements.append(block)
                 if block.first("w:pPr")?.first("w:sectPr") != nil { boundary() }
@@ -169,7 +178,7 @@ final class WordParts {
         if starts.last==elements.count { starts.removeLast() }
         guard starts.count>1 else {
             switch division {
-            case .every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
+            case .automatic,.every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
             case .headings: throw DeskError("未找到两个符合条件的标题。请选择其他标题级别或分节拆分。")
             case .sections: throw DeskError("未找到分节符，可改按标题或手动分页符拆分。")
             case .breaks: throw DeskError("未找到手动分页符。自动换页的文档可按标题拆分，或转为 PDF 后按页拆分。")

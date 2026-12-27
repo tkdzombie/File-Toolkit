@@ -37,7 +37,6 @@ struct PageMenu: View {
 
 struct PageBoard:View {
     @EnvironmentObject var desk:Desk
-    @LocalState private var dropID:UUID?
     @LocalState private var number = ""
     @FocusState private var jumpFocused:Bool
     @LocalState private var compact = false
@@ -89,6 +88,8 @@ struct PageBoard:View {
                             tile(i,item,checked:included.contains(i),showSource:showSource).id(item.id)
                         }
                     }.padding(16)
+                }.ordering(.board,enabled:desk.pages.count>1 && desk.busy==nil) { source,target in
+                    if let j=desk.pages.firstIndex(where:{ $0.id==target }) { desk.moveBatch(source,to:j) }
                 }.onAppear {
                     if let id = desk.selected, desk.index > 0 { proxy.scrollTo(id,anchor:.center) }
                 }.onChange(of:desk.selected) { _,id in
@@ -123,7 +124,7 @@ struct PageBoard:View {
         .background(checked ? Color.linkInk.opacity(0.11) : Color.paperBG.opacity(0.65),in:RoundedRectangle(cornerRadius:10))
         .overlay {
             RoundedRectangle(cornerRadius:10)
-                .strokeBorder(Color.linkInk.opacity(dropID == item.id ? 1 : active ? 0.84 : checked ? 0.42 : 0),lineWidth:dropID == item.id ? 3 : 1.6)
+                .strokeBorder(Color.linkInk.opacity(active ? 0.84 : checked ? 0.42 : 0),lineWidth:1.6)
         }
         .overlay(alignment:.topTrailing) {
             if let name = item.chapter {
@@ -136,13 +137,7 @@ struct PageBoard:View {
         .onTapGesture { desk.clickPage(i,modifiers:NSEvent.modifierFlags) }
         .help("\(item.sourceDescription(file))\n双击预览，拖动排序")
         .accessibilityLabel("第 \(i+1) 页，\(label)")
-        .draggable(item.id.uuidString)
-        .dropDestination(for:String.self) { items, _ in
-            guard let dragged = items.first.flatMap(UUID.init(uuidString:)),
-                  desk.pages.contains(where:{ $0.id == dragged }) else { return false }
-            desk.moveBatch(dragged,to:i)
-            return true
-        } isTargeted: { over in dropID = over ? item.id : nil }
+        .orderItem(item.id)
         .overlay(alignment:.topLeading) {
             Button { desk.togglePage(i) } label:{
                 Image(systemName:checked ? "checkmark.circle.fill" : "circle")

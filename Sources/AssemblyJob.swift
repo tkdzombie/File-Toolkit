@@ -1,0 +1,156 @@
+import Foundation
+
+struct AssemblyOptions:Equatable {
+    enum Action { case automatic,merge,split }
+    enum WordRule:String,CaseIterable {
+        case automatic="自动识别",headings="按标题",sections="按分节符",breaks="按手动分页符"
+    }
+    var action=Action.automatic
+    var word=WordRule.automatic
+    var level=1
+    var step=1
+    var custom=false
+    var ranges=""
+    var freeze=false
+
+    func splits(_ count:Int) -> Bool { action == .split || action == .automatic && count==1 }
+    func rule(_ kind:String) -> OfficeAssembly.Division {
+        if kind != "docx" { return custom ? .ranges(ranges):.every(step) }
+        switch word {
+        case .automatic: return .automatic
+        case .headings: return .headings(level)
+        case .sections: return .sections
+        case .breaks: return .breaks
+        }
+    }
+    var layout:Self { var value=self; value.freeze=false; return value }
+}
+
+struct AssemblyInfo {
+    struct Part:Equatable,Identifiable {
+        let id:Int
+        let source:URL
+        let index:Int
+        let title:String
+        let name:String
+    }
+    let files:[URL]
+    let details:[URL:String]
+    let layout:AssemblyOptions
+    let parts:[Part]
+    var selected:Set<Int>
+    private let input:InputSnapshot
+
+    static func makePart(_ file:URL,title:String,position:Int,index:Int,many:Bool) -> Part {
+        let stem=file.deletingPathExtension().lastPathComponent
+        let label=title.isEmpty ? stem:title
+        let prefix=many && !title.isEmpty ? String(stem.prefix(22))+"-":""
+        let name=String(format:"%03ld-",position+1)+OfficeAssembly.safeName(prefix+label)+"."+file.pathExtension.lowercased()
+        return Part(id:position,source:file,index:index,title:label,name:name)
+    }
+
+    init(_ job:ExportJob) throws {
+        input=try InputSnapshot(job.pages)
+        let files=try job.assemblySources(allowSingle:true)
+        self.files=files
+        let layout=job.options.assembly.layout
+        self.layout=layout
+        let kind=job.suffix
+        var names=[Part](),details=[URL:String]()
+        for file in files {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                if job.splitsOffice {
+                    let plan=try OfficeAssembly.plan(file,by:layout.rule(kind))
+                    guard plan.labels.count+names.count<=1000 else { throw DeskError("每批最多拆成 1,000 份。") }
+                    for (i,label) in plan.labels.enumerated() {
+                        names.append(Self.makePart(file,title:label,position:names.count,index:i,many:files.count>1))
+                    }
+                    details[file]="\(plan.labels.count) 份"
+                } else {
+                    switch kind {
+                    case "docx":
+                        let doc=try WordParts(file)
+                        details[file]="\(doc.root.descendants("w:sectPr").count) 节"
+                    case "pptx":
+                        let doc=try SlideParts(file)
+                        details[file]="\(doc.slides.count) 页"
+                    case "xlsx":
+                        let doc=try BookParts(file)
+                        let hidden=doc.tabs.count-doc.visible.count
+                        details[file]=hidden==0 ? "\(doc.tabs.count) 张表":"\(doc.tabs.count) 张表 · 隐藏 \(hidden)"
+                    default: break
+                    }
+                }
+            }
+        }
+        try input.validate()
+        self.details=details
+        parts=names
+        selected=Set(names.indices)
+    }
+
+    enum Choice { case all,none,invert }
+    mutating func choose(_ choice:Choice) {
+        switch choice {
+        case .all: selected=Set(parts.indices)
+        case .none: selected=[]
+        case .invert: selected.formSymmetricDifference(parts.indices)
+        }
+    }
+    func save(_ job:ExportJob,into dir:URL,progress:(Int,Int)->Void) throws -> [String] {
+        let changed=DeskError("拆分列表已经变化，请检查后重试。")
+        guard try files==job.assemblySources(),job.options.assembly.layout==layout,!selected.isEmpty else { throw changed }
+        try input.validate()
+        var names=[String](),offset=0
+        for file in files {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let plan=try OfficeAssembly.plan(file,by:layout.rule(job.suffix),freeze:job.options.assembly.freeze)
+                for (i,label) in plan.labels.enumerated() {
+                    try Task.checkCancellation()
+                    let expected=Self.makePart(file,title:label,position:offset,index:i,many:files.count>1)
+                    guard parts.indices.contains(offset),parts[offset]==expected else { throw changed }
+                    if selected.contains(offset) {
+                        try autoreleasepool {
+                            progress(names.count+1,selected.count)
+                            try plan.write(i,dir.appendingPathComponent(expected.name))
+                            names.append(expected.name)
+                        }
+                    }
+                    offset+=1
+                }
+            }
+        }
+        guard offset==parts.count,names.count==selected.count else { throw changed }
+        try input.validate()
+        return names
+    }
+}
+
+extension ExportJob {
+    var splitsOffice:Bool { tool == .officeAssembly && options.assembly.splits(bySource.count) }
+    func assemblySources(allowSingle:Bool=false) throws -> [URL] {
+        let sets=bySource
+        let files=sets.compactMap { $0.first.map(original) }
+        guard !files.isEmpty,files.count<=100,Set(files).count==files.count else {
+            throw DeskError("请选择 1 到 100 份不同的原件。")
+        }
+        try OfficeAssembly.validateTypes(files)
+        guard options.range.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              sets.flatMap({ $0.map(\.id) })==pages.map(\.id),sets.allSatisfy({ nativeOffice($0) != nil }) else {
+            throw DeskError("拆合需要完整原件。请清除选页并撤销页面修改，或在「合并整理」中另存 PDF。")
+        }
+        guard allowSingle || splitsOffice || files.count>=2 else { throw DeskError("再拖入一份同类文件即可合并。") }
+        return files
+    }
+}
+
+extension OfficeAssembly {
+    static func validateTypes(_ files:[URL]) throws {
+        let types=Set(files.map { $0.pathExtension.lowercased() })
+        guard let ext=types.first,types.count==1,OfficeParts.extensions.contains(ext) else {
+            throw DeskError("每次只拆合一种格式，请分别拖入 DOCX、XLSX 或 PPTX。混合文件可用「合并整理」输出 PDF。")
+        }
+    }
+}

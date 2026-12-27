@@ -29,13 +29,14 @@ struct ExportReceipt {
         } else if TextInput.delimited.contains(ext) {
             next = [.xlsx,.word,.mark,.protect]
         } else if files.allSatisfy({ OfficeParts.extensions.contains($0.pathExtension.lowercased()) }) {
-            next = [.word,.officeSlim,.officeFormat,.extract,.organize,.raster,.mark,.protect,.text]
+            let arrange:[Tool]=files.allSatisfy({ $0.pathExtension.lowercased()==ext }) ? [.officeAssembly] : []
+            next = [.word]+arrange+[.officeSlim,.officeFormat,.extract,.organize,.raster,.mark,.protect,.text]
         } else if tool == .extract {
             next = []
         } else {
             next = [.word,.organize,.raster,.mark,.protect,.text]
         }
-        suggestions = next.filter { $0 != tool }
+        suggestions = next.filter { $0 != tool || $0 == .officeAssembly }
     }
 
     func validate() throws {
@@ -80,6 +81,7 @@ extension Desk {
     var followups: [Tool] { hasPendingEdits ? [] : receipt?.suggestions ?? [] }
     func continueWith(_ mode: Tool) {
         guard canReceive, !hasPendingEdits, busy == nil, let receipt, result == receipt.target else { return }
-        load(receipt.files,as:mode,direct:automatic,continuation:receipt)
+        let reassemble=mode == .officeAssembly && tool == .officeAssembly
+        load(receipt.files,as:mode,direct:automatic && !reassemble,continuation:receipt)
     }
 }

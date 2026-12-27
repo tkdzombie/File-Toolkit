@@ -4,6 +4,12 @@ struct Editor: View {
     @EnvironmentObject var desk: Desk
     let tool: Tool
     let page: Sheet
+    private var shortcuts:[Tool] {
+        if tool == .officeAssembly {
+            return [.word,.officeSlim,.officeFormat,.extract,.compare,.visual,.organize]
+        }
+        return [.docx,.raster,.text,.compress,.crop,.split,.join]
+    }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -29,7 +35,7 @@ struct Editor: View {
                           systemImage:tool.symbol).font(.system(size: 15, weight: .semibold))
                 }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().help("切换工具")
                 Spacer()
-                ForEach([Tool.docx, .raster, .text, .compress, .crop, .split, .join]) { option in
+                ForEach(shortcuts) { option in
                     Button { desk.changeTool(option) } label: {
                         VStack(spacing: 4) {
                             Image(systemName: option.symbol).font(.system(size: 16, weight: .medium))
@@ -51,6 +57,8 @@ struct Editor: View {
             HStack(spacing: 0) {
                 if tool == .extract {
                     MediaGallery()
+                } else if tool == .officeAssembly {
+                    AssemblyEditor()
                 } else {
                     if desk.overview {
                         PageBoard()

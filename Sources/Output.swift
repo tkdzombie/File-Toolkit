@@ -57,6 +57,7 @@ enum Grouping: String, CaseIterable, Codable {
 enum PictureFormat: String, CaseIterable, Codable { case jpg = "JPG", png = "PNG" }
 
 struct ExportOptions: Equatable {
+    var assembly=AssemblyOptions()
     var excerpts = ExcerptOptions()
     var delivery = PDFDelivery()
     var officeFamily: OfficeFamily = .modern
@@ -119,13 +120,14 @@ struct ExportJob {
     var review: TextComparison?
     var compressed: CompressionPreview?
     var media: MediaSelection?
+    var assembly:AssemblyInfo?
     var tableRows = [UUID:[[String]]]()
     var areaPageNumber:Int?
 
     var suffix: String {
         switch tool {
         case .docx, .xlsx, .pptx, .csv, .html, .rtf: return tool.rawValue
-        case .officeFormat,.officeSlim:
+        case .officeFormat,.officeSlim,.officeAssembly:
             return pages.first.flatMap { officeOutput($0)?.rawValue } ?? "Office"
         case .markdown: return "md"
         case .text: return "txt"
@@ -139,7 +141,7 @@ struct ExportJob {
         }
     }
     var sizedParts:Bool { tool == .split && options.splitMode == .bytes }
-    var producesFolder: Bool { tool == .extract || sizedParts || groups.count > 1 }
+    var producesFolder: Bool { tool == .extract || splitsOffice || sizedParts || groups.count > 1 }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
     var bySource: [[Sheet]] {
@@ -154,7 +156,7 @@ struct ExportJob {
     var groups: [[Sheet]] {
         guard !pages.isEmpty else { return [] }
         if tool.composite { return options.grouping == .perSource ? bySource : [pages] }
-        if tool.comparison || tool == .highlights { return [pages] }
+        if tool.comparison || tool == .highlights || tool == .officeAssembly { return [pages] }
         if tool == .split { return (try? splitGroups()) ?? [] }
         if tool == .officeFormat || tool == .officeSlim { return bySource }
         if tool.perPageOnly || options.grouping == .perPage { return pages.map { [$0] } }
@@ -169,6 +171,7 @@ struct ExportJob {
         let page = String(format: "%03d", number + 1)
         let label: String
         if tool == .compare { label = stem + "-文字比对" }
+        else if tool == .officeAssembly { label=stem+"-合并" }
         else if tool == .highlights { label = stem + "-重点" }
         else if tool == .visual { label = stem + "-页面比对" }
         else if tool == .codes { label = stem + "-条码" + (options.grouping == .perPage ? "-" + page : "") }
@@ -233,7 +236,7 @@ struct ExportJob {
         if let deliveryIssue { throw DeskError(deliveryIssue) }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
         let fm = FileManager.default
-        let folder = tool == .extract || sizedParts || batches.count > 1
+        let folder = tool == .extract || splitsOffice || sizedParts || batches.count > 1
         var inputs = Set(originals.values)
         for page in pages {
             inputs.insert(page.source)
@@ -247,6 +250,22 @@ struct ExportJob {
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("results", isDirectory: true)
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        if tool == .officeAssembly {
+            let sources=try assemblySources()
+            if splitsOffice {
+                guard let assembly,!assembly.selected.isEmpty else { throw DeskError("请先勾选要导出的文件。") }
+                let names=try assembly.save(self,into:output,progress:progress)
+                try snapshot.validate()
+                let stem=sources.count==1 ? sources[0].deletingPathExtension().lastPathComponent : suffix.uppercased()
+                let published=try location.publish(output,folderName:OfficeAssembly.safeName(stem)+"-拆分")
+                ordered(names)
+                return published
+            }
+            let joined=output.appendingPathComponent("combined."+suffix)
+            try OfficeAssembly.merge(sources,to:joined,progress:progress)
+            try snapshot.validate()
+            return try location.publish(joined,folderName:tool.title)
+        }
         if sizedParts {
             let names = try splitByBytes(batches,in:staging,output:output,progress:progress)
             try snapshot.validate()
@@ -402,7 +421,7 @@ extension ExportJob {
         guard FileManager.default.isWritableFile(atPath: directory.path) else {
             throw DeskError("无法写入“\(directory.lastPathComponent)”。请改选保存位置。")
         }
-        if tool == .extract || sizedParts || batches.count > 1 { return directory }
+        if tool == .extract || splitsOffice || sizedParts || batches.count > 1 { return directory }
         return Self.available(in: directory, name: name(first, number: 0))
     }
 

@@ -118,6 +118,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.selectAll(nil)
         } else if desk.tool == .extract && window.attachedSheet == nil { desk.setMediaChoice(.all) }
+        else if desk.splittingOffice && window.attachedSheet == nil { desk.chooseAssembly(.all) }
         else if desk.overview { desk.selectAllPages() }
         else if window.attachedSheet == nil { (window.firstResponder as? SelectionView)?.selectPage() }
     }
@@ -133,7 +134,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if item.action == #selector(pasteItem) { return window.attachedSheet == nil || window.attachedSheet?.firstResponder is NSTextView }
         if item.action == #selector(selectEverything) {
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
-            return desk.media != nil || desk.overview || window.firstResponder is NSTextView || window.firstResponder is SelectionView
+            return desk.media != nil || desk.overview || desk.splittingOffice || window.firstResponder is NSTextView || window.firstResponder is SelectionView
         }
         if let editor = window.attachedSheet?.firstResponder as? NSTextView {
             if item.action == #selector(undoPage) { return editor.undoManager?.canUndo == true }
@@ -144,6 +145,12 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if item.action == #selector(redoPage) { return !desk.future.isEmpty || window.firstResponder is NSTextView }
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
             || item.action == #selector(makeCode) { return true }
+        if desk.tool == .officeAssembly {
+            if item.action == #selector(runQuick) || item.action == #selector(exportFile) {
+                return !desk.home && (try? desk.job()) != nil
+            }
+            return item.action == #selector(goHome) || item.action == #selector(findInDocument)
+        }
         if desk.tool == .extract {
             if item.action == #selector(runQuick) || item.action == #selector(exportFile) {
                 return desk.media?.included.isEmpty == false

@@ -283,7 +283,6 @@ struct PreviewArea: View {
 struct PageRail: View {
     @EnvironmentObject var desk: Desk
     let page: Sheet
-    @LocalState private var dropID: UUID?
     var body: some View {
         let included = desk.explicitRange
         VStack(spacing: 0) {
@@ -300,6 +299,8 @@ struct PageRail: View {
                             row(i, item, included: included.contains(i)).id(item.id)
                         }
                     }.padding(.horizontal, 9).padding(.bottom, 10)
+                }.ordering(.rail,enabled:desk.pages.count>1 && desk.busy==nil) { source,target in
+                    if let j=desk.pages.firstIndex(where:{ $0.id==target }) { desk.moveBatch(source,to:j) }
                 }.onChange(of: desk.selected, initial:true) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
@@ -341,15 +342,10 @@ struct PageRail: View {
             }
         }.padding(10).frame(maxWidth: .infinity)
             .background(active ? Color.linkInk.opacity(0.105) : .clear, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.linkInk.opacity(dropID == item.id ? 1 : active ? 0.45 : 0), lineWidth: 1.2))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.linkInk.opacity(active ? 0.45 : 0), lineWidth: 1.2))
             .contentShape(Rectangle()).onTapGesture { desk.clickPage(i, modifiers: NSEvent.modifierFlags) }
             .help("\(item.sourceDescription(file))\n拖动排序，按住 ⌘ 点选或 ⇧ 连选")
-            .draggable(item.id.uuidString)
-            .dropDestination(for: String.self) { ids, _ in
-                guard let id = ids.first.flatMap(UUID.init(uuidString:)), desk.pages.contains(where: { $0.id == id }) else { return false }
-                desk.moveBatch(id, to: i)
-                return true
-            } isTargeted: { flag in dropID = flag ? item.id : nil }
+            .orderItem(item.id)
             .contextMenu {
                 Button("复制此页") { desk.duplicate(item.id) }
                 Button("编辑书签") { desk.select(i); desk.changeTool(.outline) }

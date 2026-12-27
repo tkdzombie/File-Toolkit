@@ -16,6 +16,7 @@ struct Excerpt:Identifiable {
     var author=""
     var date:Date?
     var marked=false
+    var target:AnnotationTarget?
     var area:CGRect { regions.reduce(CGRect.null) { $0.union($1) } }
     private static let labels:[String:String] = [
         "Text":"便笺","FreeText":"文本框","Stamp":"图章","Ink":"手写","Line":"直线",
@@ -68,8 +69,9 @@ struct Excerpt:Identifiable {
                 } else { lines=[outer] }
                 guard !lines.isEmpty, lines.allSatisfy({ !$0.isEmpty && limit.contains($0) }) else { continue }
                 let key=Key(page:sheet.id,position:i)
+                let target=AnnotationTarget(note,kind:type,on:sheet)
                 items.append(Excerpt(id:key,title:title,regions:lines,comment:message,
-                                     author:note.userName ?? "",date:note.modificationDate,marked:kind != nil))
+                                     author:note.userName ?? "",date:note.modificationDate,marked:kind != nil,target:target))
             }
         }
         for note in sheet.notes where note.kind.isMarkup && note.regions.allSatisfy(limit.contains) {

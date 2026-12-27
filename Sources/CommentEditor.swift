@@ -50,7 +50,6 @@ struct CommentEditor:View {
     @LocalState private var kind:NoteKind
     @LocalState private var color:NoteColor
     @LocalState private var error:String?
-    @FocusState private var focus:Bool
 
     init(draft:CommentDraft) {
         self.draft=draft
@@ -76,13 +75,7 @@ struct CommentEditor:View {
             }.labelsHidden().pickerStyle(.segmented).onChange(of:kind) { old,new in
                 if color==old.defaultColor { color=new.defaultColor }
             }
-            ZStack(alignment:.topLeading) {
-                TextEditor(text:$text).scrollContentBackground(.hidden).font(.body)
-                    .accessibilityLabel("备注").focused($focus).padding(8)
-                if text.isEmpty { Text("备注（选填）").foregroundStyle(.secondary).padding(13).allowsHitTesting(false) }
-            }
-            .frame(height:116).background(Color.pale,in:RoundedRectangle(cornerRadius:9))
-            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.line))
+            CommentField(text:$text)
             if let message=error ?? CommentDraft.validate(text) {
                 Text(message).font(.callout).foregroundStyle(.red)
             } else if !text.isEmpty && (desk.pages.contains(where:\.covered) || desk.options.delivery.style.imageOnly ||
@@ -99,8 +92,63 @@ struct CommentEditor:View {
                     .help("保存批注 ⌘↩")
             }.controlSize(.large)
         }.padding(22).frame(width:414).background(Color.paperBG)
-            .onAppear { focus=true }
             .onChange(of:text) { error=nil }
+    }
+}
+
+private struct CommentField:View {
+    @Binding var text:String
+    var required=false
+    @FocusState private var focus:Bool
+    var body:some View {
+        ZStack(alignment:.topLeading) {
+            TextEditor(text:$text).scrollContentBackground(.hidden).font(.body)
+                .accessibilityLabel("备注").focused($focus).padding(8)
+            if text.isEmpty {
+                Text(required ? "便笺内容" : "备注（选填）").foregroundStyle(.secondary).padding(13).allowsHitTesting(false)
+            }
+        }
+        .frame(height:116).background(Color.pale,in:RoundedRectangle(cornerRadius:9))
+        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.line))
+        .onAppear { focus=true }
+    }
+}
+
+struct ImportedCommentEditor:View {
+    @EnvironmentObject private var desk:Desk
+    let draft:ImportedDraft
+    @LocalState private var text:String
+    private var required:Bool { draft.entry.target?.kind=="Text" }
+    private var trimmed:String { text.trimmingCharacters(in:.whitespacesAndNewlines) }
+    init(draft:ImportedDraft) {
+        self.draft=draft
+        _text=LocalState(initialValue:draft.entry.target?.contents ?? draft.entry.comment)
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("编辑\(draft.entry.title)").font(.title2.bold())
+            if !draft.entry.quote.isEmpty {
+                Text(verbatim:draft.entry.quote).font(.callout).foregroundStyle(Color.dim).lineLimit(3)
+            }
+            CommentField(text:$text,required:required)
+            if let issue=CommentDraft.validate(trimmed) ?? desk.importedDraft?.issue {
+                Text(issue).font(.callout).foregroundStyle(.red)
+            } else {
+                Text("在副本中保存为纯文本，不沿用原署名。").font(.caption).foregroundStyle(Color.dim)
+            }
+            HStack {
+                Spacer()
+                if desk.busy != nil { ProgressView().controlSize(.small) }
+                Button("取消") { desk.importedDraft=nil }.keyboardShortcut(.cancelAction)
+                Button("保存") { desk.updateImported(draft.entry,text:trimmed,draftID:draft.id) }
+                    .keyboardShortcut(.return,modifiers:.command).buttonStyle(.borderedProminent)
+                    .disabled(trimmed==draft.entry.comment || (required && trimmed.isEmpty) || CommentDraft.validate(trimmed) != nil)
+                    .help("保存批注 ⌘↩")
+            }.controlSize(.large)
+        }.padding(22).frame(width:414).background(Color.paperBG)
+            .disabled(desk.busy != nil)
+            .interactiveDismissDisabled(desk.busy != nil)
+            .onChange(of:text) { if desk.importedDraft?.issue != nil { desk.importedDraft?.issue=nil } }
     }
 }
 

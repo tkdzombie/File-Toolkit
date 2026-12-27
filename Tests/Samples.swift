@@ -36,6 +36,10 @@ enum Samples {
         let reader=try ExcerptTests.annotated(sourceFiles)
         try fm.copyItem(at:reader,to:file("reader.pdf"))
         var excerptPages=try PDFEngine.load(file("reader.pdf"))
+        guard let sticky=try Excerpt.read(excerptPages[0]).first(where:{$0.title=="便笺"})?.target else { throw DeskError("测试便笺缺失") }
+        let updated=try sticky.apply(to:excerptPages,at:0,text:"第二轮\n修改 🖇",file:file("revised.pdf"))
+        guard let highlight=try Excerpt.read(updated[0]).first(where:{$0.marked})?.target else { throw DeskError("测试高亮缺失") }
+        _=try highlight.apply(to:updated,at:0,text:nil,file:file("removed.pdf"))
         var secret=Sheet(source:try ExcerptTests.hidden(sourceFiles))
         secret.notes=[PageNote(kind:.wave,box:.init(x:0.04,y:0.08,width:0.54,height:0.08),color:.red,comment:"报价 & 期限")]
         excerptPages.append(secret)

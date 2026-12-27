@@ -76,6 +76,9 @@ struct ExcerptControls:View {
                         if let local=page.notes.first(where:{ $0.id==entry.id.local }) {
                             IconButton("pencil","编辑批注…") { desk.editComment(local) }
                             IconButton("trash","移除批注") { desk.removeNote(local.id) }
+                        } else if entry.target != nil {
+                            IconButton("pencil","编辑批注…") { desk.editImported(entry) }
+                            IconButton("trash","移除批注") { desk.updateImported(entry,text:nil) }
                         }
                         if !entry.quote.isEmpty || !entry.comment.isEmpty {
                             IconButton("doc.on.doc","拷贝摘录和备注") { desk.copyExcerpt(entry) }
@@ -106,7 +109,8 @@ struct ExcerptControls:View {
                 guard desk.tool == .highlights,desk.current?.id==page.id else { return }
                 loaded=(request,values)
                 let selected=values.filter(desk.options.excerpts.filter.includes)
-                desk.excerptFocus=selected.first { $0.id.local != nil && $0.id.local==desk.activeNote } ?? selected.first
+                desk.excerptFocus=selected.first { $0.id==desk.excerptFocus?.id } ??
+                    selected.first { $0.id.local != nil && $0.id.local==desk.activeNote } ?? selected.first
             } catch {
                 if !Task.isCancelled { issue=error.localizedDescription }
             }

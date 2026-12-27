@@ -441,3 +441,28 @@ assert sheet["E2"].data_type=="s"
 doc=PdfReader(qa/"review.pdf",strict=True)
 assert all("/T" not in item.get_object() for page in doc.pages for item in page["/Annots"])
 print("PASS  cross-file note reports, literal formula, no implicit author, clipped pictures, separate highlights and visible sticky notes")
+
+for version in ("reader","revised","removed"):
+    reader=PdfReader(qa/(version+".pdf"), strict=True)
+    assert len(reader.pages)==2 and "/Annots" not in reader.pages[1]
+    items=[entry.get_object() for entry in reader.pages[0]["/Annots"]]
+    assert len(items)==(3 if version=="removed" else 4)
+    assert items[-1]["/A"]["/URI"]=="https://example.com/"
+    assert items[-2]["/Contents"]=="隐藏内容" and items[-2]["/F"] & 32
+    sticky=items[-3]
+    assert sticky["/Subtype"]=="/Text" and sticky["/Rect"]==[165,195,189,219]
+    if version=="reader":
+        assert sticky["/Contents"]=="独立批注" and sticky["/T"]=="审阅人 A"
+    else:
+        assert sticky["/Contents"]=="第二轮\n修改 🖇" and sticky["/M"].endswith("Z")
+        assert "/T" not in sticky and "/RC" not in sticky
+    if version!="removed":
+        assert items[0]["/Subtype"]=="/Highlight" and items[0]["/T"]=="校对组"
+        assert items[0]["/Contents"]=="=2+2" and items[0]["/QuadPoints"]==[40,455,101,455,40,430,101,430]
+    else:
+        assert all(item["/Subtype"]!="/Highlight" for item in items)
+    if version=="reader":
+        body=[page.get_contents().get_data() for page in reader.pages]
+    else:
+        assert body==[page.get_contents().get_data() for page in reader.pages]
+print("PASS  edited and removed an imported note in a copy, preserving source, page streams, links and hidden comments")

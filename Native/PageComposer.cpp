@@ -262,11 +262,12 @@ int main(int argc, char** argv) {
             QPDF source;
             openSource(source,argv[2]);
             SizeSplit::run(source,argv[2],argv[3],argv[4]);
-        } else if (argc == 5 && std::string(argv[1]) == "review") {
+        } else if (argc == 5 && (std::string(argv[1]) == "review" || std::string(argv[1]) == "revise")) {
             QPDF pdf;
             openSource(pdf,argv[2]);
             std::ifstream plan(argv[3],std::ios::binary);
-            review::apply(pdf,plan);
+            if (std::string(argv[1]) == "review") review::apply(pdf,plan);
+            else review::revise(pdf,plan);
             save(pdf,argv[4]);
         } else if (argc == 4 && std::string(argv[1]) == "clean") cleanDocument(argv[2],argv[3]);
         else if (argc == 4) compose(argv[1], argv[2], argv[3]);

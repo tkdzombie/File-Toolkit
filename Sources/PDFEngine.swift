@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct Sheet: Identifiable {
     private(set) var id = UUID()
-    let source: URL
+    private(set) var source: URL
     let index: Int
     var revision: FileStamp?
     var convertedFrom: (URL, FileStamp)?
@@ -38,6 +38,20 @@ struct Sheet: Identifiable {
     init(source: URL, index: Int = 0) {
         self.source = source
         self.index = index
+    }
+    func revisedSource(_ file:URL,stamp:FileStamp,previous:FileStamp,changed:Bool) -> Sheet {
+        var copy=self
+        copy.id=UUID()
+        copy.source=file
+        copy.revision=stamp
+        copy.parentSource=fileGroup
+        copy.editedIndex=insertedBlank ? nil : originalIndex
+        copy.convertedFrom=convertedFrom ?? (source,previous)
+        if changed {
+            copy.correction=nil
+            copy.tableCorrection=nil
+        }
+        return copy
     }
     func duplicate() -> Self {
         var copy = self

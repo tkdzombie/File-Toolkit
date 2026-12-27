@@ -4,6 +4,10 @@ import PDFKit
 enum NoteExport {
     static func write(_ pages: [Sheet], to url: URL, paper: PaperSize, margin: CGFloat) throws {
         if pages.contains(where: \.covered) { return try rasterize(pages, to: url,paper:paper,margin:margin) }
+        for file in Set(pages.filter(\.isPDF).map(\.source)) {
+            try Task.checkCancellation()
+            try autoreleasepool { try FormDraft.checkSignatures(PDFEngine.openPDF(file)) }
+        }
         let scratch = try Scratch()
         defer { scratch.clean() }
         let source:URL

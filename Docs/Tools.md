@@ -66,6 +66,8 @@
 
 在「导出重点」里点上下箭头定位本页批注。「全部」包含带文字的便笺等批注，「划线高亮」只保留文字标记，「有备注」只取附有说明的条目。有改动时，可用「另存整份 PDF」保存全部页面，摘录筛选和页码只影响报告。
 
+点铅笔可编辑已有便笺、高亮和划线的备注，点垃圾桶可移除标记。每次只修改副本，⌘Z 撤销。改写的备注会保存为纯文本，不沿用原署名。锁定、带回复、内容和位置完全重复或多个页面共用的标记不能直接修改。已签署的文件请使用未签署的原稿。
+
 摘录按[批注的各行坐标](https://developer.apple.com/documentation/pdfkit/pdfannotation/quadrilateralpoints)查找文字，并比较 [PDFium](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/fpdf_edit.h) 在显示和隐藏文字时的渲染结果。无法确认的重叠文字、无文字层的标记会在 Word 中改用局部截图，Excel 和 TXT 会提示图像区域。看不见的批注、被裁掉部分的批注和本次已遮盖的页面会跳过。扁平化的旧标记无法从页面中分离。复杂叠层、非常规坐标或低对比度可能导致漏字。向外发送前请检查摘录，尤其是评论原文与文件名。
 
 可参考 WPS 公开的[标注与导出重点](https://www.wps.cn/learning/course/detail/id/12776.html)和[导出批注](https://www.wps.cn/learning/question/detail/id/332386.html)。

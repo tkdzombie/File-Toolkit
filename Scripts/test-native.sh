@@ -60,6 +60,16 @@ cat > review <<'PLAN'
 PLAN
 ./compose review input.pdf review proof.pdf
 ./compose review proof.pdf review append.pdf
+printf '0 Highlight edit 40 461 154 590 6 8\n校对修改了x' > extra-revision
+printf '0 Highlight edit 40 461 154 590 6 6\n校对修改' > revision
+printf '0 Highlight delete 40 461 154 590 6 0\n修改' > removal
+./compose revise proof.pdf revision revision.pdf
+./compose revise revision.pdf removal removed.pdf
+for pair in 'proof.pdf extra-revision' 'proof.pdf removal' 'revision.pdf revision' 'append.pdf revision'; do
+    read -r source request <<< "$pair"
+    if ./compose revise "$source" "$request" rejected.pdf 2>/dev/null; then exit 1; fi
+    test ! -e rejected.pdf
+done
 head -n 6 review > short-review
 sed 's/Highlight/Unknown/g' review > bad-kind
 sed 's/2 6$/2 20000/' review > bad-size
@@ -88,7 +98,7 @@ done
 if ./compose parts input.pdf 100000 sized 2>/dev/null; then exit 1; fi
 ./compose parts "$qa/filled.pdf" 100000000 copied-form > form.log
 "$q" --check copied-form/0.pdf >/dev/null
-for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf proof.pdf append.pdf; do
+for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf proof.pdf append.pdf revision.pdf removed.pdf; do
     "$q" --check "$path" >/dev/null
 done
 echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits, annotations and forms"

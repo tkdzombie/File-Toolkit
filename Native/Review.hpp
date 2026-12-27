@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ctime>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -117,5 +118,84 @@ inline void apply(QPDF& pdf,std::istream& in) {
     }
     in >> std::ws;
     check(in.eof());
+}
+
+// PDFKit may reorder the array or hide Popup entries. Identify the original
+// using its page, subtype, geometry and exact plain text. Fail closed on ties.
+inline void revise(QPDF& pdf,std::istream& in) {
+    check(pdf.allowModifyAnnotation());
+    size_t index=0, beforeSize=0, afterSize=0;
+    std::string kind, action;
+    in >> index >> kind >> action;
+    check(in.good() && (kind=="Text" || kind=="Highlight" || kind=="Underline" ||
+                        kind=="StrikeOut" || kind=="Squiggly"));
+    auto ll=readPoint(in), ur=readPoint(in);
+    in >> beforeSize >> afterSize;
+    check(in.good() && in.get()=='\n' && beforeSize<=1048576 && afterSize<=16384 &&
+          ((action=="delete" && !afterSize) || (action=="edit" && (kind!="Text" || afterSize))));
+    std::string before(beforeSize,'\0'), after(afterSize,'\0');
+    in.read(before.data(),static_cast<std::streamsize>(beforeSize));
+    in.read(after.data(),static_cast<std::streamsize>(afterSize));
+    check(in.good() && in.peek()==std::char_traits<char>::eof() && after.find('\0')==std::string::npos);
+    auto pages=QPDFPageDocumentHelper::get(pdf).getAllPages();
+    check(index<pages.size());
+    auto page=pages.at(index).getObjectHandle();
+    auto list=page.getKey("/Annots");
+    check(list.isArray());
+    auto target=Obj::newNull();
+    auto close=[](double a,double b){ return std::abs(a-b)<0.001; };
+    for (auto item:list.aitems()) {
+        if (!item.isDictionary() || !item.getKey("/Subtype").isNameAndEquals("/"+kind)) continue;
+        auto rect=item.getKey("/Rect");
+        if (!rect.isRectangle()) continue;
+        auto b=rect.getArrayAsRectangle();
+        if (!close(b.llx,ll.x) || !close(b.lly,ll.y) || !close(b.urx,ur.x) || !close(b.ury,ur.y)) continue;
+        auto contents=item.getKey("/Contents");
+        check(contents.isString() || contents.isNull());
+        if ((contents.isNull() ? std::string() : contents.getUTF8Value())!=before) continue;
+        check(target.isNull());
+        target=item;
+    }
+    check(target.isDictionary() && !target.hasKey("/IRT") && !target.hasKey("/State") &&
+          !target.hasKey("/OC") && (!target.hasKey("/P") || target.getKey("/P").isSameObjectAs(page)));
+    auto unlocked=[](Obj item) {
+        auto flags=item.getKey("/F");
+        return flags.isNull() || (flags.isInteger() && !(flags.getIntValue() & (1|2|32|64|128|512)));
+    };
+    check(unlocked(target));
+    auto popup=target.getKey("/Popup");
+    auto isPopup=[&](Obj item) { return !popup.isNull() && item.isSameObjectAs(popup); };
+    check(popup.isNull() || (popup.isDictionary() && popup.getKey("/Subtype").isNameAndEquals("/Popup") &&
+          popup.getKey("/Parent").isSameObjectAs(target) && unlocked(popup)));
+    auto kept=Obj::newArray();
+    size_t count=0;
+    bool sawPopup=false;
+    for (size_t i=0;i<pages.size();++i) {
+        auto annotations=pages.at(i).getObjectHandle().getKey("/Annots");
+        if (annotations.isNull()) continue;
+        check(annotations.isArray());
+        for (auto item:annotations.aitems()) {
+            check(++count<=1000000 && item.isDictionary());
+            auto reply=item.getKey("/IRT"),parent=item.getKey("/Parent");
+            check(!reply.isSameObjectAs(target) && !isPopup(reply));
+            if (item.isSameObjectAs(target)) { check(i==index); continue; }
+            if (isPopup(item)) { check(i==index && !sawPopup); sawPopup=true; continue; }
+            check(!parent.isSameObjectAs(target) && !isPopup(parent) && !isPopup(item.getKey("/Popup")));
+            if (i==index) kept.appendItem(item);
+        }
+    }
+    if (action=="delete") {
+        page.replaceKey("/Annots",kept);
+    } else {
+        std::time_t now=std::time(nullptr);
+        std::tm utc {};
+        char date[32] {};
+        check(gmtime_r(&now,&utc) && std::strftime(date,sizeof(date),"D:%Y%m%d%H%M%SZ",&utc));
+        target.replaceKey("/M",Obj::newString(date));
+        target.removeKey("/T");
+        target.removeKey("/RC");
+        if (after.empty()) target.removeKey("/Contents");
+        else target.replaceKey("/Contents",Obj::newUnicodeString(after));
+    }
 }
 } // namespace review

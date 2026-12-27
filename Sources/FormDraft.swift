@@ -32,6 +32,10 @@ struct FormDraft: Identifiable {
               !doc.isLocked, !doc.isEncrypted, doc.allowsFormFieldEntry, doc.allowsDocumentChanges else {
             throw DeskError("需要一份完整、允许填写并且未加密的 PDF 表单。")
         }
+        try checkSignatures(doc)
+        return doc
+    }
+    static func checkSignatures(_ doc:PDFDocument) throws {
         if let catalog = doc.documentRef?.catalog {
             var fields: CGPDFDictionaryRef?
             var xfa: CGPDFObjectRef?
@@ -68,7 +72,6 @@ struct FormDraft: Identifiable {
                 throw DeskError("文档已认证，请使用未签署的表单。")
             }
         }
-        return doc
     }
     private static func editable(_ a:PDFAnnotation) throws -> Bool {
         guard a.type == "Widget" else { return false }

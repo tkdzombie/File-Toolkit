@@ -69,6 +69,9 @@ struct Root: View {
             .sheet(item:$desk.commentDraft,onDismiss:desk.resumeQueue) {
                 CommentEditor(draft:$0).environmentObject(desk)
             }
+            .sheet(item:$desk.importedDraft,onDismiss:desk.resumeQueue) {
+                ImportedCommentEditor(draft:$0).environmentObject(desk)
+            }
             .sheet(item:$desk.editText) { draft in
                 if let region = draft.paragraph {
                     ParagraphEditor(draft:draft,region:region).environmentObject(desk)

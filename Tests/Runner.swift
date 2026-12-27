@@ -85,6 +85,7 @@ enum Runner {
             ("placed", { try PlacementTests.run() }),
             ("assets", { try AssetTests.run() }),
             ("gallery", { try await GalleryTests.run() }),
+            ("assembly", { try AssemblyTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

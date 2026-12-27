@@ -57,30 +57,14 @@ struct OfficeParts {
     /// images, docProps previews, hyperlinks, embedded packages and external
     /// targets. Header and worksheet drawings may be several parts away.
     func connectedImages() throws -> [String] {
-        let root=main.split(separator:"/")[0]
-        func resolve(_ target:String,base:[Substring]) -> String? {
-            guard !target.isEmpty,target.utf8.count<=4096,!target.hasPrefix("//"),
-                  target.rangeOfCharacter(from:CharacterSet(charactersIn:":\\?#"))==nil else { return nil }
-            var path=target.hasPrefix("/") ? [] : base
-            for segment in target.split(separator:"/") {
-                if segment=="." { continue }
-                if segment==".." {
-                    guard !path.isEmpty else { return nil }
-                    path.removeLast()
-                } else { path.append(segment) }
-            }
-            guard path.first==root,path.count>1 else { return nil }
-            return path.joined(separator:"/")
-        }
+        let root=String(main.split(separator:"/")[0])+"/"
         var work=[main],visited:Set<String>=[main],results=[String]()
         var index=0,bytes=0,relations=0
         while index<work.count {
             try Task.checkCancellation()
             let source=work[index]
             index+=1
-            var base=source.split(separator:"/")
-            let file=base.removeLast()
-            let name=base.joined(separator:"/")+"/_rels/"+String(file)+".rels"
+            let name=OfficeLink.relationships(source)
             guard let size=package.bytes(name) else { continue }
             bytes+=size
             let limit=DeskError("文档里的图片引用过多，请分成较小的文件。")
@@ -89,7 +73,7 @@ struct OfficeParts {
             relations+=info.targets.count
             guard relations<=200_000 else { throw limit }
             for entry in info.targets {
-                guard let part=resolve(entry.path,base:base) else { continue }
+                guard let part=OfficeLink.resolve(entry.path,from:source),part.hasPrefix(root) else { continue }
                 if entry.image {
                     if pictures.contains(part),visited.insert(part).inserted { results.append(part) }
                 } else if (part.hasSuffix(".xml") || part.hasSuffix(".vml")),package.bytes(part) != nil,

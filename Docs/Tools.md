@@ -19,6 +19,7 @@
 | 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整顺序。长截图可选「长图分页」，按 A4 或 Letter 分页。 |
 | 格式互转 | 批量在 Office 新版、97–2003、OpenDocument 中转换同类文档、表格和演示稿。宏、特殊字体、复杂图表和动画可能变化。 |
 | 文档拆合 | 多份同格式的 DOCX、XLSX 或 PPTX 合为一份，或按章节、工作表、幻灯片分组另存。保留可编辑的文档格式。 |
+| 表格汇总 | 把 XLSX、CSV、TSV 的明细汇总到新表，按列分发，或匹配、核对两张表。结果为独立的 XLSX 数据表。 |
 | 文档瘦身 | 拖入 DOCX、XLSX、PPTX，按原格式逐份另存。可试算实际大小，对照原稿与压缩后的排版，或指定每个文件的 KB 上限。 |
 | 转 Word | 选「正文表格」继续写作，选「文本框」保留文字位置，选「原页图」保留外观。扫描件需校对 OCR。 |
 | 转 Excel | 按页分表或合为一张，可去重复表头、识别数字。默认保留文字。编号和前导零按文字处理。表格识别依赖版面和系统版本。 |
@@ -48,6 +49,25 @@
 每次最多 100 份源文件，每份最多拆 500 份，每批最多输出 1,000 份。仅支持标准、未加密、无宏、未签名且可编辑的文件。修订、复杂对象、动态引用、数据透视表、部分嵌入字体等可能阻止处理。单个待编辑 XML 部件上限 32 MiB、380,000 个元素。文档主题及部分全局设置可能取自第一份。拆出的文件仍可能有批注、链接、图表数据和未裁切图片。对外发送前请检查。
 
 兼容性测试参考了 [WPS 拆分合并场景](https://www.wps.cn/learning/course/detail/id/597.html)、[Office Open XML 标准](https://ecma-international.org/publications-and-standards/standards/ecma-376/)、[Word 分节](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.sectionproperties)、[Excel 公式](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)和 [PPT 文件结构](https://learn.microsoft.com/en-us/office/open-xml/presentation/structure-of-a-presentationml-document)。
+
+### 表格汇总
+
+把两份或多份同结构清单拖到「Office → 表格汇总」。每份仅一张表、第一行是文字表头、没有需要检查的内容时，直接生成副本。要先预览，点工具后选文件。原文件保持不变。
+
+在左侧点文件进入「源表」。悬停查看长内容，⌘F 查找，拖过单元格选区域，或输入 `A2:F100`。表头上方的大标题可跳过。遇到单个 Excel 数据表时优先建议表内范围，去掉它的合计行。切回「结果」核实，⌘S 保存。
+
+| 操作 | 常用设置 |
+| --- | --- |
+| 汇总 | 按列名对齐，允许列顺序不同。需要时可勾选「缺列补空」「附加来源」「同名表分别汇总」。整行去重按值、类型和数字格式判断，保留首次出现的行。 |
+| 拆分 | 选择部门、地区等分类列，或指定每份行数。每组附上表头，可放到同一工作簿，也可分发成独立文件。 |
+| 匹配 | 勾选两张表，选择相应的列和需要取回的字段。左表顺序不变，右表匹配值须唯一。按「交换两表」切换方向。 |
+| 核对 | 两侧匹配值均须非空且唯一。例如订单下有多件商品，可「加匹配列」同时匹配订单号和货号，最多用 8 列。用颜色区分增删改或勾选「逐项列出差异」查看每个字段的原值和新值。可选「仅核对同名列」，注意核实略过的列。 |
+
+- 只汇出选中区域的值，忽略隐藏工作表、隐藏行列和用 `;;;` 隐藏的单元格。格式、条件颜色等其他方式隐藏的内容仍可能保留。若有公式，先检查原稿是否重新计算并保存，再选择「使用已存计算值」。缺少结果时请先重算，或缩小选区。CSV 和 TSV 按文字读取，保留前导零，不执行公式。
+- 结果会冻结表头、增加筛选和打印标题。保留常见数字格式，日期统一使用 1900 日期系统。屏幕预览简化显示自定义格式。若需保留原件的公式、样式和图表，请用「文档拆合」。
+- 一次最多 200 份原件、500 张可见表、25 万行或 100 万个非空单元格，单个区域最多 512 个有效列，最多分成 200 组。过大或过于复杂的文件请分批。旧格式请先另存为 XLSX。
+
+使用场景参考 [WPS 表格拆分与汇总](https://www.wps.cn/learning/course/detail/id/600?sid=511)和 [WPS 数据对比](https://www.wps.cn/learning/room/d/329890)。兼容性检查参考 [Excel 日期系统](https://support.microsoft.com/en-us/excel/date-systems-in-excel)、[单元格读取](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/how-to-retrieve-the-values-of-cells-in-a-spreadsheet)和 [XLSX 日期时间](https://openpyxl.readthedocs.io/en/stable/datetime.html)。
 
 ### 保留 Office 格式压缩
 

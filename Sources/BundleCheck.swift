@@ -39,6 +39,7 @@ enum BundleCheck {
         }
         print("OK  PDFium · PDF 原文修改 · 其他区域渲染检查")
         try review(page,work)
+        try rows(work)
         let deck=try slim(page,work)
         page.crop = CGRect(x:0.02,y:0.1,width:0.96,height:0.8)
         let job = ExportJob(pages:[page,photo],tool:.organize,options:.init(),originals:[:])
@@ -137,6 +138,25 @@ enum BundleCheck {
         else { throw DeskError("文档瘦身自检未通过。") }
         print("OK  文档瘦身 · Office 图片 · 幻灯片回读")
         return output
+    }
+    private static func rows(_ work:Scratch) throws {
+        let before=work.url("一月.csv"),after=work.url("二月.tsv"),out=work.url("逐项核对.xlsx")
+        try Data("单号,项目,数量\n001,甲,3\n001,乙,5".utf8).write(to:before,options:.withoutOverwriting)
+        try Data("项目\t单号\t数量\n乙\t001\t6\n甲\t001\t3".utf8).write(to:after,options:.withoutOverwriting)
+        let input=try RowBook.read([before,after])
+        var options=RowOptions()
+        options.mode = .compare
+        options.key="单号"
+        options.criteria=[.init(left:"项目",right:"项目")]
+        options.compact=true
+        let diff=try RowReport.make(input,input.grids.map(RowPick.init),options)
+        try RowOutput.write(diff,to:out)
+        let read=try RowBook.read([out])
+        guard diff.same==1,diff.changed==1,let lines=read.grids.first?.lines,lines.count==2,
+              (0..<6).compactMap({ lines[1].cells[$0]?.raw })==["变化","001","乙","数量","5","6"] else {
+            throw DeskError("多列核对自检未通过。")
+        }
+        print("OK  表格汇总 · 多列核对 · XLSX 回读")
     }
     private static func gallery(deck:URL,book:URL,work:Scratch) throws {
         let documents=try Imported.read([deck,book],in:work.root,rawOffice:true) { _ in }

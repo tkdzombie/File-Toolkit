@@ -51,6 +51,7 @@ struct RowGrid:Identifiable {
     var lines=[Line]()
     var hiddenRows=0
     var hiddenColumns=0
+    var hiddenCells=0
     var merged=[CellSpan]()
     var tableHint:CellSpan?
     var source:String { file.pathExtension.lowercased()=="xlsx" ? file.lastPathComponent+" · "+name:file.lastPathComponent }
@@ -148,6 +149,10 @@ final class RowCells {
         if styles.isEmpty { styles=[RowFormat()] }
     }
 
+    func masked(_ style:Int) throws -> Bool {
+        guard styles.indices.contains(style) else { throw DeskError("单元格样式损坏。") }
+        return styles[style].custom==";;;"
+    }
     func cell(type:String,style:Int,value:String?,formula:Bool) throws -> RowValue {
         let bad=DeskError("单元格值或格式损坏。")
         guard styles.indices.contains(style) else { throw bad }

@@ -776,3 +776,18 @@ with ZipFile(reports/"固定.xlsx") as z:
     xml=b"".join(z.read(n) for n in z.namelist()).decode()
     assert "<f>" not in xml and all(text not in xml for text in ["隐藏列","私有工作表","3*9","E3*40"])
 print("PASS  paired results, missing keys, added and deleted rows, changed-cell styling, 1904 dates and confirmed values only")
+
+visible=load_workbook(reports/"可见日期.xlsx").active
+assert visible.max_column==3 and visible.max_row==3 and visible["C2"].value is None
+assert visible["A2"].value.strftime("%Y%m%d")=="20240229"
+assert visible["B2"].value.strftime("%Y%m%d-%H%M%S.%f")=="20240229-141652.138000"
+assert visible["B3"].value.strftime("%H%M%S.%f")=="171300.150000"
+assert visible["C3"].data_type=="s" and visible["C3"].value=="=1+1"
+with ZipFile(reports/"可见日期.xlsx") as z:
+    assert "隐藏的备注".encode() not in b"".join(z.read(n) for n in z.namelist())
+compact=load_workbook(reports/"逐项核对.xlsx").active
+assert compact.max_row==7 and compact.max_column==6
+assert list(compact.values)[:3]==[("状态","单号","部门","字段","原值","新值"),
+                                  ("变化","0002","采购","数量","60","65"),
+                                  ("变化","0003","销售","项目","附件","说明")]
+print("PASS  exact ISO millisecond timestamps, masked values, inert text and composite-key cell differences")

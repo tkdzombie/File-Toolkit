@@ -92,5 +92,29 @@ extension RowOutputTests {
         var p=RowPick(input.grids[0])
         p.range="A2:F3"
         try RowOutput.write(RowReport.make(input,[p],RowOptions()),to:dir.appendingPathComponent("固定.xlsx"),values:true)
+        let dates=dir.appendingPathComponent("核对日期.xlsx")
+        try RowBookTests.sample(dates,more:"""
+        <row r="7"><c r="A7" t="inlineStr"><is><t>日期</t></is></c>
+        <c r="C7" t="inlineStr"><is><t>时间</t></is></c>
+        <c r="D7" t="inlineStr"><is><t>备注</t></is></c></row>
+        <row r="8"><c r="A8" t="d"><v>2024-02-29</v></c>
+        <c r="C8" t="d"><v>2024-02-29T14:16:52.138</v></c>
+        <c r="D8" t="inlineStr" s="5"><is><t>隐藏的备注</t></is></c></row>
+        <row r="9"><c r="A9" t="d"><v>2024-03-01</v></c>
+        <c r="C9" t="d"><v>17:13:00.150</v></c>
+        <c r="D9" t="inlineStr"><is><t>=1+1</t></is></c></row>
+        """)
+        let content=try RowBook.read([dates])
+        var range=RowPick(content.grids[0])
+        range.range="A7:D9"
+        let clean=try RowReport.make(content,[range],RowOptions())
+        try expect(clean.hiddenCells==1 && clean.formulas==0 && clean.skipped,"原表隐藏值和未选的公式不导出")
+        try RowOutput.write(clean,to:dir.appendingPathComponent("可见日期.xlsx"))
+        options.criteria=[.init(left:"部门",right:"部门")]
+        options.mode = .compare
+        options.key="单号"
+        options.compact=true
+        let compact=try RowReport.make(files,files.grids.map(RowPick.init),options)
+        try RowOutput.write(compact,to:dir.appendingPathComponent("逐项核对.xlsx"))
     }
 }

@@ -93,6 +93,32 @@ enum RowFlowTests {
         desk.pages[0].turns=1
         await desk.prepareRows()
         try expect((try? desk.job())==nil,"有页面修改时不忽略用户编辑")
+        desk.reset()
+        let old=try RowStackTests.csv(f,"旧","订单号,货号,数量\n0001,甲,1\n0001,乙,2")
+        let fresh=try RowStackTests.csv(f,"新","商品,单号,数量\n乙,0001,9\n甲,0001,1")
+        let empty=f("空.xlsx")
+        try RowBookTests.sample(empty,properties:#"<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/>"#)
+        desk.load([old,empty,fresh],as:tool)
+        try await BatchTests.wait(desk)
+        desk.setPicks(.none)
+        desk.setPicks(.all)
+        desk.changeRows { $0.options.mode = .compare }
+        await desk.prepareRows()
+        try expect(desk.rowWork?.plan.enabled.map(\.id)==[0,2] && desk.rowWork?.report==nil,"全选自动排除空白工作表")
+        desk.appendRowCriterion()
+        try expect(desk.rowWork?.plan.options.criteria.count==1,"匹配列可追加")
+        desk.changeRows {
+            $0.options.criteria[0] = .init(left:"货号",right:"商品")
+            $0.options.compact=true
+        }
+        await desk.prepareRows()
+        try expect(desk.rowWork?.report?.sheets.first?.rows.first?.map(\.raw)==["变化","0001","乙","数量","2","9"],
+                   "多列比较只列出改变的单元格")
+        desk.swapRowSides()
+        await desk.prepareRows()
+        try expect(desk.rowWork?.plan.options.leftKeys==["单号","商品"] &&
+                   desk.rowWork?.report?.sheets.first?.rows.first?.suffix(2).map(\.raw)==["9","2"],
+                   "交换主表同步调换每一列对应关系")
         print("OK  table drops, lazy layout, switching tools, preview invalidation, dispatch, no overwrite, stale input and undo")
     }
 }

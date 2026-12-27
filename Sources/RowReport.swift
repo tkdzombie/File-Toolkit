@@ -11,12 +11,12 @@ struct RowReport {
     }
     let id=UUID()
     var sheets=[Sheet]()
-    var formulas=0,errors=0,hiddenRows=0,hiddenColumns=0,hiddenSheets=0
+    var formulas=0,errors=0,hiddenRows=0,hiddenColumns=0,hiddenSheets=0,hiddenCells=0
     var outside=0,partial=0,repeated=0,duplicates=0
     var added=0,removed=0,changed=0,same=0,matched=0,unmatched=0,unused=0
     var omitted=[String]()
     var count:Int { sheets.reduce(0) { $0+$1.rows.count } }
-    var skipped:Bool { hiddenRows+hiddenColumns+hiddenSheets+outside+partial+repeated+duplicates>0 }
+    var skipped:Bool { hiddenRows+hiddenColumns+hiddenSheets+hiddenCells+outside+partial+repeated+duplicates>0 }
     private static let sheetLimit=200
     static let tooMany=DeskError("分组超过 200 份，请改用较少的分类或增加每份行数。")
 
@@ -36,6 +36,7 @@ struct RowReport {
             result.errors+=table.errors
             result.hiddenRows+=grid.hiddenRows
             result.hiddenColumns+=grid.hiddenColumns
+            result.hiddenCells+=grid.hiddenCells
             result.outside+=table.outside
             result.partial+=table.partial
             result.repeated+=table.repeated
@@ -164,7 +165,8 @@ struct RowReport {
         let unsafe=CharacterSet(charactersIn:"[]:/\\?*").union(.controlCharacters)
         let trim=CharacterSet(charactersIn:"'").union(.whitespacesAndNewlines)
         let cleaned=value.components(separatedBy:unsafe).filter { !$0.isEmpty }.joined(separator:" ").trimmingCharacters(in:trim)
-        let name=cleaned.isEmpty || cleaned.lowercased()=="history" ? "分组":cleaned
+        let safe=cleaned.contains("_x") ? cleaned.replacingOccurrences(of:"_(?=x[0-9a-fA-F]{4}_)",with:"＿",options:.regularExpression):cleaned
+        let name=safe.isEmpty || safe.lowercased()=="history" ? "分组":safe
         for i in 1...existing.count+2 {
             let suffix=i==1 ? "":" (\(i))"
             var stem=""

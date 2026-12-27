@@ -63,6 +63,11 @@ import SwiftUI
             guard desk.rowWork?.ready==true else { throw DeskError("表格操作无法预览") }
             try await capture(Editor(tool:.sheetRows,page:tables),"table-"+mode.rawValue,dark:mode == .compare)
         }
+        desk.appendRowCriterion()
+        desk.changeRows { $0.options.compact=true }
+        await desk.prepareRows()
+        guard desk.rowWork?.plan.options.criteria.count==1,desk.rowWork?.ready==true else { throw DeskError("逐项核对无法预览") }
+        try await capture(Editor(tool:.sheetRows,page:tables),"table-逐项")
         let calc=try await load(.sheetRows,files:[samples.appendingPathComponent("rows/公式.xlsx")])
         try await capture(Editor(tool:.sheetRows,page:calc),"table-calculate")
         desk.changeRows { $0.picks[0].range="A2:F3" }

@@ -15,6 +15,7 @@ final class RowSheet:NSObject,XMLParserDelegate {
     private var line=RowGrid.Line(number:0,cells:[:])
     private var column = -1
     private var hiddenRow=false
+    private var defaultHidden=false
     private var rowStyle:Int?
     private var inCell=false
     private var style=0
@@ -75,6 +76,9 @@ final class RowSheet:NSObject,XMLParserDelegate {
             case "sheetData":
                 guard !dataSeen,ns==BookParts.ns else { throw invalid }
                 dataSeen=true
+            case "sheetFormatPr":
+                guard !dataSeen,ns==BookParts.ns else { throw invalid }
+                defaultHidden=try flag(attrs["zeroHeight"]) || attrs["defaultRowHeight"].flatMap(Double.init)==0
             case "sheetProtection","protectedRanges": throw DeskError("工作表“\(grid.name)”有编辑保护。")
             case "oleObjects","controls": throw DeskError("工作表“\(grid.name)”含特殊控件或嵌入对象。")
             case "cols": guard !dataSeen else { throw invalid }
@@ -102,7 +106,9 @@ final class RowSheet:NSObject,XMLParserDelegate {
                 guard name=="row",number>line.number,number<=1_048_576 else { throw invalid }
                 line=RowGrid.Line(number:number,cells:[:])
                 column = -1
-                hiddenRow=try flag(attrs["hidden"]) || attrs["ht"].flatMap(Double.init)==0
+                let height=attrs["ht"].flatMap(Double.init)
+                hiddenRow=try flag(attrs["hidden"]) || height==0 ||
+                    (defaultHidden && attrs["hidden"]==nil && height==nil)
                 if hiddenRow { grid.hiddenRows+=1 }
                 rowStyle=try attrs["s"].map { try integer($0,0) }
             case 4:
@@ -157,6 +163,12 @@ final class RowSheet:NSObject,XMLParserDelegate {
             guard stack.last==name else { throw invalid }
             if capture && (name=="t" || name=="v") { capture=false }
             if inCell,stack.count==4,name=="c" {
+                if try values.masked(style) {
+                    if formula || raw?.isEmpty==false { grid.hiddenCells+=1 }
+                    inCell=false
+                    stack.removeLast()
+                    return
+                }
                 let value=try values.cell(type:type,style:style,value:raw,formula:formula)
                 if !value.empty || value.cached {
                     try budget.reserve(value)

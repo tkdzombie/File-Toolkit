@@ -203,6 +203,7 @@ struct RowRules:View {
     private func notes(_ r:RowReport) -> [String] {
         var rows=[String]()
         if r.hiddenColumns>0 || r.hiddenRows>0 { rows.append("略过隐藏 \(r.hiddenRows) 行 · \(r.hiddenColumns) 列") }
+        if r.hiddenCells>0 { rows.append("略过 \(r.hiddenCells) 个隐藏值") }
         if r.outside>0 { rows.append("区域外 \(r.outside) 行") }
         if r.partial>0 { rows.append("\(r.partial) 行仅取部分列") }
         if r.repeated>0 { rows.append("略过 \(r.repeated) 行重复表头") }

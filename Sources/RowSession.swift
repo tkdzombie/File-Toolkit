@@ -40,6 +40,11 @@ extension Desk {
         guard tool == .sheetRows,busy==nil,var work=rowWork else { return }
         let prior=work.plan
         edit(&work.plan)
+        for i in work.plan.picks.indices where work.plan.picks[i].included {
+            let id=work.plan.picks[i].id
+            guard work.book.grids.indices.contains(id) else { return }
+            if work.book.grids[id].lines.isEmpty { work.plan.picks[i].included=false }
+        }
         guard work.plan != prior else { return }
         if saveUndo { checkpoint() }
         let selected=work.plan.enabled.map(\.id),before=prior.enabled.map(\.id)

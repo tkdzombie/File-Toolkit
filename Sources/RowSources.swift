@@ -71,6 +71,7 @@ struct RowSources:View {
                     if let i=plan.picks.firstIndex(where:{ $0.id==pick.id }) { plan.picks[i].included=value }
                 }
             })) { Text("选择 "+grid.source) }.toggleStyle(.checkbox).labelsHidden().accessibilityLabel("选择 "+grid.source)
+                .disabled(grid.lines.isEmpty)
             Button { show(pick.id) } label: {
                 VStack(alignment:.leading,spacing:5) {
                     HStack(spacing:4) {
@@ -96,7 +97,7 @@ struct RowSources:View {
             .background(on ? Color.linkInk.opacity(0.08):Color.paperBG,in:RoundedRectangle(cornerRadius:9))
             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(on ? Color.linkInk:Color.line,lineWidth:on ? 1.4:0.6))
             .contextMenu {
-                Button("仅选此表") { choose { $0.id==pick.id } }
+                Button("仅选此表") { choose { $0.id==pick.id } }.disabled(grid.lines.isEmpty)
                 if isBook {
                     Button("勾选全部同名表") { choose { $0.name==grid.name } }
                     Button("仅选这份工作簿") { choose { $0.file==grid.file } }

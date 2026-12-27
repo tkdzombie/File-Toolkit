@@ -1,7 +1,7 @@
 import Foundation
 
 enum RowBookTests {
-    static func sample(_ file:URL,modern:Bool=false,more:String="") throws {
+    static func sample(_ file:URL,modern:Bool=false,more:String="",properties:String="") throws {
         let p=OPCOutput(),ns=BookParts.ns
         let mime="application/vnd.openxmlformats-officedocument.spreadsheetml."
         func add(_ name:String,_ type:String,_ body:String) throws {
@@ -23,16 +23,16 @@ enum RowBookTests {
         <si><t>_x005F_x0041_</t></si></sst>
         """)
         try add("styles","styles","""
-        <styleSheet xmlns="\(ns)"><numFmts count="2"><numFmt numFmtId="164" formatCode="000000"/>
-        <numFmt numFmtId="165" formatCode="yyyy-mm-dd"/></numFmts>
-        <cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/>
-        <xf numFmtId="10"/><xf numFmtId="20"/></cellXfs></styleSheet>
+        <styleSheet xmlns="\(ns)"><numFmts count="3"><numFmt numFmtId="164" formatCode="000000"/>
+        <numFmt numFmtId="165" formatCode="yyyy-mm-dd"/><numFmt numFmtId="166" formatCode=";;;"/></numFmts>
+        <cellXfs count="6"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/>
+        <xf numFmtId="10"/><xf numFmtId="20"/><xf numFmtId="166"/></cellXfs></styleSheet>
         """)
         try add("worksheets/private","worksheet","""
         <worksheet xmlns="\(ns)"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>私有工作表</t></is></c></row></sheetData></worksheet>
         """)
         try add("worksheets/main","worksheet","""
-        <worksheet xmlns="\(ns)"><cols><col min="2" max="2" hidden="1"/></cols><sheetData>
+        <worksheet xmlns="\(ns)">\(properties)<cols><col min="2" max="2" hidden="1"/></cols><sheetData>
         <row r="1"><c r="A1" t="inlineStr"><is><t>报表</t></is></c></row>
         <row r="2"><c r="A2" t="s"><v>0</v></c><c r="C2" t="inlineStr"><is><t>单号</t></is></c>
           <c r="D2" t="inlineStr"><is><t>日期</t></is></c><c r="E2" t="inlineStr"><is><t>折扣</t></is></c>
@@ -91,6 +91,18 @@ enum RowBookTests {
         try expect(try RowValue.decoded("_xD83D__xDE00_")=="😀","UTF16 代理项")
         try reject("非数值") { _=try RowFormat().numeric("1E999999",from1904:false,cached:false) }
         try interchangeDates(f)
+        let mask=f("隐藏值.xlsx")
+        try sample(mask,more:"""
+        <row r="6" hidden="0"><c r="A6" t="inlineStr"><is><t>公开</t></is></c>
+        <c r="C6" t="inlineStr" s="5"><is><t>内部</t></is></c>
+        <c r="D6" s="5"><f>1+2</f><v>3</v></c></row>
+        <row r="7" ht="0"><c r="A7"><v>1</v></c></row>
+        """,properties:#"<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/>"#)
+        let only=try RowBook.read([mask]).grids[0]
+        try expect(only.lines.count==1 && only.lines[0].number==6 && only.lines[0].cells.count==1 &&
+                   only.lines[0].cells[0]?.raw=="公开","排除默认隐藏行和用分号隐藏的内容")
+        var names=Set<String>()
+        try expect(!RowReport.tabName("_x000D_",existing:&names).contains("_x000D_"),"表名不能变成回车")
         try expect(RowFormat(code:"¥#,##0.00").show("-12008.2")=="-¥12,008.20" &&
                    RowFormat(code:"[$￥-804]#,##0.00;[Red]-#,##0.00").show("1800")=="￥1,800.00" &&
                    RowFormat(code:"\"€\"0.00").show("0.1")=="€0.10" &&

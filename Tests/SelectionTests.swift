@@ -74,7 +74,8 @@ extension SelectionTests {
                    pb.availableType(from:[.fileURL,.pdf,.html,.rtf,.png]) == nil,"只拷贝纯文字")
         desk.selection = layer.all
         desk.markSelection(.highlight)
-        try expect(desk.history.count == 1 && desk.pages[0].notes.count == 3 && desk.pages[1].notes.isEmpty &&
+        try expect(desk.history.count == 1 && desk.pages[0].notes.count == 1 &&
+                   desk.pages[0].notes[0].regions.count == 3 && desk.pages[1].notes.isEmpty &&
                    desk.selection == nil,"多行高亮应为一步，退出选区")
         desk.undo()
         try expect(desk.pages[0].notes.isEmpty && desk.history.isEmpty,"撤销高亮")

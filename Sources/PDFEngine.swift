@@ -50,7 +50,7 @@ struct Sheet: Identifiable {
         return copy
     }
 
-    fileprivate var isPDF: Bool { source.pathExtension.lowercased() == "pdf" }
+    var isPDF: Bool { source.pathExtension.lowercased() == "pdf" }
     fileprivate var quarterTurns: Int { (turns % 4 + 4) % 4 }
 }
 

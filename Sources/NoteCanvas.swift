@@ -109,12 +109,13 @@ final class NoteView: NSView {
         }
         page.drawNotes(ctx, in: bounds)
         if let id = sample?.id ?? focus, let note = page.notes.first(where: { $0.id == id }) {
-            let rect = note.displayBox(bounds, crop: page.crop).insetBy(dx: -3, dy: -3)
             ctx.saveGState()
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(1.2)
             ctx.setLineDash(phase: 0, lengths: [4,2])
-            ctx.stroke(rect)
+            for line in note.regions {
+                ctx.stroke(note.displayBox(bounds,crop:page.crop,region:line).insetBy(dx:-3,dy:-3))
+            }
             ctx.restoreGState()
         }
     }
@@ -125,7 +126,9 @@ final class NoteView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         path = [surface.normalize(point)]
         if brush.kind == .move || event.modifierFlags.contains(.option) {
-            moving = page.notes.last(where: { $0.displayBox(bounds, crop: page.crop).insetBy(dx: -5, dy: -5).contains(point) })
+            moving = page.notes.last { item in
+                item.regions.contains { item.displayBox(bounds,crop:page.crop,region:$0).insetBy(dx:-5,dy:-5).contains(point) }
+            }
             select?(moving?.id)
             if moving == nil { path.removeAll() }
         } else {

@@ -1,5 +1,5 @@
 // Builds vector page layouts without remapping the source document's fonts.
-// The only variable inputs here are local paths and a numeric plan produced by Swift.
+// The helper receives local paths and typed plans produced by Swift.
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFAcroFormDocumentHelper.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
@@ -17,6 +17,7 @@
 #include "QuartzText.hpp"
 #include "ImageIndex.hpp"
 #include "SizeSplit.hpp"
+#include "Review.hpp"
 
 using Object = QPDFObjectHandle;
 using Page = QPDFPageObjectHelper;
@@ -261,6 +262,12 @@ int main(int argc, char** argv) {
             QPDF source;
             openSource(source,argv[2]);
             SizeSplit::run(source,argv[2],argv[3],argv[4]);
+        } else if (argc == 5 && std::string(argv[1]) == "review") {
+            QPDF pdf;
+            openSource(pdf,argv[2]);
+            std::ifstream plan(argv[3],std::ios::binary);
+            review::apply(pdf,plan);
+            save(pdf,argv[4]);
         } else if (argc == 4 && std::string(argv[1]) == "clean") cleanDocument(argv[2],argv[3]);
         else if (argc == 4) compose(argv[1], argv[2], argv[3]);
         else if (argc == 6 && std::string(argv[1]) == "form") fillForm(argv[2],argv[3],argv[4],argv[5]);

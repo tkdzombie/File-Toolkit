@@ -6,6 +6,7 @@ struct TextSpan:Equatable {
     let page:UUID
     let text:String
     let boxes:[CGRect]
+    var turns:Int = 0
 }
 
 struct PageText {
@@ -20,9 +21,10 @@ struct PageText {
     private let glyphs:[Glyph]
     let crop:CGRect
     private let size:CGSize
+    private let turns:Int
 
     init?(_ sheet:Sheet) throws {
-        guard !sheet.isPicture, sheet.notes.allSatisfy({ $0.kind == .highlight }),
+        guard !sheet.isPicture, sheet.notes.allSatisfy({ $0.kind.isMarkup }),
               Sheet.full.contains(sheet.crop), !sheet.crop.isEmpty else { return nil }
         let stamp = try InputSnapshot([sheet])
         let document = try PDFEngine.Documents().document(for:sheet)
@@ -68,6 +70,7 @@ struct PageText {
         id = sheet.id
         crop = sheet.crop
         size = frame.size
+        turns = ((page.rotation/90)%4+4)%4
         text = NSString(string:output)
     }
 
@@ -106,7 +109,7 @@ struct PageText {
             if glyphs[i].run != glyphs[i-1].run { boxes.append(glyphs[i].box) }
             else { boxes[boxes.count-1] = boxes[boxes.count-1].union(glyphs[i].box) }
         }
-        return TextSpan(page:id,text:text.substring(with:range),boxes:boxes)
+        return TextSpan(page:id,text:text.substring(with:range),boxes:boxes,turns:turns)
     }
     var all:TextSpan { span(0,glyphs.count-1) }
     func paragraph(around item:EditableContent.Item,in layer:EditableContent) throws -> ParagraphRegion {
@@ -175,7 +178,7 @@ extension Desk {
     var canSelectText:Bool {
         guard !home, !overview, area == nil, tool == .organize || tool == .word,
               let current, !current.isPicture else { return false }
-        return current.notes.allSatisfy { $0.kind == .highlight }
+        return current.notes.allSatisfy { $0.kind.isMarkup }
     }
 
     var selectedText:TextSpan? {
@@ -204,13 +207,17 @@ extension Desk {
         } catch { clearSelection(); self.error = error.localizedDescription }
     }
     func markSelection(_ kind:NoteKind) {
-        guard kind == .highlight || kind == .cover, let span = selectedText, let current else { return }
+        guard kind.isMarkup || kind == .cover, let span = selectedText, let current else { return }
         do { _ = try InputSnapshot([current]) }
         catch { clearSelection(); self.error = error.localizedDescription; return }
         let margin:CGFloat = kind == .cover ? 0.003 : 0.0004
-        let notes = span.boxes.map {
-            PageNote(kind:kind,box:$0.insetBy(dx:-margin,dy:-margin).intersection(current.crop),
-                     color:kind == .cover ? .black:.gold)
+        let boxes = span.boxes.map { $0.insetBy(dx:-margin,dy:-margin).intersection(current.crop) }
+        let notes:[PageNote]
+        if kind.isMarkup {
+            let envelope = boxes.reduce(CGRect.null) { $0.union($1) }
+            notes = [PageNote(kind:kind,box:envelope,color:.gold,turns:span.turns,lines:boxes)]
+        } else {
+            notes = boxes.map { PageNote(kind:.cover,box:$0) }
         }
         checkpoint()
         pages[index].notes.append(contentsOf:notes)

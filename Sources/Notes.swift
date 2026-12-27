@@ -6,6 +6,8 @@ enum NoteKind: String, CaseIterable {
     case move = "移动", text = "文字", ink = "手写", highlight = "高亮", frame = "方框"
     case tick = "打勾", cross = "打叉", arrow = "箭头", stamp = "图片", cover = "遮盖"
     case rewrite = "替换"
+    var isMarkup: Bool { self == .highlight }
+    var subtype:String? { self == .highlight ? "Highlight" : nil }
     var symbol: String {
         switch self {
         case .move: return "arrow.up.and.down.and.arrow.left.and.right"
@@ -57,9 +59,15 @@ struct PageNote: Identifiable, Equatable {
     var image: Data?
     var width: CGFloat = 0.0035
     var turns = 0
+    // Each line of a text selection has its own quad. The envelope is used
+    // only for clamping movement, never as one large painted rectangle.
+    var lines = [CGRect]()
+    var comment = ""
+    var regions:[CGRect] { lines.isEmpty ? [box] : lines }
 
     mutating func rotate() {
         box = CGRect(x: 1 - box.maxY, y: box.minX, width: box.height, height: box.width)
+        lines = lines.map { CGRect(x:1-$0.maxY,y:$0.minX,width:$0.height,height:$0.width) }
         points = points.map { CGPoint(x: 1-$0.y, y: $0.x) }
         turns = (turns + 1) % 4
     }
@@ -68,11 +76,13 @@ struct PageNote: Identifiable, Equatable {
         let x = min(max(dx, -box.minX), 1 - box.maxX)
         let y = min(max(dy, -box.minY), 1 - box.maxY)
         copy.box = box.offsetBy(dx: x, dy: y)
+        copy.lines = lines.map { $0.offsetBy(dx:x,dy:y) }
         copy.points = points.map { CGPoint(x: $0.x + x, y: $0.y + y) }
         return copy
     }
-    func displayBox(_ bounds: CGRect, crop: CGRect) -> CGRect {
-        CGRect(x: bounds.minX + (box.minX - crop.minX) * bounds.width / crop.width,
+    func displayBox(_ bounds: CGRect, crop: CGRect, region:CGRect? = nil) -> CGRect {
+        let box = region ?? self.box
+        return CGRect(x: bounds.minX + (box.minX - crop.minX) * bounds.width / crop.width,
                y: bounds.minY + (crop.maxY - box.maxY) * bounds.height / crop.height,
                width: bounds.width * box.width / crop.width, height: bounds.height * box.height / crop.height)
     }
@@ -105,7 +115,7 @@ struct PageNote: Identifiable, Equatable {
         case .highlight:
             ctx.setBlendMode(.multiply)
             ctx.setAlpha(0.38)
-            ctx.fill(target)
+            for rect in regions { ctx.fill(displayBox(bounds,crop:crop,region:rect)) }
         case .ink, .arrow:
             let path = points.map(convert)
             guard let start = path.first, let end = path.last else { return }

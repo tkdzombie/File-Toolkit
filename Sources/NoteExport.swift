@@ -6,13 +6,23 @@ enum NoteExport {
         if pages.contains(where: \.covered) { return try rasterize(pages, to: url,paper:paper,margin:margin) }
         let scratch = try Scratch()
         defer { scratch.clean() }
-        let source = scratch.url("pages.pdf")
+        let source:URL
+        if let first = pages.first, first.isPDF,
+           pages.enumerated().allSatisfy({ i,p in p.source == first.source && p.index==i && p.turns==0 && !p.hasCrop }),
+           try PDFEngine.openPDF(first.source).pageCount == pages.count {
+            source = first.source
+        } else {
+            source = scratch.url("pages.pdf")
+            try PDFEngine.export(pages.map(\.basePage), to: source, paper: paper, margin: margin, join: .separate, gap: 0)
+        }
         let overlay = scratch.url("notes.pdf")
-        try PDFEngine.export(pages.map(\.basePage), to: source, paper: paper, margin: margin, join: .separate, gap: 0)
-        guard let doc = PDFDocument(url: source), doc.pageCount == pages.count,
-              let ctx = CGContext(overlay as CFURL, mediaBox: nil, nil) else { throw DeskError("无法读取页面。") }
+        guard let doc = PDFDocument(url:source), doc.pageCount==pages.count else { throw DeskError("无法读取页面。") }
+        let paint = pages.contains { $0.notes.contains { !$0.kind.isMarkup } }
+        let ctx = paint ? CGContext(overlay as CFURL,mediaBox:nil,nil) : nil
+        guard !paint || ctx != nil else { throw DeskError("无法写入签注。") }
+        var review = ReviewPlan()
         do {
-            defer { ctx.closePDF() }
+            defer { ctx?.closePDF() }
             for (index, page) in pages.enumerated() {
                 try Task.checkCancellation()
                 try autoreleasepool {
@@ -22,25 +32,35 @@ enum NoteExport {
                     }) { throw DeskError("文档含有数字签名，请使用未签名的副本。") }
                     let size = PDFEngine.visibleSize(original)
                     var bounds = CGRect(origin: .zero, size: size)
-                    let data = Data(bytes: &bounds, count: MemoryLayout<CGRect>.size)
-                    ctx.beginPDFPage([kCGPDFContextMediaBox: data] as CFDictionary)
-                    defer { ctx.endPDFPage() }
+                    if let ctx {
+                        let data = Data(bytes: &bounds, count: MemoryLayout<CGRect>.size)
+                        ctx.beginPDFPage([kCGPDFContextMediaBox: data] as CFDictionary)
+                    }
+                    defer { ctx?.endPDFPage() }
                     if page.isPicture && (margin > 0 || paper != .original) {
                         let native = try PDFEngine.dimensions(page)
                         let ratio = min((size.width - margin*2) / native.width, (size.height - margin*2) / native.height)
                         let w = native.width*ratio, h = native.height*ratio
                         bounds = CGRect(x: (size.width-w)/2, y: (size.height-h)/2, width: w, height: h)
                     }
-                    page.drawNotes(ctx, in: bounds)
+                    try review.collect(page,page:original,index:index,bounds:bounds)
+                    if let ctx {
+                        for note in page.notes where !note.kind.isMarkup {
+                            note.draw(ctx,in:bounds,crop:page.crop)
+                        }
+                    }
                 }
             }
         }
+        if !paint { return try review.write(source,to:url,in:scratch) }
         let notes = scratch.url("labels.pdf")
         let preserve = pages.reduce(into:Set<Unicode.Scalar>()) { values,page in
             for item in page.notes { values.formUnion(ChineseText.radicals(item.value)) }
         }
         try ChineseText.finish(overlay,to:notes,verbatim:preserve)
-        try LocalPDF.run([source.path, "--overlay", notes.path, "--", url.path])
+        let painted = review.count>0 ? scratch.url("painted.pdf") : url
+        try LocalPDF.run([source.path, "--overlay", notes.path, "--", painted.path])
+        if review.count>0 { try review.write(painted,to:url,in:scratch) }
     }
 }
 

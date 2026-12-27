@@ -2,6 +2,12 @@
 
 在 Mac 上拖入文件，直接得到结果。默认另存到第一份原件所在的文件夹，同名自动编号。
 
+**[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip)** · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip) · [全部发行文件与校验值](https://github.com/tkdzombie/File-Toolkit/releases/latest)
+
+Apple 芯片版 · 在 macOS 27.3.1 实测 · 完整版内置 LibreOffice · 本地签名，未经 Apple 公证。请参阅[安装说明](#安装)。
+
+![File Toolkit 的拖放区、常用工具和分类入口](Docs/Home.png)
+
 | 拖到首页或应用图标 | 默认结果 |
 | --- | --- |
 | Word、Excel、PPT | 各自转成 PDF |

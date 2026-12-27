@@ -2,6 +2,8 @@ import SwiftUI
 
 private actor ExcerptLoader {
     static let shared=ExcerptLoader()
+    static let catalog=ExcerptLoader()
+    func index(_ pages:[Sheet]) throws -> ReviewIndex { try ReviewIndex(pages) }
     func page(_ page:Sheet) throws -> [Excerpt] {
         try Task.checkCancellation()
         return try autoreleasepool { try Excerpt.read(page) }
@@ -13,6 +15,8 @@ struct ExcerptControls:View {
     let page:Sheet
     @LocalState private var loaded:(RenderRequest,[Excerpt])?
     @LocalState private var issue:String?
+    @LocalState private var indexIssue:String?
+    @LocalState private var showingList=false
     private var settings:ExcerptOptions { desk.options.excerpts }
     private var key:RenderRequest { RenderRequest(pages:[page]) }
     private var filtered:[Excerpt] {
@@ -21,9 +25,33 @@ struct ExcerptControls:View {
     }
     private var active:Int { filtered.firstIndex { $0.id==desk.excerptFocus?.id } ?? 0 }
     private func next(_ offset:Int) {
+        if desk.reviewIndex != nil { desk.stepReview(offset); return }
         let entries=filtered
         guard !entries.isEmpty else { desk.excerptFocus=nil; return }
         desk.excerptFocus=entries[(active+offset+entries.count)%entries.count]
+    }
+    @ViewBuilder private var navigator:some View {
+        let summary=desk.reviewIndex
+        let count=summary?.matching(settings.filter).count ?? filtered.count
+        let position=summary?.position(desk.excerptFocus?.id,in:settings.filter)
+        if count>0 {
+            HStack(spacing:3) {
+                if let summary {
+                    Button { showingList.toggle() } label: {
+                        Label(position.map { "\($0+1) / \(count)" } ?? "\(count) 处",systemImage:"list.bullet")
+                            .font(.callout.weight(.medium)).foregroundStyle(Color.linkInk).monospacedDigit()
+                    }.buttonStyle(.plain).help("批注目录 · 搜索备注").accessibilityLabel("批注目录")
+                        .popover(isPresented:$showingList,arrowEdge:.leading) {
+                            ReviewList(catalog:summary,filter:settings.filter).environmentObject(desk)
+                        }
+                } else {
+                    Text("本页  \(active+1) / \(count)").font(.callout).monospacedDigit()
+                }
+                Spacer()
+                IconButton("chevron.up","上一处") { next(-1) }.disabled(count==1 && (summary==nil || position != nil))
+                IconButton("chevron.down","下一处") { next(1) }.disabled(count==1 && (summary==nil || position != nil))
+            }
+        }
     }
     var body:some View {
         VStack(alignment:.leading,spacing:11) {
@@ -47,6 +75,8 @@ struct ExcerptControls:View {
                     .help(pixels ? "导出全部页面为图片，不保留可编辑的批注和备注" : "包含全部页面和标注，不受摘录页码和筛选影响")
             }
             Divider()
+            navigator
+            if let indexIssue { Text(indexIssue).font(.caption).foregroundStyle(.secondary) }
             if let issue { Text(issue).font(.callout).foregroundStyle(Color.dim) }
             else if loaded?.0 != key { ProgressView().controlSize(.small) }
             else if filtered.isEmpty {
@@ -63,12 +93,6 @@ struct ExcerptControls:View {
                 let entries=filtered
                 let index=active
                 let entry=entries[index]
-                HStack(spacing:3) {
-                    Text("本页  \(index+1) / \(entries.count)").font(.callout).monospacedDigit()
-                    Spacer()
-                    IconButton("chevron.up","上一处") { next(-1) }.disabled(entries.count==1)
-                    IconButton("chevron.down","下一处") { next(1) }.disabled(entries.count==1)
-                }
                 VStack(alignment:.leading,spacing:4) {
                     HStack(spacing:0) {
                         Text(entry.title).font(.callout.weight(.medium)).foregroundStyle(Color.linkInk)
@@ -99,6 +123,19 @@ struct ExcerptControls:View {
             }
         }
         .onChange(of:settings.filter) { desk.excerptFocus=filtered.first }
+        .task(id:desk.reviewPagesToken) {
+            let token=desk.reviewPagesToken
+            guard desk.reviewIndex==nil else { return }
+            indexIssue=nil
+            do {
+                let catalog=try await ExcerptLoader.catalog.index(desk.pages)
+                try Task.checkCancellation()
+                guard desk.tool == .highlights,token==desk.reviewPagesToken else { return }
+                desk.reviewIndex=catalog
+            } catch {
+                if !Task.isCancelled { indexIssue="仅预览本页。"+error.localizedDescription }
+            }
+        }
         .task(id:key) {
             let request=key
             loaded=nil
@@ -119,18 +156,28 @@ struct ExcerptControls:View {
 }
 
 struct ExcerptFocus:View {
-    let entry:Excerpt
-    let crop:CGRect
+    @EnvironmentObject private var desk:Desk
+    let page:Sheet
     var body:some View {
-        Canvas { ctx,size in
-            for region in entry.regions {
-                let box=CGRect(x:(region.minX-crop.minX)*size.width/crop.width,
-                               y:(region.minY-crop.minY)*size.height/crop.height,
-                               width:region.width*size.width/crop.width,height:region.height*size.height/crop.height)
-                let path=Path(roundedRect:box.insetBy(dx:-3,dy:-3),cornerRadius:3)
-                ctx.stroke(path,with:.color(.white.opacity(0.8)),lineWidth:3)
-                ctx.stroke(path,with:.color(Color.brand),lineWidth:1.5)
+        let crop=page.crop
+        GeometryReader { proxy in
+            Canvas { ctx,size in
+                guard let entry=desk.excerptFocus,entry.id.page==page.id else { return }
+                for region in entry.regions {
+                    let box=CGRect(x:(region.minX-crop.minX)*size.width/crop.width,
+                                   y:(region.minY-crop.minY)*size.height/crop.height,
+                                   width:region.width*size.width/crop.width,height:region.height*size.height/crop.height)
+                    let path=Path(roundedRect:box.insetBy(dx:-3,dy:-3),cornerRadius:3)
+                    ctx.stroke(path,with:.color(.white.opacity(0.8)),lineWidth:3)
+                    ctx.stroke(path,with:.color(Color.brand),lineWidth:1.5)
+                }
+            }.contentShape(Rectangle()).onTapGesture { point in
+                let size=proxy.size
+                guard desk.current?.id==page.id,size.width>0,size.height>0 else { return }
+                let sx=crop.width/size.width,sy=crop.height/size.height
+                desk.pickReview(at:.init(x:crop.minX+point.x*sx,y:crop.minY+point.y*sy),
+                                tolerance:.init(width:5*sx,height:5*sy))
             }
-        }.allowsHitTesting(false)
+        }
     }
 }

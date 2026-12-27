@@ -23,7 +23,7 @@ struct Excerpt:Identifiable {
         "Square":"方框","Circle":"圆形","Polygon":"多边形","PolyLine":"折线","Caret":"插入符"
     ]
 
-    static func read(_ sheet:Sheet,documents:PDFEngine.Documents = .init()) throws -> [Excerpt] {
+    static func read(_ sheet:Sheet,documents:PDFEngine.Documents = .init(),includeQuotes:Bool=true) throws -> [Excerpt] {
         try Task.checkCancellation()
         guard !sheet.covered else { return [] }
         let stamp=try InputSnapshot([sheet])
@@ -78,7 +78,7 @@ struct Excerpt:Identifiable {
             items.append(Excerpt(id:Key(page:sheet.id,local:note.id),title:note.kind.rawValue,regions:note.regions,
                                  comment:note.comment,marked:true))
         }
-        if items.contains(where:\.marked),let map=try PageText(sheet.basePage),
+        if includeQuotes,items.contains(where:\.marked),let map=try PageText(sheet.basePage),
            let ink=try? VisibleInk(sheet) {
             for i in items.indices where items[i].marked {
                 try Task.checkCancellation()

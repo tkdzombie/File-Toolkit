@@ -106,6 +106,18 @@ import SwiftUI
         try await capture(Editor(tool:.layout,page:p),"paper",dark:true)
         desk.options.layout.customMM = CGSize(width:0,height:27)
         try await capture(Editor(tool:.layout,page:p),"bad-paper")
+        let reviewed=try await load(.highlights,files:["reader.pdf","review.pdf"].map { samples.appendingPathComponent($0) })
+        let entries=try ReviewIndex(desk.pages)
+        desk.reviewIndex=entries
+        let notes=entries.matching(.all)
+        guard notes.count==18,let sticky=notes.first(where:{ $0.entry.title=="便笺" }) else { throw DeskError("缺少批注索引") }
+        desk.focusReview(sticky)
+        try await capture(Editor(tool:.highlights,page:reviewed),"review-screen")
+        try await capture(ReviewList(catalog:entries,filter:.all),"review-list",w:314,h:332)
+        desk.editImported(sticky.entry)
+        guard let imported=desk.importedDraft else { throw DeskError("批注编辑窗口未打开") }
+        try await capture(ImportedCommentEditor(draft:imported),"review-edit",dark:true,w:414,h:318)
+        desk.importedDraft=nil
         let prose = try await load(.organize,files:[samples.appendingPathComponent("paragraph.pdf")])
         let para = try PageText(prose)
         guard let span = para?.drag(from:.init(x:0.11,y:0.19),to:.init(x:0.666,y:0.294)) else {

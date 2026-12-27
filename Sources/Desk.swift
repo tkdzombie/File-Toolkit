@@ -149,6 +149,8 @@ final class Desk: ObservableObject {
     @Published var brush = NoteBrush()
     @Published var activeNote: UUID?
     @Published var excerptFocus:Excerpt?
+    @Published var reviewIndex:ReviewIndex?
+    private(set) var reviewPagesToken=UUID()
     @Published var adjustingScan = false
     @Published var maskBrush = MaskBrush()
     @Published private(set) var pinned = (UserDefaults.standard.stringArray(forKey: "pinned") ?? []).compactMap(Tool.init(rawValue:))
@@ -232,13 +234,20 @@ final class Desk: ObservableObject {
         return "原文件夹"
     }
     @Published var selection:TextSpan?
-    @Published var tool: Tool? { didSet { if tool != oldValue { clearSelection(); excerptFocus=nil } } }
+    @Published var tool: Tool? {
+        didSet {
+            if tool != oldValue { clearSelection(); excerptFocus=nil }
+            if oldValue == .highlights && tool != oldValue { reviewIndex=nil }
+        }
+    }
     @Published var overview = false { didSet { if overview { clearSelection() } } }
     @Published var proofIndex: Int?
     @Published var pages = [Sheet]() {
         didSet {
             clearSelection()
             if excerptFocus != nil { excerptFocus=nil }
+            reviewPagesToken=UUID()
+            if reviewIndex != nil { reviewIndex=nil }
             if compressed != nil { compressed = nil }
             if find.searched { find.clear() }
             if proofIndex != nil { proofIndex = nil }

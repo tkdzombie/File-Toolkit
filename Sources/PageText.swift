@@ -109,6 +109,42 @@ struct PageText {
         return TextSpan(page:id,text:text.substring(with:range),boxes:boxes)
     }
     var all:TextSpan { span(0,glyphs.count-1) }
+    func paragraph(around item:EditableContent.Item,in layer:EditableContent) throws -> ParagraphRegion {
+        let point = CGPoint(x:item.box.midX,y:item.box.midY)
+        let problem = DeskError("无法独立定位这一行。请用“修改文字”或手动选取完整行。")
+        guard let seed = nearest(point,strict:true) else { throw problem }
+        func start(_ i:Int) -> Int {
+            var x = i
+            while x>0 && glyphs[x-1].run == glyphs[i].run { x -= 1 }
+            return x
+        }
+        func end(_ i:Int) -> Int {
+            var x = i
+            while x+1<glyphs.count && glyphs[x+1].run == glyphs[i].run { x += 1 }
+            return x
+        }
+        var low = start(seed), high = end(seed)
+        var best = try layer.paragraph(span(low,high))
+        guard best.item.indices.contains(item.id) else { throw problem }
+        // Stop at the first different style, non-adjacent baseline, column
+        // boundary or ambiguous text object in either reading direction.
+        while high+1 < glyphs.count && glyphs[high+1].line != glyphs[high].line && best.span.boxes.count < 60 {
+            try Task.checkCancellation()
+            let reach = end(high+1)
+            guard let next = try? layer.paragraph(span(low,reach)) else { break }
+            high = reach
+            best = next
+        }
+        while low > 0 && glyphs[low-1].line != glyphs[low].line && best.span.boxes.count < 60 {
+            try Task.checkCancellation()
+            let reach = start(low-1)
+            guard let next = try? layer.paragraph(span(reach,high)) else { break }
+            low = reach
+            best = next
+        }
+        try Task.checkCancellation()
+        return best
+    }
     func drag(from a:CGPoint,to b:CGPoint) -> TextSpan? {
         guard let first = nearest(a,strict:false), let last = nearest(b,strict:false) else { return nil }
         return span(first,last)

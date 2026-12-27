@@ -29,7 +29,7 @@ struct ParagraphEdit:Equatable {
         let weight:NSFont.Weight = bold ? .bold:.regular
         switch family {
         case .original:
-            requested = original.hasPrefix(".") ? nil : NSFont(name:original,size:size)
+            requested = DocumentFont.named(original,at:size,bold:bold)
         case .sans:
             requested = NSFont(name:bold ? "PingFangSC-Semibold":"PingFangSC-Regular",size:size)
         case .serif:
@@ -102,9 +102,25 @@ struct ParagraphPlan {
                             points:CGFloat,color:NSColor) throws -> Self? {
         try Task.checkCancellation()
         let font = edit.font(region.item.font,at:points)
+        let latin = edit.family == .original ? region.latinFont.map { edit.font($0,at:points) } : nil
         var attributes:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:color,
                                                        .ligature:0,.paragraphStyle:NSParagraphStyle.default]
         if edit.tracking > 0 { attributes[.kern] = points*edit.tracking }
+        func styled(_ text:String) -> NSAttributedString {
+            guard let latin else { return NSAttributedString(string:text,attributes:attributes) }
+            let result = NSMutableAttributedString(string:text,attributes:attributes)
+            var offset = 0, from = 0
+            for c in text {
+                let length = c.utf16.count
+                if ParagraphRegion.eastAsian(c) {
+                    if from < offset { result.addAttribute(.font,value:latin,range:NSRange(location:from,length:offset-from)) }
+                    from = offset+length
+                }
+                offset += length
+            }
+            if from < offset { result.addAttribute(.font,value:latin,range:NSRange(location:from,length:offset-from)) }
+            return result
+        }
         let frame = region.frame
         let lineStep = edit.spacing*points
         var lines = [Line]()
@@ -113,7 +129,7 @@ struct ParagraphPlan {
         for row in rows {
             try Task.checkCancellation()
             if row.trimmingCharacters(in:.whitespaces).isEmpty { number += 1; continue }
-            let input = NSAttributedString(string:row,attributes:attributes)
+            let input = styled(row)
             let setter = CTTypesetterCreateWithAttributedString(input)
             var offset = 0
             while offset < input.length {
@@ -128,7 +144,7 @@ struct ParagraphPlan {
                     .trimmingCharacters(in:.whitespaces)
                 offset += count
                 if fragment.isEmpty { continue }
-                let raw = CTLineCreateWithAttributedString(NSAttributedString(string:fragment,attributes:attributes))
+                let raw = CTLineCreateWithAttributedString(styled(fragment))
                 let line = edit.alignment == .justified && offset < input.length
                     ? CTLineCreateJustifiedLine(raw,1,Double(available)) ?? raw : raw
                 let glyph = CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
@@ -157,7 +173,9 @@ struct ParagraphPlan {
             lines[i].origin.y += translation
             lines[i].ink = lines[i].ink.offsetBy(dx:0,dy:translation)
         }
-        return ParagraphPlan(lines:lines,bounds:positioned,points:points,color:color,fontName:font.displayName ?? font.fontName)
+        var name = font.displayName ?? font.fontName
+        if let latin, latin.fontName != font.fontName { name += " / " + (latin.displayName ?? latin.fontName) }
+        return ParagraphPlan(lines:lines,bounds:positioned,points:points,color:color,fontName:name)
     }
 
     func draw(in ctx:CGContext) {

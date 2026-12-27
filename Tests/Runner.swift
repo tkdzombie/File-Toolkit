@@ -69,6 +69,7 @@ enum Runner {
             ("area", { try await AreaTests.run() }),
             ("papers", { try await PaperTests.run() }),
             ("paragraph", { try await ParagraphTests.run() }),
+            ("parapick", { try await ParagraphPickTests.run() }),
             ("samples", { try Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

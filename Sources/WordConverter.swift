@@ -33,6 +33,9 @@ enum WordConverter {
 
     static var hasOffice: Bool { executable != nil }
     static var usesBundledOffice: Bool { executable == bundled.appendingPathComponent("Contents/MacOS/soffice") }
+    static var includedFonts:URL? {
+        usesBundledOffice ? bundled.appendingPathComponent("Contents/Resources/fonts/truetype",isDirectory:true):nil
+    }
     static var engineName: String {
         guard hasOffice else { return "未安装 LibreOffice" }
         return usesBundledOffice ? "内置 LibreOffice" : "LibreOffice"

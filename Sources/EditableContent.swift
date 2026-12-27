@@ -301,8 +301,8 @@ private extension EditableContent {
             let box = visible.applying(toView.inverted())
             let sideways = abs(sin(item.angle)) > 0.5
             let width = sideways ? box.height : box.width, height = sideways ? box.width : box.height
-            let font = (!item.font.hasPrefix(".") ? NSFont(name:item.font,size:64) : nil) ??
-                NSFont.systemFont(ofSize:64,weight:item.font.lowercased().contains("bold") ? .bold : .regular)
+            let bold = item.font.localizedCaseInsensitiveContains("bold")
+            let font = DocumentFont.named(item.font,at:64,bold:bold) ?? NSFont.systemFont(ofSize:64,weight:bold ? .bold:.regular)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string:value,attributes:[
                 .font:font,.foregroundColor:ink.color(for:item)
             ]))

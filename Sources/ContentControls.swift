@@ -60,6 +60,11 @@ struct ContentControls: View {
             Label(item.text == nil ? "替换图片…" : "修改文字…",systemImage:item.text == nil ? "photo" : "pencil")
                 .frame(maxWidth:.infinity)
         }.controlSize(.large).disabled(item.text != nil && !item.horizontal)
+        if item.text != nil && abs(item.angle) < 0.001 && item.pointSize > 0 {
+            Button { desk.typesetObject(item,layer:layer) } label: {
+                Label("段落排版…",systemImage:"text.alignleft").frame(maxWidth:.infinity)
+            }.controlSize(.large).help("选取同一段中的相邻原文，调整字体、字号与行距")
+        }
         HStack(spacing:3) {
             if item.movable {
                 IconButton("minus.magnifyingglass","缩小 10%") { adjust(item,layer:layer,scale:0.9) }

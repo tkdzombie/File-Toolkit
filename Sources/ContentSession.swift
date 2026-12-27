@@ -31,6 +31,7 @@ struct TextDraft:Identifiable {
     let item:EditableContent.Item
     var part:Portion?
     var paragraph:ParagraphRegion?
+    var anchor:Int?
     var issue:String?
     var value:String { part?.span.text ?? item.text ?? "" }
     var partial:Bool { value != item.text }
@@ -93,7 +94,30 @@ extension Desk {
     func submitParagraph(_ draft:TextDraft,edit:ParagraphEdit) {
         guard editText?.id == draft.id, let paragraph = draft.paragraph, busy == nil,
               edit != ParagraphEdit(paragraph) else { return }
-        applyObject(draft.item,layer:draft.layer,origin:paragraph.span,draftID:draft.id) { .paragraph(paragraph,edit) }
+        if let anchor = draft.anchor {
+            guard content?.selected == anchor, let first = draft.layer.items.first(where:{ $0.id == draft.item.id }) else { return }
+            applyObject(first,layer:draft.layer,draftID:draft.id) { .paragraph(paragraph,edit) }
+        } else {
+            applyObject(draft.item,layer:draft.layer,origin:paragraph.span,draftID:draft.id) { .paragraph(paragraph,edit) }
+        }
+    }
+    func typesetObject(_ item:EditableContent.Item,layer:EditableContent) {
+        guard let page = current, accepts(item,layer:layer), content?.selected == item.id, editText == nil,
+              item.text != nil, abs(item.angle)<0.001 else { return }
+        busy = "正在定位段落…"
+        Task {
+            defer { busy = nil }
+            do {
+                let region = try await background {
+                    guard let map = try PageText(page) else { throw DeskError("此页无法选择原文字，请尝试单行修改。") }
+                    return try map.paragraph(around:item,in:layer)
+                }
+                guard content?.layer === layer, content?.selected == item.id,
+                      tool == .edit, current.map(ContentSession.Key.init) == ContentSession.Key(page) else { return }
+                editText = TextDraft(layer:layer,item:region.item,paragraph:region,anchor:item.id)
+            } catch is CancellationError { toast("已停止") }
+            catch { self.error = error.localizedDescription }
+        }
     }
 
     func inspectContent(_ page:Sheet) async {
@@ -181,7 +205,10 @@ extension Desk {
                     case .transform: session.selected = object.id
                     case .image: session.selected = content.items.first(where:{$0.text == nil &&
                         object.box.insetBy(dx:-0.002,dy:-0.002).contains($0.box)})?.id
-                    case .text,.paragraph: session.selected = content.items.last(where: { $0.text != nil &&
+                    case .paragraph(let region,_):
+                        session.selected = content.items.first(where: { $0.text != nil &&
+                            region.item.box.insetBy(dx:-0.002,dy:-0.002).intersects($0.box) })?.id
+                    case .text: session.selected = content.items.last(where: { $0.text != nil &&
                             object.box.insetBy(dx:-0.002,dy:-0.002).intersects($0.box) })?.id
                     case .remove: break
                     }

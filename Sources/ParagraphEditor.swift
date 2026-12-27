@@ -135,7 +135,7 @@ struct ParagraphEditor:View {
         VStack(spacing:13) {
             Group {
                 HStack {
-                    Text("编辑段落").font(.headline)
+                    Text(region.span.boxes.count == 1 ? "文字排版":"编辑段落").font(.headline)
                     Text("第 \(desk.index+1) 页").foregroundStyle(Color.dim)
                     Spacer()
                     Button("恢复原文") { edit = ParagraphEdit(region) }.disabled(edit == ParagraphEdit(region))

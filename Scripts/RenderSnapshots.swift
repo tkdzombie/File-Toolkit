@@ -126,6 +126,10 @@ import SwiftUI
         try await capture(Editor(tool:.officeSlim,page:full),"office-preview")
         desk.options.slim.limitKB=5000
         try await capture(Editor(tool:.officeSlim,page:full),"office-budget",dark:true)
+        let blank=try await load(.extract,files:[doc])
+        desk.options.range="9453"
+        await desk.prepareMedia()
+        try await capture(Editor(tool:.extract,page:blank),"gallery-range-error")
         let prose = try await load(.organize,files:[samples.appendingPathComponent("paragraph.pdf")])
         let para = try PageText(prose)
         guard let span = para?.drag(from:.init(x:0.11,y:0.19),to:.init(x:0.666,y:0.294)) else {
@@ -162,6 +166,7 @@ import SwiftUI
             switch tool {
             case .officeFormat,.word: files = ["native.docx"]
             case .officeSlim: files = ["slim.docx"]
+            case .extract: files = ["slim.docx","slim.xlsx","slim.pptx","placed.pdf"]
             case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
             case .form: files = ["filled.pdf"]
             case .highlights: files = ["review.pdf"]
@@ -172,6 +177,12 @@ import SwiftUI
             default: files = ["材料.pdf"]
             }
             let page = try await load(tool,files:files.map { samples.appendingPathComponent($0) })
+            if tool == .extract {
+                await desk.prepareMedia()
+                guard let first=desk.media?.included.first else { throw DeskError("没有图片预览") }
+                desk.toggleMedia(1)
+                try await capture(MediaDetail(picture:first),"gallery-preview",dark:true,w:774,h:524)
+            }
             if tool == .mark { desk.options.mark.text = "样本" }
             try await capture(Editor(tool:tool,page:page),"light-"+tool.rawValue)
             try await capture(Editor(tool:tool,page:page),"dark-"+tool.rawValue,dark:true,w:1020,h:674)

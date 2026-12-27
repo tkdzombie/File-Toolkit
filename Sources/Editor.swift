@@ -49,16 +49,20 @@ struct Editor: View {
             }.padding(.horizontal, 14).frame(height: 61)
             Divider()
             HStack(spacing: 0) {
-                if desk.overview {
-                    PageBoard()
+                if tool == .extract {
+                    MediaGallery()
                 } else {
-                    PageRail(page: page)
+                    if desk.overview {
+                        PageBoard()
+                    } else {
+                        PageRail(page: page)
+                        Divider()
+                        PreviewArea(page: page, tool: tool)
+                    }
                     Divider()
-                    PreviewArea(page: page, tool: tool)
+                    if desk.area != nil { AreaInspector(page:page) }
+                    else { Inspector(tool: tool, page: page) }
                 }
-                Divider()
-                if desk.area != nil { AreaInspector(page:page) }
-                else { Inspector(tool: tool, page: page) }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             if let file = desk.result {
                 Divider()
@@ -156,7 +160,7 @@ struct Inspector: View {
                                 Text("手动旋转的页面保留为图片。").font(.caption).foregroundStyle(Color.orange)
                             }
                         }
-                    } else if (tool.usesCorrections && !directOffice) || [.searchable, .clean, .extract].contains(tool) {
+                    } else if (tool.usesCorrections && !directOffice) || [.searchable, .clean].contains(tool) {
                         Text(tool.detail).font(.callout).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
                     }
                     if tool == .pptx && !directOffice {

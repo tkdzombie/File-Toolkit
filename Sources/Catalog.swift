@@ -55,7 +55,8 @@ extension Tool {
         case .docx: return ["识别文档", "图片转word"]
         case .officeFormat: return ["doc转docx","xls转xlsx","ppt转pptx","docx转doc","xlsx转xls","pptx转ppt","odt","ods","odp","Office","批量改格式"]
         case .officeSlim: return ["Word压缩","压缩Word","Excel压缩","压缩Excel","PPT压缩","压缩PPT","Office压缩","压缩文档","文件瘦身","图片压缩","压缩插图","docx压缩","xlsx压缩","pptx压缩"]
-        case .extract: return ["导出图片", "嵌入图片", "导出插图"]
+        case .extract: return ["导出图片","嵌入图片","导出插图","批量保存图片","提取原图","图片去重"] +
+            ["Word","Excel","PPT","PDF","docx","xlsx","pptx"].flatMap { [$0+"提取图片",$0+"导出图片",$0+"提取原图"] }
         default: return []
         }
     }

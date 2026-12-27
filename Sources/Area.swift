@@ -3,7 +3,7 @@ import AppKit
 extension Desk {
     var supportsArea:Bool {
         guard !home, !overview, current != nil, let tool else { return false }
-        return [.organize,.photo,.word,.text,.docx,.xlsx,.csv,.pptx,.markdown,.rtf,.html,.raster,.extract,.searchable].contains(tool)
+        return [.organize,.photo,.word,.text,.docx,.xlsx,.csv,.pptx,.markdown,.rtf,.html,.raster,.searchable].contains(tool)
     }
     func toggleArea() {
         guard busy == nil, proof == nil, supportsArea else { return }

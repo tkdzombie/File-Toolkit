@@ -29,7 +29,7 @@ struct Imported {
         }
         return result
     }
-    static func read(_ files: [URL], in temp: URL, update: (String) -> Void) throws -> Imported {
+    static func read(_ files: [URL], in temp: URL, rawOffice:Bool=false, update: (String) -> Void) throws -> Imported {
         var result = Imported()
         let fm = FileManager.default
         var staged = [Int: URL]()
@@ -43,6 +43,14 @@ struct Imported {
                 throw DeskError("无法导入“\(file.lastPathComponent)”。请选择 PDF、Office 文档或图片。")
             }
             let ext = file.pathExtension.lowercased()
+            if rawOffice,OfficeParts.extensions.contains(ext) {
+                guard result.originals[file]==nil else { continue }
+                update("正在读取图片  \(n+1) / \(files.count)\n\(file.lastPathComponent)")
+                let office=try officeOriginals([file])
+                result.originals[file]=file
+                result.pages+=office.pages
+                continue
+            }
             let word = Tool.documents.contains(ext)
             let label = word ? "正在转换" : "正在读取文件"
             if staged[n] == nil { update("\(label)  \(n+1) / \(files.count)\n\(file.lastPathComponent)") }
@@ -54,7 +62,8 @@ struct Imported {
                     var jobs = [WordConverter.Conversion]()
                     for index in n..<min(n + 12, files.count) {
                         let document = files[index]
-                        guard Tool.office.contains(document.pathExtension.lowercased()) else { break }
+                        let kind=document.pathExtension.lowercased()
+                        guard Tool.office.contains(kind),!(rawOffice && OfficeParts.extensions.contains(kind)) else { break }
                         let target = temp.appendingPathComponent(UUID().uuidString + ".pdf")
                         jobs.append(.init(source: document, target: target))
                         staged[index] = target
@@ -129,6 +138,13 @@ final class Desk: ObservableObject {
     var hasPendingEdits:Bool { !history.isEmpty && (result == nil || areaOutput != nil || partialResult) }
     var pendingProof: UUID?
     @Published var compressed: CompressionPreview?
+    @Published var media:MediaSelection? {
+        didSet { if result != nil && tool == .extract { result=nil } }
+    }
+    @Published var mediaIssue:String?
+    @Published var mediaFocus:MediaCollection.Picture?
+    @Published var mediaRequest=UUID()
+    var previousMedia:MediaSelection.Saved?
     @Published var showOriginal = false
     @Published var review: TextComparison?
     @Published var form: FormDraft?
@@ -178,7 +194,7 @@ final class Desk: ObservableObject {
     @Published private(set) var pending: [Request] = []
     @Published private(set) var recent: [URL] = []
     var canReceive: Bool {
-        proof == nil && pendingProof == nil && activeDraft == nil && review == nil && form == nil && !codeMaker && !searchPresented && !help && !confirmReset
+        proof == nil && pendingProof == nil && activeDraft == nil && review == nil && form == nil && mediaFocus==nil && !codeMaker && !searchPresented && !help && !confirmReset
             && deliveryDraft == nil && !exportOnDismiss && error == nil && (busy == nil || (directPending && automatic))
     }
     private var stopGeneration = 0
@@ -238,6 +254,7 @@ final class Desk: ObservableObject {
         didSet {
             if tool != oldValue { clearSelection(); excerptFocus=nil }
             if oldValue == .highlights && tool != oldValue { reviewIndex=nil }
+            if oldValue == .extract && tool != oldValue { clearMedia() }
         }
     }
     @Published var overview = false { didSet { if overview { clearSelection() } } }
@@ -247,6 +264,7 @@ final class Desk: ObservableObject {
             clearSelection()
             if excerptFocus != nil { excerptFocus=nil }
             reviewPagesToken=UUID()
+            if tool == .extract { clearMedia() }
             if reviewIndex != nil { reviewIndex=nil }
             if compressed != nil { compressed = nil }
             if find.searched { find.clear() }
@@ -265,6 +283,7 @@ final class Desk: ObservableObject {
             if proofIndex != nil && options != oldValue { proofIndex = nil }
             if options != oldValue, result != nil { result = nil }
             if options.range != oldValue.range, find.searched { find.clear() }
+            if tool == .extract && options.range != oldValue.range { clearMedia() }
         }
     }
     @Published var busy: String?
@@ -295,7 +314,7 @@ final class Desk: ObservableObject {
     private static func newTemp() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
     }
-    func cleanup() { compressed = nil; try? FileManager.default.removeItem(at: temp) }
+    func cleanup() { compressed = nil; clearMedia(); try? FileManager.default.removeItem(at: temp) }
     var index: Int { pages.firstIndex { $0.id == selected } ?? 0 }
     var current: Sheet? { pages.isEmpty ? nil : pages[index] }
     var hasImages: Bool { pages.contains(where: \.isPicture) }
@@ -348,8 +367,13 @@ final class Desk: ObservableObject {
         hint = nil
     }
     func changeTool(_ value: Tool) {
-        overview = false
         if value == tool { return }
+        overview = false
+        if tool == .extract {
+            if pages.contains(where:\.isOfficePlaceholder) { renderForTool(value); return }
+            // Redo may contain placeholders from an undone file addition.
+            if future.contains(where:{ $0.pages.contains(where:\.isOfficePlaceholder) }) { future=[] }
+        }
         content = nil
         editText = nil
         editPicture = nil
@@ -455,6 +479,7 @@ final class Desk: ObservableObject {
         let stage = session.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let starting = tool == nil || replacing
         let target = starting ? mode : tool
+        let knownFiles=target == .extract && !starting ? Set(pages.map(original)) : []
         let canUseOriginals = direct && starting
         let generation = stopGeneration
         directPending = direct && starting
@@ -481,9 +506,11 @@ final class Desk: ObservableObject {
                 let (imported, files) = try await background {
                     do {
                         try continuation?.validate()
-                        let files = try Imported.expand(urls, as: target)
+                        let files = try Imported.expand(urls, as: target).filter { !knownFiles.contains($0) }
+                        guard !files.isEmpty else { throw DeskError("这些文件已经在列表里。") }
                         let fastOffice = canUseOriginals && Tool.resolved(target,files:files) == .officeSlim
-                        let imported = try fastOffice ? Imported.officeOriginals(files) : Imported.read(files, in:stage, update: update)
+                        let imported = try fastOffice ? Imported.officeOriginals(files) :
+                            Imported.read(files, in:stage,rawOffice:target == .extract,update:update)
                         try continuation?.validate()
                         try Task.checkCancellation()
                         return (imported, files)
@@ -502,9 +529,11 @@ final class Desk: ObservableObject {
                     }
                 }
                 adopted = true
+                let prior = !starting && tool == .extract && options.range.isEmpty ? media?.saved : nil
                 if !starting { checkpoint(); options.range = "" }
                 originals.merge(imported.originals) { _, new in new }
                 pages.append(contentsOf: imported.pages)
+                previousMedia=prior
                 selected = imported.pages.first?.id
                 if starting {
                     changeTool(requested)
@@ -630,7 +659,7 @@ final class Desk: ObservableObject {
         pages = updated
         toast("已同步 \(count) 页")
     }
-    func job(editingDelivery:Bool = false) throws -> ExportJob {
+    func job(editingDelivery:Bool = false,preparingImages:Bool=false) throws -> ExportJob {
         if tool == .protect, let problem = options.passwordIssue { throw DeskError(problem) }
         if tool == .mark, let issue=options.mark.numberIssue { throw DeskError(issue) }
         if tool == .compress && !options.compressionValid { throw DeskError("文件上限应为 1 到 1000000 KB。") }
@@ -647,6 +676,11 @@ final class Desk: ObservableObject {
         if job.tool == .split { _ = try job.splitGroups() }
         if job.tool == .officeFormat { try job.validateOffice() }
         if job.tool == .officeSlim { try job.validateSlim() }
+        if job.tool == .extract,!preparingImages {
+            guard let media else { throw DeskError(mediaIssue ?? "正在提取图片，请稍候。") }
+            guard !media.included.isEmpty else { throw DeskError("请至少选一张图片。") }
+            job.media=media
+        }
         if job.tool == .outline { _ = try job.chapterEntries(job.pages) }
         if job.tool == .form && !formFilled && !options.flatten {
             throw DeskError("请先填写表单，或选择固定字段。")
@@ -766,7 +800,8 @@ final class Desk: ObservableObject {
         if job.tool == .highlights { options.excerpts.credit=false }
         resultDetail = detail
         areaOutput = job.areaPageNumber == nil ? nil : job.tool
-        partialResult = job.tool == .highlights || (!history.isEmpty && Set(job.pages.map(\.id)) != Set(pages.map(\.id)))
+        partialResult = job.tool == .highlights || job.tool == .extract ||
+            (!history.isEmpty && Set(job.pages.map(\.id)) != Set(pages.map(\.id)))
         receipt = next
         result = file
         recent = [file] + recent.filter { $0 != file }.prefix(11)
@@ -821,5 +856,63 @@ final class Desk: ObservableObject {
             try png.write(to: target, options: .atomic)
             load([target],direct:automatic && home,pasteRoot:pasteRoot)
         } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+    }
+}
+
+extension Desk {
+    // Office originals are single file references in the image gallery. Only
+    // render them when entering page tools. Keep edits to existing PDF pages,
+    // and translate undo history too so it can never revive a placeholder.
+    fileprivate func renderForTool(_ value:Tool) {
+        guard busy==nil else { return }
+        let pending=pages.filter(\.isOfficePlaceholder)
+        let root=temp.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let generation=stopGeneration
+        busy="正在生成文档预览…"
+        Task {
+            var adopted=false
+            defer {
+                if !adopted { try? FileManager.default.removeItem(at:root) }
+                busy=nil
+                resumeQueue()
+            }
+            do {
+                guard generation==stopGeneration else { throw CancellationError() }
+                let imported=try await background {
+                    let snapshot=try InputSnapshot(pending)
+                    let files=try Imported.read(pending.map(\.source),in:root) { _ in }
+                    try snapshot.validate()
+                    try Task.checkCancellation()
+                    return files
+                }
+                guard tool == .extract,generation==stopGeneration else { throw CancellationError() }
+                let byFile=Dictionary(grouping:imported.pages) { imported.originals[$0.source] ?? $0.source }
+                var replacements=[UUID:[Sheet]]()
+                for item in pending {
+                    guard let rendered=byFile[item.source],!rendered.isEmpty else {
+                        throw DeskError("无法生成“\(item.source.lastPathComponent)”的预览。")
+                    }
+                    replacements[item.id]=rendered
+                }
+                func expanded(_ state:Snapshot) -> Snapshot? {
+                    guard state.pages.allSatisfy({ !$0.isOfficePlaceholder || replacements[$0.id] != nil }) else { return nil }
+                    func map(_ id:UUID?) -> UUID? { id.flatMap { replacements[$0]?.first?.id ?? $0 } }
+                    return Snapshot(pages:state.pages.flatMap { replacements[$0.id] ?? [$0] },
+                                    selected:map(state.selected),range:state.range,anchor:map(state.anchor))
+                }
+                guard let current=expanded(snapshot) else { throw CancellationError() }
+                originals.merge(imported.originals) { _,new in new }
+                for item in pending { originals.removeValue(forKey:item.source) }
+                history=history.compactMap(expanded)
+                future=future.compactMap(expanded)
+                pages=current.pages
+                selected=current.selected
+                rangeAnchor=current.anchor
+                options.range=""
+                adopted=true
+                changeTool(value)
+            } catch is CancellationError { toast("已停止") }
+            catch { self.error=error.localizedDescription }
+        }
     }
 }

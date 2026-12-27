@@ -80,7 +80,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .searchable: return Info("可搜索 PDF", "doc.text.magnifyingglass", .purple, "OCR 识别扫描件，添加可搜索文字层")
         case .protect: return Info("设置密码", "lock.doc", .green, "设置 PDF 打开密码，另存加密副本", direct: false)
         case .clean: return Info("清理属性", "eraser", .orange, "清除文档属性和 XMP。保留正文及批注。")
-        case .extract: return Info("提取图片", "photo.stack", .teal, "导出 PDF 内嵌的普通图片。包含完整图像，可能超出页面显示范围。", direct: false)
+        case .extract: return Info("提取图片", "photo.stack", .teal, "筛选并保存 PDF、Word、Excel 和 PPT 里的原图", direct: false)
         case .layout: return Info("多页合一", "square.grid.2x2", .indigo, "单页缩放、自定义纸张、拼版和小册子", direct: false)
         case .slice: return Info("分割页面", "rectangle.split.2x2", .purple, "切开双页扫描件，或把整页分成多格", direct: false)
         case .annotate: return Info("填写签名", "signature", .blue, "填写文字、打勾、画线、手写签名或插入图片", direct: false)
@@ -129,7 +129,8 @@ enum Tool: String, CaseIterable, Identifiable {
         if self == .edit { return ["pdf"] + Self.documents }
         if self == .officeFormat { return Self.office }
         if self == .officeSlim { return OfficeParts.extensions }
-        return self == .extract || self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
+        if self == .extract { return ["pdf"] + OfficeParts.extensions }
+        return self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
     static let pictures = ["jpg","jpeg","png","heic","heif","tiff","tif","bmp","webp"]
     static let office = ["doc","docx","xls","xlsx","ppt","pptx","rtf","odt","ods","odp"]

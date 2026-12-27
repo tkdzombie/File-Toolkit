@@ -118,6 +118,7 @@ struct ExportJob {
     let originals: [URL: URL]
     var review: TextComparison?
     var compressed: CompressionPreview?
+    var media: MediaSelection?
     var tableRows = [UUID:[[String]]]()
     var areaPageNumber:Int?
 
@@ -255,10 +256,13 @@ struct ExportJob {
             return published
         }
         if tool == .extract {
-            try PDFImages.extract(pages, to: output, progress: progress)
-            ordered(try fm.contentsOfDirectory(atPath:output.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+            let selection=try media ?? MediaSelection(MediaCollection(self,progress:progress))
+            let names=try selection.write(self,to:output,progress:progress)
             try snapshot.validate()
-            return try location.publish(output, folderName: "提取图片")
+            try Task.checkCancellation()
+            let published=try location.publish(output,folderName:tool.title)
+            ordered(names)
+            return published
         }
         // qpdf can stream all parts in one pass. Use this only on an intact
         // source, leaving selection, rotation and crop to the full renderer.

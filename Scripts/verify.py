@@ -571,3 +571,31 @@ assert load_workbook(qa/"small.xlsx",data_only=True).active["A4"].value==52
 ppt=Presentation(qa/"small.pptx")
 assert len(ppt.slides)==1 and len(ppt.slides[0].shapes)==1 and ppt.slides[0].shapes[0].image.size[0]==1800
 print("PASS  editable paragraphs, formula, cached value, leading zeros, images and slides in compressed Office documents")
+
+originals=[]
+for ext in ["docx","xlsx","pptx"]:
+    with ZipFile(qa/("slim."+ext)) as source:
+        originals.extend(source.read(n) for n in sorted(source.namelist()) if "/media/" in n)
+images=sorted((qa/"gallery").iterdir())
+assert len(images)==6 and len(originals)==4
+assert [i.read_bytes() for i in images[:4]]==originals
+soft=Image.open(images[4]).convert("RGBA")
+solid=Image.open(images[5]).convert("RGB")
+assert soft.size==solid.size==(3,2) and soft.getpixel((0,0))[3]==0
+assert soft.getpixel((1,0))==(255,0,0,128) and soft.getpixel((0,1))==(0,0,255,255)
+assert set(solid.getdata())=={(0,255,0)}
+print("PASS  mixed image gallery, original Office bytes, nested PDF images with soft mask, source order")
+
+distinct=list(dict.fromkeys(originals))
+filtered=sorted((qa/"gallery-selected").iterdir())
+assert len(filtered)==len(distinct) and len(filtered)<4
+for data,target in zip(distinct,filtered):
+    old=Image.open(BytesIO(data))
+    new=Image.open(target)
+    assert new.format=="PNG" and old.size==new.size
+    delta=ImageChops.difference(old.convert("RGBA"),new.convert("RGBA"))
+    assert max(ImageStat.Stat(delta).mean)<1.0
+    if old.format=="JPEG":
+        assert max(high for low,high in delta.getextrema())<=8
+    assert delta.getchannel("A").getbbox() is None
+print("PASS  lossless size and alpha, minimum-edge filter, content deduplication and conversion to PNG")

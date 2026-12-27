@@ -23,13 +23,15 @@ struct ExportReceipt {
         let next: [Tool]
         if ext == "pdf" {
             let review:[Tool] = tool == .annotate || tool == .find ? [.highlights] : []
-            next = review + [.compress,.edit,.mark,.protect,.annotate,.crop,.organize,.split,.docx,.raster,.text,.searchable,.layout]
-        } else if Tool.pictures.contains(ext) {
+            next = review + [.compress,.edit,.mark,.protect,.annotate,.crop,.organize,.split,.docx,.raster,.text,.searchable,.layout,.extract]
+        } else if files.allSatisfy({ Tool.pictures.contains($0.pathExtension.lowercased()) }) {
             next = [.photo,.resize,.cutout,.cards,.scan,.text,.docx,.longImage,.crop,.searchable]
         } else if TextInput.delimited.contains(ext) {
             next = [.xlsx,.word,.mark,.protect]
         } else if files.allSatisfy({ OfficeParts.extensions.contains($0.pathExtension.lowercased()) }) {
-            next = [.word,.officeSlim,.officeFormat,.organize,.raster,.mark,.protect,.text]
+            next = [.word,.officeSlim,.officeFormat,.extract,.organize,.raster,.mark,.protect,.text]
+        } else if tool == .extract {
+            next = []
         } else {
             next = [.word,.organize,.raster,.mark,.protect,.text]
         }

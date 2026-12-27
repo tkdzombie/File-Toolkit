@@ -294,46 +294,33 @@ extension CGPDFPage {
 }
 
 extension PDFImages {
-    static func extract(_ pages: [Sheet], to folder: URL, progress: (Int, Int) -> Void) throws {
-        guard pages.allSatisfy({ $0.source.pathExtension.lowercased() == "pdf" && !$0.hasCrop && $0.notes.isEmpty }) else {
-            throw DeskError("提取内嵌图片需要未裁剪的 PDF。只要可见区域，请用“转图片”。")
-        }
-        let reader = try PDFResourceReader()
-        var cache = [URL:CGPDFDocument]()
-        var seen = [URL:[Int:URL]]()
-        var count = 0
-        for (position,page) in pages.enumerated() {
-            try Task.checkCancellation()
-            progress(position+1,pages.count)
-            guard let pdf = cache[page.source] ?? CGPDFDocument(page.source as CFURL),
-                  pdf.allowsCopying, pdf.isUnlocked else {
+    final class Reader {
+        private let reader:PDFResourceReader
+        private var cache=[URL:CGPDFDocument]()
+        init() throws { reader=try PDFResourceReader() }
+
+        func read(_ page:Sheet,accept:(Data,Int,Int) throws -> Void) throws {
+            guard let pdf=cache[page.source] ?? CGPDFDocument(page.source as CFURL),
+                  pdf.allowsCopying,pdf.isUnlocked else {
                 throw DeskError("无法读取 PDF 图片，请检查文档权限。")
             }
-            if cache.count >= 12 && cache[page.source] == nil { cache.removeAll() }
-            cache[page.source] = pdf
-            guard page.index >= 0 && page.index < pdf.numberOfPages,
-                  let source = pdf.page(at:page.index+1) else { throw DeskError("无法读取所选页面。") }
+            if cache.count>=12 && cache[page.source]==nil { cache.removeAll() }
+            cache[page.source]=pdf
+            guard page.index>=0,page.index<pdf.numberOfPages,
+                  let source=pdf.page(at:page.index+1) else { throw DeskError("无法读取所选页面。") }
             try withExtendedLifetime(pdf) {
                 for stream in try reader.images(on:source) {
                     try Task.checkCancellation()
                     try autoreleasepool {
-                        guard let art = extracted(stream) else { return }
-                        let image = NSBitmapImageRep(cgImage:art)
-                        guard let data = image.representation(using:.png,properties:[:]) else {
+                        guard let art=extracted(stream) else { return }
+                        let image=NSBitmapImageRep(cgImage:art)
+                        guard let data=image.representation(using:.png,properties:[:]) else {
                             throw DeskError("无法生成 PNG。")
                         }
-                        let fingerprint = data.hashValue
-                        if let previous = seen[page.source]?[fingerprint],
-                           try Data(contentsOf:previous,options:.mappedIfSafe) == data { return }
-                        count += 1
-                        let name = String(format:"%04ld-第%ld页.png",count,page.originalIndex+1)
-                        let target = folder.appendingPathComponent(name)
-                        try data.write(to:target,options:.atomic)
-                        seen[page.source,default:[:]][fingerprint] = target
+                        try accept(data,art.width,art.height)
                     }
                 }
             }
         }
-        if count == 0 { throw DeskError("所选页面没有可提取的普通图片。可用“转图片”导出整页。") }
     }
 }

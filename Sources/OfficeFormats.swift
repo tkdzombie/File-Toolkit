@@ -49,7 +49,7 @@ enum OfficeFamily: String, CaseIterable, Codable {
 
 extension ExportJob {
     func officeOutput(_ page:Sheet) -> OfficeFile? {
-        if tool == .officeSlim {
+        if tool == .officeSlim || tool == .extract {
             let input=original(page)
             let ext=input.pathExtension.lowercased()
             guard OfficeParts.extensions.contains(ext),page.source==input || page.convertedFrom?.0==input else { return nil }

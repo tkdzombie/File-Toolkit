@@ -1,11 +1,12 @@
 import Foundation
 
-/// Only read the content-type table and root relationships. Never resolve a
-/// URL or execute embedded code. Standard document content stays opaque.
+/// Only read the content-type table and internal relationships. Do not
+/// dereference external URLs. Standard document content stays opaque.
 struct OfficeParts {
     static let extensions=["docx","xlsx","pptx"]
     let package:OPCArchive
     let images:[String]
+    private let pictures:Set<String>
     let main:String
     init(_ file:URL,format:String?=nil) throws {
         let root:String,kind:String
@@ -36,19 +37,73 @@ struct OfficeParts {
             throw DeskError("文档内部格式与文件扩展名不符。")
         }
         package=zip
-        images=parts.filter { path in
+        let resources=parts.filter { path in
             guard path.hasPrefix(root+"/media/") else { return false }
             let fileType=(path as NSString).pathExtension.lowercased()
+            let declared=manifest.type(for:path) ?? ""
             switch fileType {
-            case "png": return manifest.type(for:path)=="image/png"
-            case "jpeg","jpg": return ["image/jpeg","image/jpg"].contains(manifest.type(for:path) ?? "")
+            case "jpeg","jpg": return ["image/jpeg","image/jpg"].contains(declared)
+            case "tif","tiff": return declared=="image/tiff"
+            case "bmp": return ["image/bmp","image/x-ms-bmp"].contains(declared)
+            case "png","gif","webp","heic","heif": return declared=="image/"+fileType
             default: return false
             }
         }
+        pictures=Set(resources)
+        images=resources.filter { ["jpg","jpeg","png"].contains(($0 as NSString).pathExtension.lowercased()) }
+    }
+
+    /// Traverse package relationships, not the ZIP directory. Ignore orphan
+    /// images, docProps previews, hyperlinks, embedded packages and external
+    /// targets. Header and worksheet drawings may be several parts away.
+    func connectedImages() throws -> [String] {
+        let root=main.split(separator:"/")[0]
+        func resolve(_ target:String,base:[Substring]) -> String? {
+            guard !target.isEmpty,target.utf8.count<=4096,!target.hasPrefix("//"),
+                  target.rangeOfCharacter(from:CharacterSet(charactersIn:":\\?#"))==nil else { return nil }
+            var path=target.hasPrefix("/") ? [] : base
+            for segment in target.split(separator:"/") {
+                if segment=="." { continue }
+                if segment==".." {
+                    guard !path.isEmpty else { return nil }
+                    path.removeLast()
+                } else { path.append(segment) }
+            }
+            guard path.first==root,path.count>1 else { return nil }
+            return path.joined(separator:"/")
+        }
+        var work=[main],visited:Set<String>=[main],results=[String]()
+        var index=0,bytes=0,relations=0
+        while index<work.count {
+            try Task.checkCancellation()
+            let source=work[index]
+            index+=1
+            var base=source.split(separator:"/")
+            let file=base.removeLast()
+            let name=base.joined(separator:"/")+"/_rels/"+String(file)+".rels"
+            guard let size=package.bytes(name) else { continue }
+            bytes+=size
+            let limit=DeskError("文档里的图片引用过多，请分成较小的文件。")
+            guard size<=4*1024*1024,bytes<=64*1024*1024,work.count<=20_000 else { throw limit }
+            let info=try Manifest(package.read(name),root:"Relationships",allowEmpty:true)
+            relations+=info.targets.count
+            guard relations<=200_000 else { throw limit }
+            for entry in info.targets {
+                guard let part=resolve(entry.path,base:base) else { continue }
+                if entry.image {
+                    if pictures.contains(part),visited.insert(part).inserted { results.append(part) }
+                } else if (part.hasSuffix(".xml") || part.hasSuffix(".vml")),package.bytes(part) != nil,
+                          visited.insert(part).inserted {
+                    work.append(part)
+                }
+            }
+        }
+        return results
     }
 
     private final class Manifest:NSObject, XMLParserDelegate {
         var mains=[String]()
+        var targets=[(image:Bool,path:String)]()
         var protected=false
         private var defaults=[String:String]()
         private var overrides=[String:String]()
@@ -59,7 +114,7 @@ struct OfficeParts {
         func type(for name:String) -> String? {
             overrides["/"+name] ?? defaults[(name as NSString).pathExtension.lowercased()]
         }
-        init(_ data:Data,root:String) throws {
+        init(_ data:Data,root:String,allowEmpty:Bool=false) throws {
             self.root=root
             super.init()
             guard let text=String(data:data,encoding:.utf8),!text.contains("\0"),
@@ -71,7 +126,7 @@ struct OfficeParts {
             parser.shouldResolveExternalEntities=false
             parser.externalEntityResolvingPolicy = .never
             parser.delegate=self
-            guard parser.parse(),level==0,records>1,!rejected else { throw DeskError("Office 文档目录格式错误。") }
+            guard parser.parse(),level==0,records>(allowEmpty ? 0 : 1),!rejected else { throw DeskError("Office 文档目录格式错误。") }
         }
         func parser(_ parser:XMLParser,didStartElement element:String,namespaceURI:String?,
                     qualifiedName:String?,attributes:[String:String]=[:]) {
@@ -85,8 +140,12 @@ struct OfficeParts {
             guard level==2 else { return }
             if root=="Relationships",element=="Relationship",let rel=attributes["Type"] {
                 if rel.lowercased().contains("digital-signature") { protected=true }
-                if rel.hasSuffix("/officeDocument"),let target=attributes["Target"],attributes["TargetMode"] != "External" {
+                guard let target=attributes["Target"],(attributes["TargetMode"] ?? "Internal")=="Internal" else { return }
+                if rel.hasSuffix("/officeDocument") {
                     mains.append(target.hasPrefix("/") ? String(target.dropFirst()) : target)
+                }
+                if !rel.hasSuffix("/hyperlink") && !rel.hasSuffix("/oleObject") && !rel.hasSuffix("/package") {
+                    targets.append((rel.hasSuffix("/image"),target))
                 }
             } else if root=="Types",let type=attributes["ContentType"]?.lowercased() {
                 if type.contains("macroenabled") || type.contains("vbaproject") || type.contains("digital-signature") {

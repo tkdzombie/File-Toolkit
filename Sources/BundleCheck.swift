@@ -39,7 +39,7 @@ enum BundleCheck {
         }
         print("OK  PDFium · PDF 原文修改 · 其他区域渲染检查")
         try review(page,work)
-        try slim(page,work)
+        let deck=try slim(page,work)
         page.crop = CGRect(x:0.02,y:0.1,width:0.96,height:0.8)
         let job = ExportJob(pages:[page,photo],tool:.organize,options:.init(),originals:[:])
         let merged = try job.execute(to:work.url("合并.pdf")) { _,_ in }
@@ -50,6 +50,7 @@ enum BundleCheck {
               let cover = pdf.page(at:0), abs(PDFEngine.visibleSize(cover).height-240) < 0.5,
               cover.string?.contains("2026") == true else { throw DeskError("裁剪或合并自检未通过。") }
         print("OK  PDF · 裁剪 · 合并 · 书签 · qpdf")
+        try gallery(deck:deck,book:book,work:work)
         var settings = ExportOptions()
         settings.delivery = PDFDelivery(style:PDFStyle(quality:.compact,clearProperties:true),marked:true,secure:true)
         settings.mark.numbered = true
@@ -96,7 +97,7 @@ enum BundleCheck {
         print("OK  文字批注 · 提取原文 · 下划线")
     }
 
-    private static func slim(_ sheet:Sheet,_ work:Scratch) throws {
+    private static func slim(_ sheet:Sheet,_ work:Scratch) throws -> URL {
         let input=work.url("图页.pptx"),output=work.url("瘦身.pptx")
         try OfficeWriter.slides([sheet],to:input)
         let report=try OfficeSlim.write(input,to:output,options:.init(quality:.mail))
@@ -108,5 +109,21 @@ enum BundleCheck {
               let image=copy.images.first,try NSImage(data:copy.package.read(image)) != nil
         else { throw DeskError("文档瘦身自检未通过。") }
         print("OK  文档瘦身 · Office 图片 · 幻灯片回读")
+        return output
+    }
+    private static func gallery(deck:URL,book:URL,work:Scratch) throws {
+        let documents=try Imported.read([deck,book],in:work.root,rawOffice:true) { _ in }
+        var task=ExportJob(pages:documents.pages,tool:.extract,options:.init(),originals:documents.originals)
+        let preview=try MediaCollection(task)
+        let bad=DeskError("Office 与 PDF 混合提图自检未通过。")
+        guard preview.images.map(\.source)==[deck,book],preview.images.last?.page==2 else { throw bad }
+        task.media=MediaSelection(preview)
+        task.media?.source=deck
+        var names=[String]()
+        let folder=try task.execute(to:work.root,ordered:{ names=$0 }) { _,_ in }
+        let parts=try OfficeParts(deck)
+        guard names.count==1,let name=parts.images.first,
+              try Data(contentsOf:folder.appendingPathComponent(names[0]))==parts.package.read(name) else { throw bad }
+        print("OK  混合提图 · 来源筛选 · 图片原始数据")
     }
 }

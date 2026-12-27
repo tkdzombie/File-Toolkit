@@ -47,7 +47,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         return true
     }
     func canClose() -> Bool {
-        if desk.form != nil || desk.proof != nil || desk.editText != nil { NSSound.beep(); return false }
+        if desk.form != nil || desk.proof != nil || desk.activeDraft != nil { NSSound.beep(); return false }
         guard desk.hasPendingEdits else { return true }
         let alert = NSAlert()
         alert.messageText = "结束当前编辑？"
@@ -66,6 +66,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     @objc func runQuick() { desk.quickSave() }
     @objc func printFile() { desk.printDocument() }
     @objc func copyItem() {
+        if desk.editPicture != nil { desk.copyIllustration(); return }
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.copy(nil)
         } else if window.attachedSheet == nil {
@@ -121,6 +122,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let window, desk.busy == nil else { return false }
         if item.action == #selector(copyItem) {
+            if desk.editPicture != nil { return true }
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
             return window.firstResponder is NSTextView || desk.area != nil || desk.selectedText != nil || desk.result != nil
         }

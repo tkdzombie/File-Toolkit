@@ -11,6 +11,7 @@ final class EditableContent {
         case text(String,Ink)
         case paragraph(ParagraphRegion,ParagraphEdit)
         case image(Data)
+        case illustration(PictureEdit)
     }
 
     struct Item: Identifiable, Equatable {
@@ -25,6 +26,7 @@ final class EditableContent {
         let angle:CGFloat
         let pointSize:CGFloat
         let baseline:CGPoint
+        var image:ImagePlacement?
         var horizontal:Bool { abs(sin(angle*2)) < 0.001 }
         func moved(dx:CGFloat,dy:CGFloat) -> CGRect {
             box.offsetBy(dx:min(1-box.maxX,max(-box.minX,dx)),dy:min(1-box.maxY,max(-box.minY,dy)))
@@ -36,6 +38,8 @@ final class EditableContent {
         let movable:Bool
         let l,b,r,t,a,s:CGFloat
         let em,x,y:CGFloat?
+        let image:String?
+        let c,d:CGFloat?
         let font:String?
         let rgb:[Int]?
         let text:String?
@@ -125,9 +129,14 @@ final class EditableContent {
             let text = obj.text.map { ChineseText.readable($0).trimmingCharacters(in:.whitespacesAndNewlines) }
             if let text, text.isEmpty { continue }
             let font = (obj.font ?? "").split(separator:"+").last.map(String.init) ?? ""
+            let image:ImagePlacement?
+            if let name = obj.image, let c = obj.c, let d = obj.d, text == nil {
+                let matrix = CGAffineTransform(a:obj.a,b:obj.s,c:c,d:d,tx:0,ty:0)
+                image = ImagePlacement(name:name,matrix:matrix.concatenating(transform))
+            } else { image = nil }
             result.append(Item(id:obj.id,indices:[obj.id],sourceBox:sourceBox,text:text,box:box,movable:obj.movable,font:font,
                                rgba:obj.rgb ?? [],angle:atan2(obj.s,obj.a),
-                               pointSize:obj.em ?? 0,baseline:CGPoint(x:obj.x ?? 0,y:obj.y ?? 0)))
+                               pointSize:obj.em ?? 0,baseline:CGPoint(x:obj.x ?? 0,y:obj.y ?? 0),image:image))
         }
         return result
     }
@@ -161,6 +170,18 @@ final class EditableContent {
                 pointSize:last.pointSize,baseline:last.baseline)
         }
         return output
+    }
+    func illustration(for id:Int) throws -> CGImage {
+        try snapshot.validate()
+        try Task.checkCancellation()
+        guard let placement = items.first(where:{ $0.id == id })?.image,
+              let raw = PDFImages.embedded(placement.name,in:isolated) else {
+            throw DeskError("此图使用复杂的颜色、蒙版或变形。可直接替换图片。")
+        }
+        let image = try placement.orient(raw)
+        try snapshot.validate()
+        try Task.checkCancellation()
+        return image
     }
     func paragraph(_ span:TextSpan) throws -> ParagraphRegion {
         guard span.page == pageID else { throw DeskError("当前页面已变化，请重新选择。") }
@@ -230,6 +251,24 @@ final class EditableContent {
             args[0] = "replace"
             args.append(overlay.path)
             destination = item.box
+        case .illustration(let edit):
+            let overlay = work.url("illustration.pdf")
+            let result = try edit.render(illustration(for:id),in:item.box)
+            let visible = displayed(result.frame)
+            var bounds = media
+            guard min(visible.width,visible.height) >= 0.2,
+                  let ctx = CGContext(overlay as CFURL,mediaBox:&bounds,nil) else {
+                throw DeskError("请扩大插图选区。")
+            }
+            ctx.beginPDFPage(nil)
+            ctx.concatenate(toView.inverted())
+            ctx.draw(result.image,in:visible)
+            ctx.endPDFPage()
+            ctx.closePDF()
+            try Task.checkCancellation()
+            destination = result.frame
+            args[0] = "replace"
+            args.append(overlay.path)
         }
         try LocalPDF.run(args,helper:.editor,strict:true)
         try LocalPDF.run(["--check",path.path],strict:true)
@@ -421,6 +460,10 @@ private extension EditableContent {
         case .image:
             guard replaced.count == 1, let image = other[replaced].first, image.text == nil,
                   item.box.insetBy(dx:-0.0001,dy:-0.0001).contains(image.box) else { throw mismatch }
+            other.removeSubrange(replaced)
+        case .illustration:
+            guard replaced.count == 1, let image = other[replaced].first, image.image != nil,
+                  image.text == nil, let destination, same(image.box,destination) else { throw mismatch }
             other.removeSubrange(replaced)
         }
         guard other.count == expected.count else { throw mismatch }

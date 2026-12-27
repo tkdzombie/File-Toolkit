@@ -13,6 +13,12 @@ enum Samples {
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
         let sourceFiles = try TestFiles()
         defer { sourceFiles.clean() }
+        let originalArt = try IllustrationTests.sample(sourceFiles)
+        try fm.copyItem(at:originalArt,to:file("art.pdf"))
+        let embedded = try EditableContent(PDFEngine.load(originalArt)[0])
+        guard let selectedDrawing = embedded.items.first(where:{ $0.image != nil }) else { throw DeskError("图像样本缺失") }
+        let adjusted = PictureEdit(crop:CGRect(x:0,y:0,width:1,height:0.5),flipX:true,opacity:0.6)
+        try embedded.write(.illustration(adjusted),for:selectedDrawing.id,to:file("art-trimmed.pdf"))
         let prose = try sourceFiles.pdf("paragraph.pdf",size:CGSize(width:400,height:500)) { ctx,_ in
             ParagraphTests.sample(ctx,lines:["采购材料已全部到齐，请查收。","如需调整数量，请在周五前与我","们联系。签字后请留存本页。"],fontName:"PingFangSC-Regular")
         }

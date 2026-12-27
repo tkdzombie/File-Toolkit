@@ -23,6 +23,10 @@ q="$PWD/.build/qpdf/bin/qpdf"
 cd "$work"
 "$q" --empty --pages "$qa/材料.pdf" 1 -- input.pdf
 ./edit list input.pdf > objects.json
+./edit list "$qa/art-trimmed.pdf" > art.json
+grep -q '"image":' art.json
+./edit list "$qa/reflow.pdf" > paragraph.json
+grep -q '"em":' paragraph.json
 test "$(plutil -extract 0.text raw objects.json | tr -d ' ')" = "材料清单"
 ./edit erase input.pdf 9,10 omitted.pdf
 ./edit transform input.pdf 0 changed.pdf 1 0 0 1 10 0

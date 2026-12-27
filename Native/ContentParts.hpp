@@ -37,6 +37,7 @@ struct Part {
     bool hidden{};
     std::string alternative{};
     size_t before{};
+    std::string imageName{};
 };
 inline std::string data(Page& page) {
     page.coalesceContentStreams();
@@ -153,6 +154,7 @@ public:
                 ((op == "Tj" && args[0].isString()) || (op == "TJ" && args[0].isArray()))))) {
                 require(parts.size() < 30000);
                 parts.push_back({{start,end},{start,end},ctm,image,image});
+                if (image) parts.back().imageName = args[0].getName();
                 parts.back().before = image ? start : textStart;
             }
         } else if (op == "'" || op == "\"") {

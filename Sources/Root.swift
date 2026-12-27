@@ -62,6 +62,7 @@ struct Root: View {
             }
             .sheet(item: $desk.review) { ComparisonViewer(report:$0).environmentObject(desk) }
             .sheet(item: $desk.form) { FormEditor(draft:$0).environmentObject(desk) }
+            .sheet(item:$desk.editPicture) { IllustrationEditor(draft:$0).environmentObject(desk) }
             .sheet(item:$desk.editText) { draft in
                 if let region = draft.paragraph {
                     ParagraphEditor(draft:draft,region:region).environmentObject(desk)

@@ -136,6 +136,19 @@ enum PDFImages {
         return Picture(cg: image, byteCount: length, gray: gray)
     }
 
+    static func embedded(_ key:String,in url:URL) -> CGImage? {
+        guard key.hasPrefix("/"), !key.contains("\0"), let document = CGPDFDocument(url as CFURL),
+              document.numberOfPages == 1, !document.isEncrypted, let page = document.page(at:1),
+              let resources = page.getDictionary("Resources") else { return nil }
+        defer { withExtendedLifetime((document,page)) {} }
+        var objects:CGPDFDictionaryRef?, stream:CGPDFStreamRef?, type:UnsafePointer<CChar>?
+        guard CGPDFDictionaryGetDictionary(resources,"XObject",&objects), let objects,
+              CGPDFDictionaryGetStream(objects,String(key.dropFirst()),&stream), let stream,
+              let dict = CGPDFStreamGetDictionary(stream), CGPDFDictionaryGetName(dict,"Subtype",&type),
+              let type, String(cString:type) == "Image" else { return nil }
+        return extracted(stream)
+    }
+
     private static func extracted(_ stream:CGPDFStreamRef) -> CGImage? {
         var width = 0, height = 0
         guard let dict = CGPDFStreamGetDictionary(stream),

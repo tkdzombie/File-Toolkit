@@ -91,7 +91,12 @@ void list(FPDF_PAGE page,std::string const& prefix,content::Parts const& parts) 
         std::cout << "{\"id\":" << tag << ",\"movable\":" << (part.movable ? "true":"false")
                   << ",\"l\":" << l << ",\"b\":" << b << ",\"r\":" << r
                   << ",\"t\":" << t << ",\"a\":" << m.a << ",\"s\":" << m.b;
-        if (!part.image) {
+        if (part.image) {
+            auto const& key = part.imageName;
+            if (key.size() > 1 && key.size() <= 255 &&
+                std::all_of(key.begin(),key.end(),[](unsigned char c){ return c >= 32 && c < 127; }))
+                std::cout << ",\"image\":" << std::quoted(key) << ",\"c\":" << m.c << ",\"d\":" << m.d;
+        } else {
             float fontSize=0;
             double em=FPDFTextObj_GetFontSize(object,&fontSize) ? fontSize*std::hypot(double(m.c),double(m.d)) : 0;
             if (!std::isfinite(em) || em <= 0 || em > 14400) em=0;

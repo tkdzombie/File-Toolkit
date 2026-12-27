@@ -88,6 +88,19 @@ import SwiftUI
         desk.editText = draft
         try await capture(ParagraphEditor(draft:draft,region:region),"paragraph",w:622,h:485)
         try await capture(ParagraphEditor(draft:draft,region:region),"paragraph-dark",dark:true,w:622,h:485)
+        let art = try await load(.edit,files:[samples.appendingPathComponent("art.pdf")])
+        await desk.inspectContent(art)
+        guard let content = desk.content?.layer, let target = content.items.first(where:{ $0.image != nil }) else {
+            throw DeskError("插图编辑器未找到图片")
+        }
+        desk.content?.selected = target.id
+        try await capture(Editor(tool:.edit,page:art),"art-selected")
+        let photo = try PictureDraft.read(target,layer:content)
+        desk.editPicture = photo
+        try await capture(IllustrationEditor(draft:photo),"art-dialog",w:610,h:490)
+        let changes = PictureEdit(crop:CGRect(x:0,y:0,width:1,height:0.5),flipX:true,opacity:0.6)
+        desk.editPicture?.edit = changes
+        try await capture(IllustrationEditor(draft:photo),"art-changed",dark:true,w:610,h:490)
         desk.reset()
         for kind in ToolGroup.allCases {
             desk.group = kind

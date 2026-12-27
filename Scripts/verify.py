@@ -278,3 +278,19 @@ assert delta.crop(box).getbbox()
 delta.paste((0,0,0),box)
 assert not delta.getbbox(), delta.getbbox()
 print("PASS  paragraph read by PDFium, Poppler and pypdf, no raster substitute or changed pixels outside the text")
+
+prior, old_words = render("art")
+adjusted, words = render("art-trimmed")
+assert "".join(old_words.split()) == "".join(words.split()) == "BeforeAfter"
+assets = PdfReader(qa / "art-trimmed.pdf",strict=True).pages[0].images
+art = [asset.image.convert("RGBA") for asset in assets if asset.image.size == (160,40)]
+assert len(art) == 1
+left, right = (art[0].getpixel((x,20)) for x in (30,130))
+assert left[1] > 245 and left[0] < 8 and right[0] > 245 and right[1] < 8
+assert abs(left[3]-153) <= 1 and abs(right[3]-153) <= 1
+assert adjusted.getpixel((150,440)) == prior.getpixel((78,438))
+diff = ImageChops.difference(prior,adjusted)
+assert diff.getbbox()
+diff.paste((0,0,0),(96,256,584,504))
+assert not diff.getbbox(),diff.getbbox()
+print("PASS  isolated image trim, transparency, source resolution, horizontal flip and exact pixels at other placements")

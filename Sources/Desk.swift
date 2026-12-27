@@ -133,6 +133,8 @@ final class Desk: ObservableObject {
     @Published var form: FormDraft?
     @Published var content: ContentSession?
     @Published var editText: TextDraft?
+    @Published var editPicture:PictureDraft?
+    var activeDraft:UUID? { editText?.id ?? editPicture?.id }
     @Published var showEditableBounds = false
     @Published var formProblem: String?
     @Published var codeMaker = false
@@ -168,7 +170,7 @@ final class Desk: ObservableObject {
     @Published private(set) var pending: [Request] = []
     @Published private(set) var recent: [URL] = []
     var canReceive: Bool {
-        proof == nil && pendingProof == nil && editText == nil && review == nil && form == nil && !codeMaker && !searchPresented && !help && !confirmReset
+        proof == nil && pendingProof == nil && activeDraft == nil && review == nil && form == nil && !codeMaker && !searchPresented && !help && !confirmReset
             && error == nil && (busy == nil || (directPending && automatic))
     }
     private var stopGeneration = 0
@@ -307,6 +309,7 @@ final class Desk: ObservableObject {
         form = nil
         content = nil
         editText = nil
+        editPicture = nil
         formProblem = nil
         find = PageSearch()
         brush = NoteBrush()
@@ -329,6 +332,7 @@ final class Desk: ObservableObject {
         if value == tool { return }
         content = nil
         editText = nil
+        editPicture = nil
         compressed = nil
         proofIndex = nil
         if tool == .find { find.clear() }

@@ -65,6 +65,11 @@ struct ContentControls: View {
                 Label("段落排版…",systemImage:"text.alignleft").frame(maxWidth:.infinity)
             }.controlSize(.large).help("选取同一段中的相邻原文，调整字体、字号与行距")
         }
+        if item.image != nil {
+            Button { desk.openIllustration(item,layer:layer) } label: {
+                Label("编辑插图…",systemImage:"crop").frame(maxWidth:.infinity)
+            }.controlSize(.large).help("裁剪、翻转、调整不透明度，或复制为 PNG")
+        }
         HStack(spacing:3) {
             if item.movable {
                 IconButton("minus.magnifyingglass","缩小 10%") { adjust(item,layer:layer,scale:0.9) }

@@ -6,6 +6,7 @@ struct CropCanvas: NSViewRepresentable {
     let image: NSImage
     @Binding var crop: CGRect
     var exitArea:(() -> Void)?
+    var picture:PictureEdit?
 
     func makeNSView(context: Context) -> CropView {
         let view = CropView()
@@ -18,6 +19,7 @@ struct CropCanvas: NSViewRepresentable {
     func updateNSView(_ view: CropView, context: Context) {
         view.setAccessibilityLabel(exitArea == nil ? "裁剪区域":"提取选区")
         view.exitArea = exitArea
+        view.picture = picture
         view.update(image: image, crop: crop) { crop = $0 }
     }
 
@@ -126,6 +128,7 @@ struct CropGeometry {
 
 final class CropView: NSView {
     var exitArea:(() -> Void)?
+    var picture:PictureEdit?
     private var image: NSImage?
     private var crop = CropGeometry.full
     private var onChange: ((CGRect) -> Void)?
@@ -221,6 +224,26 @@ final class CropView: NSView {
 
         image.draw(in: page, from: .zero, operation: .sourceOver, fraction: 1,
                    respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+
+        if let picture, let ctx = NSGraphicsContext.current?.cgContext {
+            NSGraphicsContext.saveGraphicsState()
+            ctx.clip(to:box)
+            NSColor.white.setFill()
+            box.fill()
+            let tile:CGFloat = 10
+            NSColor(srgbRed:0.90,green:0.91,blue:0.94,alpha:1).setFill()
+            for row in 0...Int(box.height/tile) {
+                for column in stride(from:row%2,through:Int(box.width/tile),by:2) {
+                    CGRect(x:box.minX+CGFloat(column)*tile,y:box.minY+CGFloat(row)*tile,width:tile,height:tile).fill()
+                }
+            }
+            ctx.translateBy(x:box.midX,y:box.midY)
+            ctx.scaleBy(x:picture.flipX ? -1:1,y:picture.flipY ? -1:1)
+            ctx.translateBy(x:-box.midX,y:-box.midY)
+            image.draw(in:page,from:.zero,operation:.sourceOver,fraction:picture.opacity,
+                       respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high.rawValue])
+            NSGraphicsContext.restoreGraphicsState()
+        }
 
         let mask = NSBezierPath(rect: page)
         mask.appendRect(box)

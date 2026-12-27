@@ -140,7 +140,7 @@ extension Desk {
         }
     }
 
-    private func accepts(_ item:EditableContent.Item,layer:EditableContent) -> Bool {
+    func accepts(_ item:EditableContent.Item,layer:EditableContent) -> Bool {
         tool == .edit && busy == nil && content?.layer === layer &&
             content?.key == current.map(ContentSession.Key.init) && layer.items.contains(item)
     }
@@ -176,13 +176,19 @@ extension Desk {
     func changeContent(_ change:EditableContent.Change,item:EditableContent.Item,layer:EditableContent) {
         applyObject(item,layer:layer) { change }
     }
+    func submitIllustration(_ draft:PictureDraft,edit:PictureEdit) {
+        guard editPicture?.id == draft.id, content?.selected == draft.item.id,
+              edit != PictureEdit(), busy == nil else { return }
+        applyObject(draft.item,layer:draft.layer,draftID:draft.id) { .illustration(edit) }
+    }
     private func applyObject(_ object:EditableContent.Item,layer:EditableContent,origin:TextSpan? = nil,draftID:UUID? = nil,
                              prepare:@escaping @Sendable () throws -> EditableContent.Change) {
-        guard let page = current, let mode = tool, editText?.id == draftID else { return }
+        guard let page = current, let mode = tool, activeDraft == draftID else { return }
         if let origin {
             guard origin == selectedText else { return }
         } else if !accepts(object,layer:layer) { return }
         editText?.issue = nil
+        editPicture?.issue = nil
         let key = ContentSession.Key(page)
         let file = temp.appendingPathComponent(UUID().uuidString+".pdf")
         busy = "正在检查修改结果…"
@@ -203,7 +209,7 @@ extension Desk {
                     var session = ContentSession(key:.init(next),layer:content)
                     switch change {
                     case .transform: session.selected = object.id
-                    case .image: session.selected = content.items.first(where:{$0.text == nil &&
+                    case .image,.illustration: session.selected = content.items.first(where:{$0.text == nil &&
                         object.box.insetBy(dx:-0.002,dy:-0.002).contains($0.box)})?.id
                     case .paragraph(let region,_):
                         session.selected = content.items.first(where: { $0.text != nil &&
@@ -214,8 +220,8 @@ extension Desk {
                     }
                     return (next,session)
                 }
-                guard tool == mode, current.map(ContentSession.Key.init) == key, editText?.id == draftID else { return }
-                if draftID != nil { editText = nil }
+                guard tool == mode, current.map(ContentSession.Key.init) == key, activeDraft == draftID else { return }
+                if draftID != nil { editText = nil; editPicture = nil }
                 checkpoint()
                 pages[index] = next
                 selected = next.id
@@ -224,6 +230,7 @@ extension Desk {
             } catch is CancellationError { toast("已停止") }
             catch {
                 if let draftID, editText?.id == draftID { editText?.issue = error.localizedDescription }
+                else if let draftID, editPicture?.id == draftID { editPicture?.issue = error.localizedDescription }
                 else { self.error = error.localizedDescription }
             }
         }

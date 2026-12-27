@@ -30,11 +30,13 @@ struct TextDraft:Identifiable {
     let layer:EditableContent
     let item:EditableContent.Item
     var part:Portion?
+    var paragraph:ParagraphRegion?
+    var issue:String?
     var value:String { part?.span.text ?? item.text ?? "" }
     var partial:Bool { value != item.text }
     func merged(_ input:String) -> String? {
         let fresh = input.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !fresh.isEmpty, fresh.utf16.count <= 1024,
+        guard paragraph == nil, !fresh.isEmpty, fresh.utf16.count <= 1024,
               !fresh.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) else { return nil }
         guard let part else { return fresh }
         guard let original = item.text, let range = Range(part.range,in:original),
@@ -65,9 +67,9 @@ extension Sheet {
 
 extension Desk {
     var canEditSelection:Bool {
-        guard let span = selectedText, span.boxes.count == 1, span.text.utf16.count <= 1024,
-              !span.text.contains(where:\.isNewline), current?.notes.isEmpty == true else { return false }
-        return editText == nil
+        guard let span = selectedText, current?.notes.isEmpty == true, editText == nil else { return false }
+        return span.possibleParagraph || (span.boxes.count == 1 && span.text.utf16.count <= 1024 &&
+                                         !span.text.contains(where:\.isNewline))
     }
     func editSelection() {
         guard canEditSelection, let span = selectedText, let page = current else { return }
@@ -84,10 +86,14 @@ extension Desk {
     }
     func submitDraft(_ draft:TextDraft,text:String,ink:EditableContent.Ink) {
         guard editText?.id == draft.id, let merged = draft.merged(text), busy == nil else { return }
-        editText = nil
         let color:EditableContent.Ink = draft.partial ? .original : ink
         guard merged != draft.item.text || color != .original else { return }
-        applyObject(draft.item,layer:draft.layer,origin:draft.part?.span) { .text(merged,color) }
+        applyObject(draft.item,layer:draft.layer,origin:draft.part?.span,draftID:draft.id) { .text(merged,color) }
+    }
+    func submitParagraph(_ draft:TextDraft,edit:ParagraphEdit) {
+        guard editText?.id == draft.id, let paragraph = draft.paragraph, busy == nil,
+              edit != ParagraphEdit(paragraph) else { return }
+        applyObject(draft.item,layer:draft.layer,origin:paragraph.span,draftID:draft.id) { .paragraph(paragraph,edit) }
     }
 
     func inspectContent(_ page:Sheet) async {
@@ -146,12 +152,13 @@ extension Desk {
     func changeContent(_ change:EditableContent.Change,item:EditableContent.Item,layer:EditableContent) {
         applyObject(item,layer:layer) { change }
     }
-    private func applyObject(_ object:EditableContent.Item,layer:EditableContent,origin:TextSpan? = nil,
+    private func applyObject(_ object:EditableContent.Item,layer:EditableContent,origin:TextSpan? = nil,draftID:UUID? = nil,
                              prepare:@escaping @Sendable () throws -> EditableContent.Change) {
-        guard let page = current, let mode = tool else { return }
+        guard let page = current, let mode = tool, editText?.id == draftID else { return }
         if let origin {
-            guard canEditSelection, origin == selectedText else { return }
+            guard origin == selectedText else { return }
         } else if !accepts(object,layer:layer) { return }
+        editText?.issue = nil
         let key = ContentSession.Key(page)
         let file = temp.appendingPathComponent(UUID().uuidString+".pdf")
         busy = "正在检查修改结果…"
@@ -174,20 +181,24 @@ extension Desk {
                     case .transform: session.selected = object.id
                     case .image: session.selected = content.items.first(where:{$0.text == nil &&
                         object.box.insetBy(dx:-0.002,dy:-0.002).contains($0.box)})?.id
-                    case .text: session.selected = content.items.last(where: { $0.text != nil &&
+                    case .text,.paragraph: session.selected = content.items.last(where: { $0.text != nil &&
                             object.box.insetBy(dx:-0.002,dy:-0.002).intersects($0.box) })?.id
                     case .remove: break
                     }
                     return (next,session)
                 }
-                guard tool == mode, current.map(ContentSession.Key.init) == key else { return }
+                guard tool == mode, current.map(ContentSession.Key.init) == key, editText?.id == draftID else { return }
+                if draftID != nil { editText = nil }
                 checkpoint()
                 pages[index] = next
                 selected = next.id
                 content = mode == .edit ? session : nil
                 adopted = true
             } catch is CancellationError { toast("已停止") }
-            catch { self.error = error.localizedDescription }
+            catch {
+                if let draftID, editText?.id == draftID { editText?.issue = error.localizedDescription }
+                else { self.error = error.localizedDescription }
+            }
         }
     }
 }

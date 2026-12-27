@@ -76,6 +76,18 @@ import SwiftUI
         try await capture(Editor(tool:.layout,page:p),"paper",dark:true)
         desk.options.layout.customMM = CGSize(width:0,height:27)
         try await capture(Editor(tool:.layout,page:p),"bad-paper")
+        let prose = try await load(.organize,files:[samples.appendingPathComponent("paragraph.pdf")])
+        let para = try PageText(prose)
+        guard let span = para?.drag(from:.init(x:0.11,y:0.19),to:.init(x:0.666,y:0.294)) else {
+            throw DeskError("段落选取失败")
+        }
+        desk.selection = span
+        try await capture(Editor(tool:.organize,page:prose),"prose")
+        let draft = try PageSearch.draft(for:span,on:prose)
+        guard let region = draft.paragraph else { throw DeskError("没有段落") }
+        desk.editText = draft
+        try await capture(ParagraphEditor(draft:draft,region:region),"paragraph",w:622,h:485)
+        try await capture(ParagraphEditor(draft:draft,region:region),"paragraph-dark",dark:true,w:622,h:485)
         desk.reset()
         for kind in ToolGroup.allCases {
             desk.group = kind

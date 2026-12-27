@@ -171,6 +171,8 @@ struct ProofEditor: View {
 /// plain text editor so tabs survive copying, editing, undo and spreadsheet export.
 struct ProofText: NSViewRepresentable {
     @Binding var value: String
+    var flowing = false
+    @Environment(\.isEnabled) private var enabled
     static var font: NSFont { .monospacedSystemFont(ofSize: 13.5, weight: .regular) }
     static func paragraph(_ value: String) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -212,8 +214,8 @@ struct ProofText: NSViewRepresentable {
         text.isContinuousSpellCheckingEnabled = false
         text.usesFindBar = true
         text.allowsUndo = true
-        text.textContainerInset = NSSize(width: 13, height: 16)
-        text.setAccessibilityLabel("本页文字")
+        text.textContainerInset = flowing ? NSSize(width:8,height:10):NSSize(width:13,height:16)
+        text.setAccessibilityLabel(flowing ? "段落文字":"本页文字")
         text.delegate = context.coordinator
         set(value, on: text)
         DispatchQueue.main.async { [weak text] in
@@ -223,6 +225,7 @@ struct ProofText: NSViewRepresentable {
     }
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        (view.documentView as? NSTextView)?.isEditable = enabled
         if let text = view.documentView as? NSTextView, !text.hasMarkedText(), text.string != value {
             set(value, on: text)
             text.undoManager?.removeAllActions(withTarget: text)
@@ -230,7 +233,8 @@ struct ProofText: NSViewRepresentable {
     }
     private func set(_ value: String, on text: NSTextView) {
         let style = Self.paragraph(value)
-        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
+        let attrs: [NSAttributedString.Key: Any] = [.font:flowing ? NSFont.systemFont(ofSize:16):Self.font,
+                                                  .foregroundColor:NSColor.labelColor,.paragraphStyle:style]
         text.defaultParagraphStyle = style
         text.textStorage?.setAttributedString(NSAttributedString(string: value, attributes: attrs))
         text.typingAttributes = attrs

@@ -82,6 +82,11 @@ extension PageSearch {
 
     static func draft(for span:TextSpan,on page:Sheet) throws -> TextDraft {
         let mismatch = DeskError("无法定位所选原文，请缩小选区或使用“编辑图文”。")
+        if span.possibleParagraph {
+            let layer = try EditableContent(page)
+            let region = try layer.paragraph(span)
+            return TextDraft(layer:layer,item:region.item,paragraph:region)
+        }
         guard span.page == page.id, span.boxes.count == 1, let box = span.boxes.first, page.notes.isEmpty else { throw mismatch }
         var query = PageSearch()
         query.term = span.text

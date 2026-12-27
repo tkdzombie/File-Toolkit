@@ -84,7 +84,7 @@ struct EditTextSheet:View {
     @LocalState private var ink = EditableContent.Ink.original
     @FocusState private var focused:Bool
     private var valid:Bool {
-        guard let value = draft.merged(text) else { return false }
+        guard desk.busy == nil, let value = draft.merged(text) else { return false }
         return value != draft.item.text || (!draft.partial && ink != .original)
     }
     var body:some View {
@@ -92,6 +92,7 @@ struct EditTextSheet:View {
             Text(draft.partial ? "修改所选文字" : "修改文字").font(.title2.bold())
             TextField("单行文字",text:$text).controlSize(.large).font(.system(size:17))
                 .textFieldStyle(.roundedBorder).focused($focused).onSubmit { if valid { submit() } }
+                .disabled(desk.busy != nil)
             if draft.partial {
                 if let full = draft.merged(text) {
                     Text(full).lineLimit(3).truncationMode(.middle)
@@ -103,16 +104,17 @@ struct EditTextSheet:View {
             } else {
                 Picker("颜色",selection:$ink) {
                     ForEach(EditableContent.Ink.allCases,id:\.self) { shade in Text(shade.rawValue).tag(shade) }
-                }.pickerStyle(.segmented)
+                }.pickerStyle(.segmented).disabled(desk.busy != nil)
             }
             Text("新文字适配原框。缺少原字体时使用系统字体。")
                 .font(.callout).foregroundStyle(Color.dim)
-            HStack {
-                Spacer()
-                Button("取消") { desk.editText = nil }.keyboardShortcut(.cancelAction)
-                Button("应用") { submit() }.disabled(!valid).keyboardShortcut(.defaultAction)
-            }.controlSize(.large)
+            if let issue = desk.editText?.issue {
+                Text(issue).font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true)
+            }
+            DraftActions(valid:valid,paragraph:false,submit:submit)
         }.padding(22).frame(width:460)
+            .interactiveDismissDisabled(desk.busy != nil)
+            .onChange(of:text) { _,_ in if desk.editText?.issue != nil { desk.editText?.issue = nil } }
             .onAppear { text = draft.value; focused = true }
     }
     private func submit() {

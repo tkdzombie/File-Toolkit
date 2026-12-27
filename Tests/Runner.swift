@@ -68,6 +68,7 @@ enum Runner {
             ("filesize", { try await SizeSplitTests.run() }),
             ("area", { try await AreaTests.run() }),
             ("papers", { try await PaperTests.run() }),
+            ("paragraph", { try await ParagraphTests.run() }),
             ("samples", { try Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),
@@ -79,7 +80,11 @@ enum Runner {
             ("quick", { try await QuickTests.main() }),
         ]
         let args = Set(CommandLine.arguments.dropFirst())
-        guard args.isSubset(of: Set(suites.map { $0.0 })) else { throw DeskError("未知测试组 \(args)") }
+        let unknown = args.subtracting(suites.map { $0.0 })
+        if !unknown.isEmpty {
+            FileHandle.standardError.write(Data(("未知测试组 " + unknown.sorted().joined(separator:", ") + "\n").utf8))
+            exit(2)
+        }
         var passed = 0
         let started = Date()
         for (name, suite) in suites where args.isEmpty || args.contains(name) {

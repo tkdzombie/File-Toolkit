@@ -13,6 +13,19 @@ enum Samples {
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
         let sourceFiles = try TestFiles()
         defer { sourceFiles.clean() }
+        let prose = try sourceFiles.pdf("paragraph.pdf",size:CGSize(width:400,height:500)) { ctx,_ in
+            ParagraphTests.sample(ctx,lines:["采购材料已全部到齐，请查收。","如需调整数量，请在周五前与我","们联系。签字后请留存本页。"],fontName:"PingFangSC-Regular")
+        }
+        try fm.copyItem(at:prose,to:file("paragraph.pdf"))
+        let sheet = try PDFEngine.load(prose)[0]
+        let layer = try EditableContent(sheet)
+        let region = try layer.paragraph(ParagraphTests.span(sheet,layer,from:1,to:3))
+        var change = ParagraphEdit(region)
+        change.text = "采购材料将于周四送达。请当场核对数量，在清单上签字后留存本页。"
+        change.indent = 2
+        change.spacing = 1.35
+        change.ink = .blue
+        try layer.write(.paragraph(region,change),for:region.item.id,to:file("reflow.pdf"))
         let sizes = try SizeSplitTests.sample(sourceFiles,name:"capacity.pdf")
         try fm.copyItem(at:sizes,to:file("capacity.pdf"))
         var limited = ExportOptions()

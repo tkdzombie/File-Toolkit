@@ -259,3 +259,22 @@ for p in parts:
 assert offset==len(whole)==len(original.pages)==9
 whole.close()
 print("PASS  each part under 100 KB, page order, native text, original scan pixels and identical renders")
+
+# A Chinese paragraph is reflowed as real PDF text. Header and footer must
+# remain selectable, in the same order and unchanged in every output pixel.
+before, source_text = render("paragraph")
+after, reflowed = render("reflow")
+target = "Heading采购材料将于周四送达。请当场核对数量，在清单上签字后留存本页。Othernotes"
+assert "全部到齐" in unicodedata.normalize("NFKC", source_text)
+assert unicodedata.normalize("NFKC","".join(reflowed.split())) == unicodedata.normalize("NFKC",target)
+page = PdfReader(qa / "reflow.pdf",strict=True).pages[0]
+assert not page.images and not page.get("/Annots")
+assert unicodedata.normalize("NFKC","".join(page.extract_text().split())) == unicodedata.normalize("NFKC",target)
+poppler = subprocess.check_output(["pdftotext","-raw",qa/"reflow.pdf","-"]).decode()
+assert unicodedata.normalize("NFKC","".join(poppler.split())) == unicodedata.normalize("NFKC",target)
+delta = ImageChops.difference(before,after)
+box = (78,158,596,324)
+assert delta.crop(box).getbbox()
+delta.paste((0,0,0),box)
+assert not delta.getbbox(), delta.getbbox()
+print("PASS  paragraph read by PDFium, Poppler and pypdf, no raster substitute or changed pixels outside the text")

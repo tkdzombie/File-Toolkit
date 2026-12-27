@@ -9,6 +9,7 @@ final class EditableContent {
         case remove
         case transform(dx:CGFloat,dy:CGFloat,scale:CGFloat,turns:Int)
         case text(String,Ink)
+        case paragraph(ParagraphRegion,ParagraphEdit)
         case image(Data)
     }
 
@@ -22,6 +23,8 @@ final class EditableContent {
         let font:String
         let rgba:[Int]
         let angle:CGFloat
+        let pointSize:CGFloat
+        let baseline:CGPoint
         var horizontal:Bool { abs(sin(angle*2)) < 0.001 }
         func moved(dx:CGFloat,dy:CGFloat) -> CGRect {
             box.offsetBy(dx:min(1-box.maxX,max(-box.minX,dx)),dy:min(1-box.maxY,max(-box.minY,dy)))
@@ -32,6 +35,7 @@ final class EditableContent {
         let id:Int
         let movable:Bool
         let l,b,r,t,a,s:CGFloat
+        let em,x,y:CGFloat?
         let font:String?
         let rgb:[Int]?
         let text:String?
@@ -44,6 +48,7 @@ final class EditableContent {
     private let toView:CGAffineTransform
     private let crop:CGRect
     private let full:CGSize
+    private let pageID:UUID
     let size:CGSize
     let items:[Item]
     private let pieces:[Item]
@@ -81,6 +86,7 @@ final class EditableContent {
         self.items = Self.group(pieces)
         try snapshot.validate()
         self.scratch = work
+        self.pageID = sheet.id
         self.snapshot = snapshot
         isolated = url
         self.media = media
@@ -120,7 +126,8 @@ final class EditableContent {
             if let text, text.isEmpty { continue }
             let font = (obj.font ?? "").split(separator:"+").last.map(String.init) ?? ""
             result.append(Item(id:obj.id,indices:[obj.id],sourceBox:sourceBox,text:text,box:box,movable:obj.movable,font:font,
-                               rgba:obj.rgb ?? [],angle:atan2(obj.s,obj.a)))
+                               rgba:obj.rgb ?? [],angle:atan2(obj.s,obj.a),
+                               pointSize:obj.em ?? 0,baseline:CGPoint(x:obj.x ?? 0,y:obj.y ?? 0)))
         }
         return result
     }
@@ -131,20 +138,36 @@ final class EditableContent {
         for piece in pieces {
             guard let last = output.last, let a = last.text, let b = piece.text,
                   piece.font == last.font, piece.rgba == last.rgba,
+                  abs(piece.pointSize-last.pointSize) <= max(0.25,piece.pointSize*0.02),
                   abs(last.angle) < 0.001, abs(piece.angle) < 0.001,
                   last.indices.count < 256, a.utf16.count + b.utf16.count < 512,
                   last.indices.last == piece.id-1 else { output.append(piece); continue }
             let x = last.sourceBox, y = piece.sourceBox
             let height = max(x.height,y.height)
             let gap = y.minX-x.maxX
-            guard min(x.height,y.height) >= height*0.5, abs(x.midY-y.midY) < height*0.24,
-                  gap >= -height*0.12, gap < height*0.60 else { output.append(piece); continue }
-            let separator = gap > height*0.27 ? " " : ""
+            // A full-width stop can occupy a tiny ink box below the
+            // midline and be the only glyph in a text-show operation.
+            let em = piece.pointSize
+            let punctuation = em > 0 && abs(last.baseline.y-piece.baseline.y) <= 0.025*em &&
+                (b.allSatisfy(\.isPunctuation) || a.last?.isPunctuation == true) &&
+                gap >= -0.12*em && gap < 0.96*em && piece.baseline.x-x.maxX < 0.84*em
+            let adjacent = min(x.height,y.height) >= height*0.5 && abs(x.midY-y.midY) < height*0.24 &&
+                gap >= -height*0.12 && gap < height*0.60
+            guard adjacent || punctuation else { output.append(piece); continue }
+            let separator = !punctuation && gap > height*0.27 ? " " : ""
             output[output.count-1] = Item(id:last.id,indices:last.indices+piece.indices,
                 sourceBox:x.union(y),text:a+separator+b,box:last.box.union(piece.box),
-                movable:last.movable && piece.movable,font:last.font,rgba:last.rgba,angle:last.angle)
+                movable:last.movable && piece.movable,font:last.font,rgba:last.rgba,angle:last.angle,
+                pointSize:last.pointSize,baseline:last.baseline)
         }
         return output
+    }
+    func paragraph(_ span:TextSpan) throws -> ParagraphRegion {
+        guard span.page == pageID else { throw DeskError("当前页面已变化，请重新选择。") }
+        let frame = displayed(Self.bounds).applying(toView.inverted())
+        return try ParagraphRegion(span:span,items:items,crop:crop,viewport:frame) {
+            coordinates($0.applying(toView))
+        }
     }
     func pick(_ location:CGPoint) -> Item? {
         items.filter { $0.box.contains(location) }.min {
@@ -180,10 +203,15 @@ final class EditableContent {
     }
 
     func write(_ change:Change,for id:Int,to output:URL) throws {
-        guard let item = items.first(where:{$0.id == id}), try FileStamp(output) == nil else {
+        guard let original = items.first(where:{$0.id == id}), try FileStamp(output) == nil else {
             throw DeskError("原页或导出位置已改变，请重新选择。")
         }
         try snapshot.validate()
+        let item:Item
+        if case .paragraph(let region,_) = change {
+            guard region.item.id == id, try paragraph(region.span) == region else { throw mismatch }
+            item = region.item
+        } else { item = original }
         let work = try Scratch()
         defer { work.clean() }
         let path = work.url("checked.pdf")
@@ -196,7 +224,7 @@ final class EditableContent {
             destination = box
             args[0] = "transform"
             args += [m.a,m.b,m.c,m.d,m.tx,m.ty].map { String(Double($0)) }
-        case .image, .text:
+        case .image, .text, .paragraph:
             let overlay = work.url("paint.pdf")
             try paint([(item,change)],to:overlay)
             args[0] = "replace"
@@ -260,6 +288,10 @@ private extension EditableContent {
     func draw(_ change:Change,at item:Item,in ctx:CGContext,preserve:inout Set<Unicode.Scalar>) throws {
         let visible = displayed(item.box)
         switch change {
+        case let .paragraph(region,edit):
+            let plan = try ParagraphPlan(region:region,edit:edit)
+            preserve.formUnion(ChineseText.radicals(edit.value))
+            plan.draw(in:ctx)
         case let .text(raw,ink):
             let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
             guard item.text != nil && item.horizontal && !value.isEmpty && value.utf16.count <= 1024 &&
@@ -371,6 +403,15 @@ private extension EditableContent {
             guard let destination, changed.count == item.indices.count, same(frame,destination),
                   letters(changed.compactMap(\.text).joined()) == letters(item.text ?? "") else { throw mismatch }
             other.removeAll { active.contains($0.id) }
+        case .paragraph(_,let edit):
+            let slack = item.box.insetBy(dx:-1/size.width,dy:-1/size.height)
+            guard let text = letters(edit.value), !text.isEmpty,
+                  letters(document.string)?.contains(text) == true,
+                  other[replaced].allSatisfy({ $0.text != nil && slack.contains($0.box) }),
+                  letters(other[replaced].compactMap(\.text).joined()) == text else {
+                throw DeskError("重排后文字或位置无法核对，已保留原页。请换用其他字体或缩小字号。")
+            }
+            other.removeSubrange(replaced)
         case .text(let value,_):
             guard let text = letters(value), letters(document.string)?.contains(text) == true,
                   letters(other[replaced].compactMap(\.text).joined()) == text else {
@@ -382,7 +423,7 @@ private extension EditableContent {
                   item.box.insetBy(dx:-0.0001,dy:-0.0001).contains(image.box) else { throw mismatch }
             other.removeSubrange(replaced)
         }
-        guard other.count >= expected.count else { throw mismatch }
+        guard other.count == expected.count else { throw mismatch }
         for (a,b) in zip(expected,other) {
             guard same(a.box,b.box) && letters(a.text) == letters(b.text) else { throw mismatch }
         }
@@ -419,7 +460,7 @@ private extension EditableContent {
     }
 }
 
-private extension EditableContent.Ink {
+extension EditableContent.Ink {
     func color(for item:EditableContent.Item) -> NSColor {
         switch self {
         case .original where item.rgba.count == 4:

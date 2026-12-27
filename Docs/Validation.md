@@ -18,7 +18,7 @@
 
 ## 重现方法
 
-使用带 macOS 26 或更新 SDK 的 Xcode 命令行工具。独立回读还需要 Python 3、下列依赖和在 PATH 中可用的 Poppler `pdftoppm`。
+使用带 macOS 26 或更新 SDK 的 Xcode 命令行工具。独立回读还需要 Python 3、下列依赖和在 PATH 中可用的 Poppler `pdftoppm` 与 `pdftotext`。
 
 ```sh
 ./build.sh --portable

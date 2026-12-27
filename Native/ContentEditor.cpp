@@ -64,7 +64,7 @@ void list(FPDF_PAGE page,std::string const& prefix,content::Parts const& parts) 
         float l,b,r,t;
         FS_MATRIX m;
         if (!FPDFPageObj_GetBounds(object,&l,&b,&r,&t) || !FPDFPageObj_GetMatrix(object,&m)) continue;
-        if (l >= r || b >= t || !std::isfinite(l+b+r+t+m.a+m.b+m.c+m.d)) continue;
+        if (l >= r || b >= t || !std::isfinite(l+b+r+t+m.a+m.b+m.c+m.d+m.e+m.f)) continue;
         unsigned red=0,green=0,blue=0,alpha=255;
         std::vector<FPDF_WCHAR> text;
         std::string name;
@@ -92,7 +92,11 @@ void list(FPDF_PAGE page,std::string const& prefix,content::Parts const& parts) 
                   << ",\"l\":" << l << ",\"b\":" << b << ",\"r\":" << r
                   << ",\"t\":" << t << ",\"a\":" << m.a << ",\"s\":" << m.b;
         if (!part.image) {
-            std::cout << ",\"font\":" << std::quoted(name) << ",\"rgb\":[" << red << ',' << green << ','
+            float fontSize=0;
+            double em=FPDFTextObj_GetFontSize(object,&fontSize) ? fontSize*std::hypot(double(m.c),double(m.d)) : 0;
+            if (!std::isfinite(em) || em <= 0 || em > 14400) em=0;
+            std::cout << ",\"em\":" << em << ",\"x\":" << m.e << ",\"y\":" << m.f
+                      << ",\"font\":" << std::quoted(name) << ",\"rgb\":[" << red << ',' << green << ','
                       << blue << ',' << alpha << "],\"text\":";
             if (!part.alternative.empty()) std::cout << JSON::makeString(part.alternative).unparse();
             else {

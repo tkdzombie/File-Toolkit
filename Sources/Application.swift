@@ -48,7 +48,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
     func canClose() -> Bool {
         if desk.form != nil || desk.proof != nil || desk.editText != nil { NSSound.beep(); return false }
-        guard !desk.history.isEmpty, desk.result == nil else { return true }
+        guard desk.hasPendingEdits else { return true }
         let alert = NSAlert()
         alert.messageText = "结束当前编辑？"
         alert.informativeText = "未导出的页面调整会丢失，原文件不受影响。"
@@ -69,7 +69,8 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.copy(nil)
         } else if window.attachedSheet == nil {
-            if desk.selectedText != nil { desk.copySelection() }
+            if desk.area != nil { desk.copyArea() }
+            else if desk.selectedText != nil { desk.copySelection() }
             else { desk.copyResult() }
         }
     }
@@ -101,6 +102,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         else if let id = desk.selected { desk.rotate(id) }
     }
     @objc func showBoard() { window.makeFirstResponder(nil); desk.overview = true }
+    @objc func toggleArea() { desk.toggleArea() }
     @objc func showDetail() { window.makeFirstResponder(nil); desk.overview = false }
     @objc func jumpToPage() { window.makeFirstResponder(nil); desk.focusJump = UUID() }
     @objc func earlierPage() { desk.turnPreview(by:-1) }
@@ -120,7 +122,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         guard let window, desk.busy == nil else { return false }
         if item.action == #selector(copyItem) {
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
-            return window.firstResponder is NSTextView || desk.selectedText != nil || desk.result != nil
+            return window.firstResponder is NSTextView || desk.area != nil || desk.selectedText != nil || desk.result != nil
         }
         if item.action == #selector(pasteItem) { return window.attachedSheet == nil || window.attachedSheet?.firstResponder is NSTextView }
         if item.action == #selector(selectEverything) {
@@ -136,7 +138,11 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if item.action == #selector(redoPage) { return !desk.future.isEmpty || window.firstResponder is NSTextView }
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
             || item.action == #selector(makeCode) { return true }
-        if item.action == #selector(printFile) { return !desk.home && desk.tool?.printable == true }
+        if item.action == #selector(printFile) { return !desk.home && desk.area == nil && desk.tool?.printable == true }
+        if item.action == #selector(toggleArea) {
+            item.state = desk.area == nil ? .off:.on
+            return desk.supportsArea
+        }
         if item.action == #selector(enlargePage) { return !desk.home && !desk.overview && desk.zoom < 12 }
         if item.action == #selector(shrinkPage) || item.action == #selector(fitPage) {
             return !desk.home && !desk.overview && desk.zoom > 1
@@ -188,6 +194,8 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         action(edit, "拷贝", #selector(copyItem), "c", own:true)
         action(edit, "粘贴", #selector(pasteItem), "v", own: true)
         action(edit, "全选", #selector(selectEverything), "a", own:true)
+        action(edit, "框选提取", #selector(toggleArea), "a", own:true)
+        edit.items.last?.keyEquivalentModifierMask = [.command,.shift]
         edit.addItem(.separator())
         action(edit, "查找文字…", #selector(findInDocument), "f", own:true)
         action(edit, "查找下一个", #selector(nextMatch), "g", own:true)

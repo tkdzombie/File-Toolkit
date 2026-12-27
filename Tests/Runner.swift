@@ -66,6 +66,7 @@ enum Runner {
             ("selectflow", { try await SelectionTests.workflow() }),
             ("selectedit", { try await SelectionEditTests.run() }),
             ("filesize", { try await SizeSplitTests.run() }),
+            ("area", { try await AreaTests.run() }),
             ("samples", { try Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

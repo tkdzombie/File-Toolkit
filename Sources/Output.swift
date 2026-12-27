@@ -116,6 +116,7 @@ struct ExportJob {
     var review: TextComparison?
     var compressed: CompressionPreview?
     var tableRows = [UUID:[[String]]]()
+    var areaPageNumber:Int?
 
     var suffix: String {
         switch tool {
@@ -158,6 +159,7 @@ struct ExportJob {
     func name(_ batch: [Sheet], number: Int) -> String {
         guard let first = batch.first else { return "导出." + suffix }
         let stem = base(first)
+        if let n = areaPageNumber { return Self.fittedName(stem + "-第\(n)页-选区." + suffix) }
         let many = batch.contains { $0.fileGroup != first.fileGroup }
         let page = String(format: "%03d", number + 1)
         let label: String
@@ -487,7 +489,12 @@ extension ExportJob {
             let tables = try grids(batch)
             try TextFormats.write(tables, as: tool, to: path)
         case .raster:
-            let preview = try PDFEngine.preview(batch[0], maxPixels: options.pixels)
+            var pixels = options.pixels
+            if areaPageNumber != nil && batch[0].isPicture {
+                let size = try PDFEngine.dimensions(batch[0])
+                pixels = Int(min(CGFloat(pixels),max(1,max(size.width,size.height).rounded())))
+            }
+            let preview = try PDFEngine.preview(batch[0], maxPixels:pixels)
             guard let cg = preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw DeskError("无法绘制页面。") }
             try writeImage(cg, to: path)
         case .compress, .mark, .longImage, .protect, .clean:

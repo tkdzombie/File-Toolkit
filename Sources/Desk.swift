@@ -122,6 +122,10 @@ final class Desk: ObservableObject {
     @Published var focusSearch = UUID()
     @Published var focusJump = UUID()
     @Published var proof: Proof?
+    @Published var area:CGRect?
+    @Published var areaIssue:String?
+    private(set) var areaOutput:Tool?
+    var hasPendingEdits:Bool { !history.isEmpty && (result == nil || areaOutput != nil) }
     var pendingProof: UUID?
     @Published var compressed: CompressionPreview?
     @Published var showOriginal = false
@@ -249,7 +253,9 @@ final class Desk: ObservableObject {
     @Published var error: String?
     private(set) var receipt: ExportReceipt?
     private var chainParent: URL?
-    @Published var result: URL? { didSet { if result == nil { receipt = nil } } }
+    @Published var result: URL? {
+        didSet { if result == nil { receipt = nil; areaOutput = nil } }
+    }
     @Published var help = false
     @Published var confirmReset = false
     @Published var history = [Snapshot]()
@@ -284,7 +290,7 @@ final class Desk: ObservableObject {
     }
     func requestHome() {
         guard busy == nil, tool != nil else { return }
-        if !history.isEmpty && result == nil { confirmReset = true }
+        if hasPendingEdits { confirmReset = true }
         else { reset(); resumeQueue() }
     }
     func reset() {
@@ -603,7 +609,7 @@ final class Desk: ObservableObject {
         guard busy == nil, !pages.isEmpty, let window else { return }
         window.makeFirstResponder(nil)
         do {
-            let job = try job()
+            let job = try area == nil ? job():areaJob(.raster)
             let groups = job.groups
             if job.producesFolder {
                 let panel = NSOpenPanel()
@@ -655,7 +661,7 @@ final class Desk: ObservableObject {
         guard busy == nil, !home else { return }
         window?.makeFirstResponder(nil)
         do {
-            let task = try job()
+            let task = try area == nil ? job():areaJob(.raster)
             save(task, to: try task.automaticDestination(in: directory), replace: false)
         } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
     }
@@ -668,7 +674,7 @@ final class Desk: ObservableObject {
             catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
         }
     }
-    private func run(_ job: ExportJob, to url: URL, replace: Bool) async throws {
+    func run(_ job: ExportJob, to url: URL, replace: Bool) async throws {
         busy = job.tool.title + "…"
         let update: @Sendable (Int, Int) -> Void = { [weak self] i, count in
             Task { @MainActor [weak self] in
@@ -691,15 +697,23 @@ final class Desk: ObservableObject {
         }
         if job.tool == .protect { options.password = ""; options.confirmation = "" }
         resultDetail = detail
+        areaOutput = job.areaPageNumber == nil ? nil : job.tool
         receipt = next
         result = file
         recent = [file] + recent.filter { $0 != file }.prefix(11)
     }
     func copyText() {
         guard busy == nil, !pages.isEmpty else { return }
-        if let file = result, file.pathExtension == "txt", let value = try? String(contentsOf: file, encoding: .utf8), quickResult {
-            copy(value); return
+        if let file = result, file.pathExtension == "txt", quickResult || areaOutput == .text {
+            do {
+                try receipt?.validate()
+                let value = try String(contentsOf:file,encoding:.utf8)
+                try receipt?.validate()
+                copy(value)
+            } catch { self.error = error.localizedDescription }
+            return
         }
+        guard area == nil else { return }
         busy = "识别文字…"
         Task {
             defer { busy = nil }

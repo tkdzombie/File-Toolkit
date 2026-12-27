@@ -172,6 +172,7 @@ struct PreviewArea: View {
             .onEnded { desk.zoomBy($0.magnification) }
     }
     private var request: RenderRequest {
+        if desk.area != nil { return RenderRequest(pages:[page],pixels:2600) }
         if tool == .compress && !desk.showOriginal, let preview = desk.compressed?.pages[page.id] {
             return RenderRequest(pages:[preview],pixels:2400)
         }
@@ -202,11 +203,18 @@ struct PreviewArea: View {
                                        description:Text("拖入另一份文件，或选两页"))
             } else {
             PreviewImage(request: proof?.request ?? request) { image in
-                if tool == .crop {
+                if tool == .crop || desk.area != nil {
                     GeometryReader { area in
                         let fit = max(0,min((area.size.width-44)/image.size.width,(area.size.height-44)/image.size.height))
+                        let clipping = desk.area != nil
+                        let region = Binding<CGRect>(get:{ clipping ? (desk.area ?? Sheet.full):page.crop },set:{ box in
+                            guard desk.current?.id == page.id, desk.busy == nil else { return }
+                            if clipping {
+                                if desk.area != nil { desk.area = box }
+                            } else if desk.tool == .crop { desk.setCrop(box,for:page.id) }
+                        })
                         ScrollView([.horizontal,.vertical]) {
-                            CropCanvas(image:image,crop:Binding(get:{ page.crop },set:{ desk.setCrop($0,for:page.id) }))
+                            CropCanvas(image:image,crop:region,exitArea:clipping ? { desk.clearSelection() } : nil)
                                 .frame(width:max(area.size.width-20,fit*image.size.width*currentZoom+24),
                                        height:max(area.size.height-20,fit*image.size.height*currentZoom+24))
                                 .padding(10)
@@ -249,6 +257,13 @@ struct PreviewArea: View {
                 } else { Text("拼接预览").padding(.leading, 6) }
                 Spacer()
                 if desk.selectedText != nil { SelectionActions(); Spacer() }
+                else if desk.supportsArea {
+                    Button { desk.toggleArea() } label: {
+                        Label(desk.area == nil ? "框选" : "退出框选",systemImage:"rectangle.dashed")
+                            .foregroundStyle(desk.area == nil ? Color.ink:Color.linkInk)
+                    }.buttonStyle(.plain).help("框选区域，提取文字、表格或图片 ⇧⌘A")
+                    Spacer()
+                }
                 IconButton("minus.magnifyingglass", "缩小 ⌘−") { desk.zoomBy(1/1.4) }.disabled(desk.zoom <= 1)
                 Button { desk.zoom = 1 } label: {
                     Text(currentZoom == 1 ? "适合窗口" : "\(Int((currentZoom * 100).rounded()))%").monospacedDigit()

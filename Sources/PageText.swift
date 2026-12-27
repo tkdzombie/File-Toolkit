@@ -137,7 +137,7 @@ struct PageText {
 
 extension Desk {
     var canSelectText:Bool {
-        guard !home, !overview, tool == .organize || tool == .word,
+        guard !home, !overview, area == nil, tool == .organize || tool == .word,
               let current, !current.isPicture else { return false }
         return current.notes.allSatisfy { $0.kind == .highlight }
     }
@@ -150,6 +150,8 @@ extension Desk {
     }
     func clearSelection() {
         if selection != nil { selection = nil }
+        if area != nil { area = nil }
+        if areaIssue != nil { areaIssue = nil }
     }
     var selectedQuery:String? {
         guard let text = selectedText?.text, text.utf16.count <= 256,

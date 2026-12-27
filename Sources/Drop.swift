@@ -138,7 +138,9 @@ struct ResultBar: View {
                 }.menuStyle(.borderlessButton).fixedSize()
                     .help("以上一步导出的文件继续处理，保留已有结果")
             }
-            if desk.tool == .text { Button("复制文字") { desk.copyText() } }
+            if desk.areaOutput == .text || (desk.tool == .text && desk.areaOutput == nil && desk.area == nil) {
+                Button("复制文字") { desk.copyText() }
+            }
             Button("打开") { NSWorkspace.shared.open(file) }
             Button("访达") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
             IconButton("xmark", "收起") { if desk.quickResult { desk.reset() } else { desk.result = nil } }

@@ -5,17 +5,19 @@ import SwiftUI
 struct CropCanvas: NSViewRepresentable {
     let image: NSImage
     @Binding var crop: CGRect
+    var exitArea:(() -> Void)?
 
     func makeNSView(context: Context) -> CropView {
         let view = CropView()
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.image)
-        view.setAccessibilityLabel("裁剪区域")
         view.toolTip = "拖动边框调整，拖动选区移动。按住 Option 拖动可重新框选，双击恢复整页。"
         return view
     }
 
     func updateNSView(_ view: CropView, context: Context) {
+        view.setAccessibilityLabel(exitArea == nil ? "裁剪区域":"提取选区")
+        view.exitArea = exitArea
         view.update(image: image, crop: crop) { crop = $0 }
     }
 
@@ -123,6 +125,7 @@ struct CropGeometry {
 }
 
 final class CropView: NSView {
+    var exitArea:(() -> Void)?
     private var image: NSImage?
     private var crop = CropGeometry.full
     private var onChange: ((CGRect) -> Void)?
@@ -197,7 +200,7 @@ final class CropView: NSView {
     }
 
     override func cancelOperation(_ sender: Any?) {
-        guard let drag else { return }
+        guard let drag else { exitArea?(); return }
         self.drag = nil
         apply(drag.layout.crop)
         NSCursor.arrow.set()

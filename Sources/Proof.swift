@@ -5,6 +5,7 @@ struct Proof: Identifiable {
     let recognized: String
     let tablesOnly:Bool
     let spreadsheet:Bool
+    var area:CGRect?
     var previous:String? { tablesOnly ? page.tableCorrection : page.correction }
     var id: UUID { page.id }
 }
@@ -18,7 +19,7 @@ struct Proof: Identifiable {
         return order[current+step]
     }
     func applyProof(_ item:Proof, value:String, advance:Int) {
-        guard proof?.id == item.id, current?.id == item.id else { return }
+        guard proof?.id == item.id, current?.id == item.id, item.area == nil, proof?.area == nil else { return }
         // Accepting a scan commits exactly the proof the user saw. Repeating
         // OCR at export could otherwise change a confirmed result. Native CSV
         // cells retain their full values when an unedited preview is accepted.
@@ -88,7 +89,8 @@ struct ProofEditor: View {
         let showGrid = grid && draft?.editable == true
         VStack(spacing: 0) {
             HStack(spacing: 13) {
-                Text(proof.tablesOnly ? "校对表格" : "校对文字").font(.headline)
+                Text(proof.area != nil ? (proof.tablesOnly ? "选区表格":"选区文字") :
+                    (proof.tablesOnly ? "校对表格" : "校对文字")).font(.headline)
                 Text("第 \(desk.index + 1) 页").foregroundStyle(Color.dim)
                 Spacer()
                 if draft?.editable == true {
@@ -103,7 +105,7 @@ struct ProofEditor: View {
                     board.clearContents()
                     copied = board.setString(value, forType: .string)
                 }.disabled(value.isEmpty)
-            }.padding(16)
+            }.padding(16).disabled(desk.busy != nil)
             Divider()
             HStack(spacing: 0) {
                 GeometryReader { geo in
@@ -117,8 +119,12 @@ struct ProofEditor: View {
                 Divider()
                 if let draft,showGrid { ProofGrid(text:$value,draft:draft) }
                 else { ProofText(value:$value) }
-            }.onChange(of:value) { _,_ in copied = false }
+            }.disabled(desk.busy != nil).onChange(of:value) { _,_ in copied = false }
             Divider()
+            if proof.area != nil, let issue = desk.areaIssue {
+                Text(issue).font(.callout).foregroundStyle(.orange).lineLimit(2)
+                    .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.top,8)
+            }
             HStack(spacing: 10) {
                 IconButton("minus.magnifyingglass","缩小原图") { zoom = max(1, zoom - 0.5) }.disabled(zoom <= 1)
                 IconButton("plus.magnifyingglass","放大原图") { zoom = min(4, zoom + 0.5) }.disabled(zoom >= 4)
@@ -128,21 +134,36 @@ struct ProofEditor: View {
                     Text("Tab 分列 · 回车换行").font(.callout).foregroundStyle(Color.dim)
                 }
                 Spacer()
-                if desk.adjacentProof(-1) != nil {
-                    Button("应用并返回上页") { accept(-1) }
-                        .help("应用当前修改，按导出顺序校对上一页")
-                        .keyboardShortcut(.leftArrow,modifiers:[.option,.command])
+                if proof.area != nil {
+                    if let status = desk.busy {
+                        ProgressView().controlSize(.small)
+                        Text(status).lineLimit(1)
+                        Button("停止") { desk.cancel() }.disabled(!desk.canCancel)
+                    } else {
+                        Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                        Button(proof.spreadsheet ? "保存 Excel" : "保存 TXT") {
+                            desk.saveAreaProof(proof,value:value)
+                        }.buttonStyle(.borderedProminent).keyboardShortcut("s",modifiers:.command)
+                            .disabled(value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .help("保存到 \(desk.directory.path)")
+                    }
+                } else {
+                    if desk.adjacentProof(-1) != nil {
+                        Button("应用并返回上页") { accept(-1) }
+                            .help("应用当前修改，按导出顺序校对上一页")
+                            .keyboardShortcut(.leftArrow,modifiers:[.option,.command])
+                    }
+                    if let next = desk.adjacentProof(1) {
+                        Button("应用并继续") { accept(1) }
+                            .help("应用当前修改，校对第 \(next+1) 页 ⌘↩")
+                            .keyboardShortcut(.return,modifiers:.command)
+                    }
+                    Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("应用") { accept() }.buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
                 }
-                if let next = desk.adjacentProof(1) {
-                    Button("应用并继续") { accept(1) }
-                        .help("应用当前修改，校对第 \(next+1) 页 ⌘↩")
-                        .keyboardShortcut(.return,modifiers:.command)
-                }
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("应用") { accept() }.buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
             }.padding(14)
         }.frame(width: 785, height: 512).background(Color.paperBG)
-            .interactiveDismissDisabled(value != (proof.previous ?? proof.recognized))
+            .interactiveDismissDisabled(desk.busy != nil || value != (proof.previous ?? proof.recognized))
     }
 }
 

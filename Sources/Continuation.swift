@@ -72,9 +72,9 @@ extension Desk {
             toast(file.hasDirectoryPath ? "已拷贝文件夹" : "已拷贝文件")
         } catch { self.error = error.localizedDescription }
     }
-    var followups: [Tool] { receipt?.suggestions ?? [] }
+    var followups: [Tool] { hasPendingEdits ? [] : receipt?.suggestions ?? [] }
     func continueWith(_ mode: Tool) {
-        guard canReceive, busy == nil, let receipt, result == receipt.target else { return }
+        guard canReceive, !hasPendingEdits, busy == nil, let receipt, result == receipt.target else { return }
         load(receipt.files,as:mode,direct:automatic,continuation:receipt)
     }
 }

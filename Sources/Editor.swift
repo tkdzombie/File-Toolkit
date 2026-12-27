@@ -56,7 +56,8 @@ struct Editor: View {
                     PreviewArea(page: page, tool: tool)
                 }
                 Divider()
-                Inspector(tool: tool, page: page)
+                if desk.area != nil { AreaInspector(page:page) }
+                else { Inspector(tool: tool, page: page) }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             if let file = desk.result {
                 Divider()

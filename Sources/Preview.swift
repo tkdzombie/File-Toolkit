@@ -229,6 +229,7 @@ struct PreviewArea: View {
                                     if tool == .annotate || tool == .redact { NoteCanvas(page: page).id(page.id) }
                                     if tool == .find { HitOverlay(page:page).allowsHitTesting(false) }
                                     if tool == .edit { ObjectCanvas(page:page).id(page.id) }
+                                    if desk.canSelectText { SelectablePreview(page:page) }
                                 }
                                 .padding(26).frame(minWidth: geo.size.width, minHeight: geo.size.height)
                         }.defaultScrollAnchor(.center,for:.sizeChanges).simultaneousGesture(pinch)
@@ -247,6 +248,7 @@ struct PreviewArea: View {
                     IconButton("chevron.right", "下一页") { desk.select(desk.index + 1) }.disabled(desk.index >= desk.pages.count - 1)
                 } else { Text("拼接预览").padding(.leading, 6) }
                 Spacer()
+                if desk.selectedText != nil { SelectionActions(); Spacer() }
                 IconButton("minus.magnifyingglass", "缩小 ⌘−") { desk.zoomBy(1/1.4) }.disabled(desk.zoom <= 1)
                 Button { desk.zoom = 1 } label: {
                     Text(currentZoom == 1 ? "适合窗口" : "\(Int((currentZoom * 100).rounded()))%").monospacedDigit()

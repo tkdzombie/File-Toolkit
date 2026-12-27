@@ -219,18 +219,23 @@ final class Desk: ObservableObject {
         if let first = pages.first, original(first).path.hasPrefix(temp.path + "/") { return "下载" }
         return "原文件夹"
     }
-    @Published var tool: Tool?
-    @Published var overview = false
+    @Published var selection:TextSpan?
+    @Published var tool: Tool? { didSet { if tool != oldValue { clearSelection() } } }
+    @Published var overview = false { didSet { if overview { clearSelection() } } }
     @Published var proofIndex: Int?
     @Published var pages = [Sheet]() {
         didSet {
+            clearSelection()
             if compressed != nil { compressed = nil }
             if find.searched { find.clear() }
             if proofIndex != nil { proofIndex = nil }
         }
     }
     @Published var selected: UUID? {
-        didSet { if proofIndex != nil { proofIndex = nil } }
+        didSet {
+            if selected != oldValue { clearSelection() }
+            if proofIndex != nil { proofIndex = nil }
+        }
     }
     @Published var options = ExportOptions() {
         didSet {

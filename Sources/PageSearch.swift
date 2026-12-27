@@ -87,9 +87,14 @@ struct PageSearch {
 extension Desk {
     func openSearch() {
         guard busy == nil, !home else { return }
+        let query = selectedQuery
         window?.makeFirstResponder(nil)
         changeTool(.find)
-        focusSearch = UUID()
+        if let query {
+            find = PageSearch()
+            find.term = query
+            searchPages()
+        } else { focusSearch = UUID() }
     }
 
     func searchPages() {

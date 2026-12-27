@@ -62,6 +62,8 @@ enum Runner {
             ("scrollpages", { try ScrollPagesTests.run() }),
             ("scrollauto", { try await ScrollPagesTests.workflow() }),
             ("navigate", { try await NavigationTests.run() }),
+            ("select", { try SelectionTests.extract() }),
+            ("selectflow", { try await SelectionTests.workflow() }),
             ("samples", { try Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

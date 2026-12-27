@@ -68,7 +68,10 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     @objc func copyItem() {
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.copy(nil)
-        } else if window.attachedSheet == nil { desk.copyResult() }
+        } else if window.attachedSheet == nil {
+            if desk.selectedText != nil { desk.copySelection() }
+            else { desk.copyResult() }
+        }
     }
     @objc func pasteItem() {
         if let field = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
@@ -109,6 +112,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.selectAll(nil)
         } else if desk.overview { desk.selectAllPages() }
+        else if window.attachedSheet == nil { (window.firstResponder as? SelectionView)?.selectPage() }
     }
     @objc func showHelp() { desk.help = true }
     @objc func makeCode() { desk.codeMaker = true }
@@ -116,12 +120,12 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         guard let window, desk.busy == nil else { return false }
         if item.action == #selector(copyItem) {
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
-            return window.firstResponder is NSTextView || desk.result != nil
+            return window.firstResponder is NSTextView || desk.selectedText != nil || desk.result != nil
         }
         if item.action == #selector(pasteItem) { return window.attachedSheet == nil || window.attachedSheet?.firstResponder is NSTextView }
         if item.action == #selector(selectEverything) {
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
-            return desk.overview || window.firstResponder is NSTextView
+            return desk.overview || window.firstResponder is NSTextView || window.firstResponder is SelectionView
         }
         if let editor = window.attachedSheet?.firstResponder as? NSTextView {
             if item.action == #selector(undoPage) { return editor.undoManager?.canUndo == true }

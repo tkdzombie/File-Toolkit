@@ -160,7 +160,10 @@ struct ObjectCanvas:View {
                         outline(item.box,color:.brand,width:1.5,fill:0.06)
                     }
                     if let item = session.selection { outline(item.box,color:.brand,width:2,fill:0.045) }
-                    if let ghost { outline(ghost,color:.brand,width:1.5,fill:0.17) }
+                    if let ghost {
+                        if let item=moving,item.container != nil { outline(item.limit,color:Color.brand.opacity(0.65),width:1) }
+                        outline(ghost,color:.brand,width:1.5,fill:0.17)
+                    }
                 }.contentShape(Rectangle())
                     .onContinuousHover { phase in
                         if case .active(let p) = phase { hover = pick(p,size:size,layer:layer)?.id }

@@ -27,9 +27,12 @@ final class EditableContent {
         let pointSize:CGFloat
         let baseline:CGPoint
         var image:ImagePlacement?
+        var container:Int?
+        var limit:CGRect = Sheet.full
         var horizontal:Bool { abs(sin(angle*2)) < 0.001 }
         func moved(dx:CGFloat,dy:CGFloat) -> CGRect {
-            box.offsetBy(dx:min(1-box.maxX,max(-box.minX,dx)),dy:min(1-box.maxY,max(-box.minY,dy)))
+            box.offsetBy(dx:min(limit.maxX-box.maxX,max(limit.minX-box.minX,dx)),
+                         dy:min(limit.maxY-box.maxY,max(limit.minY-box.minY,dy)))
         }
     }
 
@@ -39,6 +42,9 @@ final class EditableContent {
         let l,b,r,t,a,s:CGFloat
         let em,x,y:CGFloat?
         let image:String?
+        let path:[String]?
+        let container:Int?
+        let clip:[CGFloat]?
         let c,d:CGFloat?
         let font:String?
         let rgb:[Int]?
@@ -129,14 +135,25 @@ final class EditableContent {
             let text = obj.text.map { ChineseText.readable($0).trimmingCharacters(in:.whitespacesAndNewlines) }
             if let text, text.isEmpty { continue }
             let font = (obj.font ?? "").split(separator:"+").last.map(String.init) ?? ""
+            var limit=Sheet.full
+            if let clip=obj.clip {
+                guard clip.count==4,clip[2]>clip[0],clip[3]>clip[1],obj.container != nil else { throw unsupported }
+                let region=CGRect(x:clip[0],y:clip[1],width:clip[2]-clip[0],height:clip[3]-clip[1]).applying(transform)
+                limit=CGRect(x:(region.minX/full.width-crop.minX)/crop.width,
+                             y:(1-region.maxY/full.height-crop.minY)/crop.height,
+                             width:region.width/full.width/crop.width,height:region.height/full.height/crop.height)
+                    .intersection(Sheet.full)
+                guard !limit.isEmpty,limit.insetBy(dx:-0.00001,dy:-0.00001).contains(box) else { continue }
+            }
             let image:ImagePlacement?
             if let name = obj.image, let c = obj.c, let d = obj.d, text == nil {
                 let matrix = CGAffineTransform(a:obj.a,b:obj.s,c:c,d:d,tx:0,ty:0)
-                image = ImagePlacement(name:name,matrix:matrix.concatenating(transform))
+                image = ImagePlacement(name:name,matrix:matrix.concatenating(transform),through:obj.path ?? [])
             } else { image = nil }
             result.append(Item(id:obj.id,indices:[obj.id],sourceBox:sourceBox,text:text,box:box,movable:obj.movable,font:font,
                                rgba:obj.rgb ?? [],angle:atan2(obj.s,obj.a),
-                               pointSize:obj.em ?? 0,baseline:CGPoint(x:obj.x ?? 0,y:obj.y ?? 0),image:image))
+                               pointSize:obj.em ?? 0,baseline:CGPoint(x:obj.x ?? 0,y:obj.y ?? 0),image:image,
+                               container:obj.container,limit:limit))
         }
         return result
     }
@@ -146,6 +163,7 @@ final class EditableContent {
         var output = [Item]()
         for piece in pieces {
             guard let last = output.last, let a = last.text, let b = piece.text,
+                  last.container==piece.container,last.limit==piece.limit,
                   piece.font == last.font, piece.rgba == last.rgba,
                   abs(piece.pointSize-last.pointSize) <= max(0.25,piece.pointSize*0.02),
                   abs(last.angle) < 0.001, abs(piece.angle) < 0.001,
@@ -167,7 +185,7 @@ final class EditableContent {
             output[output.count-1] = Item(id:last.id,indices:last.indices+piece.indices,
                 sourceBox:x.union(y),text:a+separator+b,box:last.box.union(piece.box),
                 movable:last.movable && piece.movable,font:last.font,rgba:last.rgba,angle:last.angle,
-                pointSize:last.pointSize,baseline:last.baseline)
+                pointSize:last.pointSize,baseline:last.baseline,container:last.container,limit:last.limit)
         }
         return output
     }
@@ -175,7 +193,7 @@ final class EditableContent {
         try snapshot.validate()
         try Task.checkCancellation()
         guard let placement = items.first(where:{ $0.id == id })?.image,
-              let raw = PDFImages.embedded(placement.name,in:isolated) else {
+              let raw = PDFImages.embedded(placement.path,in:isolated) else {
             throw DeskError("此图使用复杂的颜色、蒙版或变形。可直接替换图片。")
         }
         let image = try placement.orient(raw)
@@ -216,9 +234,9 @@ final class EditableContent {
             .rotated(by:-CGFloat(turns)*(.pi/2)).scaledBy(x:scale,y:scale)
             .translatedBy(x:-original.midX,y:-original.midY)
         let target = coordinates(original.applying(edit))
-        guard Self.bounds.insetBy(dx:-0.00001,dy:-0.00001).contains(target),
+        guard item.limit.insetBy(dx:-0.00001,dy:-0.00001).contains(target),
               min(target.width*size.width,target.height*size.height) > 0.2 else {
-            throw DeskError("超出页面边界。请先移到页内或缩小。")
+            throw DeskError(item.container==nil ? "超出页面边界。请先移到页内或缩小。" : "超出拼版边界。请移到本格内或缩小。")
         }
         return (target,toView.concatenating(edit).concatenating(toView.inverted()))
     }

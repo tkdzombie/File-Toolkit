@@ -72,26 +72,29 @@ enum PDFImages {
     }
 
     static func picture(_ item: Index.Item, on page: CGPDFPage) -> Picture? {
-        guard let width = item.width, let height = item.height,
-              width > 0, height > 0, width < 50_000, height < 50_000, width * height <= 58_000_000,
-              (1...21).contains(item.path.count), var resources = page.getDictionary("Resources") else { return nil }
-        for (i,name) in item.path.enumerated() {
-            var objects: CGPDFDictionaryRef?
-            var stream: CGPDFStreamRef?
-            var type: UnsafePointer<CChar>?
-            guard name.hasPrefix("/"), !name.contains("\0"),
-                  CGPDFDictionaryGetDictionary(resources, "XObject", &objects), let objects,
-                  CGPDFDictionaryGetStream(objects, String(name.dropFirst()), &stream), let stream,
-                  let dict = CGPDFStreamGetDictionary(stream),
-                  CGPDFDictionaryGetName(dict,"Subtype",&type), let type else { return nil }
-            if i + 1 == item.path.count {
-                guard String(cString:type) == "Image" else { return nil }
-                return decode(stream,dict:dict,width:width,height:height,extracting:false)
-            }
-            var next: CGPDFDictionaryRef?
-            guard String(cString:type) == "Form", CGPDFDictionaryGetDictionary(dict,"Resources",&next),
+        guard let width=item.width, let height=item.height,
+              let stream=placedImage(item.path,on:page),let dict=CGPDFStreamGetDictionary(stream)
+        else { return nil }
+        return decode(stream,dict:dict,width:width,height:height,extracting:false)
+    }
+    // Resource names are local to their form. Never fall back to a page image
+    // with a coincidentally identical name. The caller owns the document.
+    private static func placedImage(_ path:[String],on page:CGPDFPage) -> CGPDFStreamRef? {
+        guard (1...21).contains(path.count),var resources=page.getDictionary("Resources") else { return nil }
+        for (i,name) in path.enumerated() {
+            var objects:CGPDFDictionaryRef?
+            var stream:CGPDFStreamRef?
+            var type:UnsafePointer<CChar>?
+            guard name.hasPrefix("/"),!name.contains("\0"),
+                  CGPDFDictionaryGetDictionary(resources,"XObject",&objects),let objects,
+                  CGPDFDictionaryGetStream(objects,String(name.dropFirst()),&stream),let stream,
+                  let dict=CGPDFStreamGetDictionary(stream),
+                  CGPDFDictionaryGetName(dict,"Subtype",&type),let type else { return nil }
+            if i+1==path.count { return String(cString:type)=="Image" ? stream : nil }
+            var next:CGPDFDictionaryRef?
+            guard String(cString:type)=="Form",CGPDFDictionaryGetDictionary(dict,"Resources",&next),
                   let next else { return nil }
-            resources = next
+            resources=next
         }
         return nil
     }
@@ -136,16 +139,10 @@ enum PDFImages {
         return Picture(cg: image, byteCount: length, gray: gray)
     }
 
-    static func embedded(_ key:String,in url:URL) -> CGImage? {
-        guard key.hasPrefix("/"), !key.contains("\0"), let document = CGPDFDocument(url as CFURL),
-              document.numberOfPages == 1, !document.isEncrypted, let page = document.page(at:1),
-              let resources = page.getDictionary("Resources") else { return nil }
+    static func embedded(_ path:[String],in url:URL) -> CGImage? {
+        guard let document=CGPDFDocument(url as CFURL),document.numberOfPages==1,!document.isEncrypted,
+              let page=document.page(at:1),let stream=placedImage(path,on:page) else { return nil }
         defer { withExtendedLifetime((document,page)) {} }
-        var objects:CGPDFDictionaryRef?, stream:CGPDFStreamRef?, type:UnsafePointer<CChar>?
-        guard CGPDFDictionaryGetDictionary(resources,"XObject",&objects), let objects,
-              CGPDFDictionaryGetStream(objects,String(key.dropFirst()),&stream), let stream,
-              let dict = CGPDFStreamGetDictionary(stream), CGPDFDictionaryGetName(dict,"Subtype",&type),
-              let type, String(cString:type) == "Image" else { return nil }
         return extracted(stream)
     }
 

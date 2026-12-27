@@ -40,6 +40,12 @@ struct Part {
     std::string imageName{};
 };
 inline std::string data(Page& page) {
+    auto object = page.getObjectHandle();
+    if (object.isStream()) {
+        auto bytes=object.getStreamData();
+        require(bytes->getSize()<16000000);
+        return {reinterpret_cast<char const*>(bytes->getBuffer()),bytes->getSize()};
+    }
     page.coalesceContentStreams();
     auto streams = page.getPageContents();
     if (streams.empty()) return "";
@@ -68,7 +74,7 @@ class Parts: public Object::ParserCallbacks {
 public:
     std::string raw;
     std::vector<Part> parts;
-    explicit Parts(Page& page): raw(data(page)) {
+    explicit Parts(Page& page,QPDFMatrix matrix={}): ctm(matrix),raw(data(page)) {
         auto resources = page.getAttribute("/Resources",false);
         if (resources.isDictionary()) properties = resources.getKey("/Properties");
         if (raw.empty()) return;
@@ -182,12 +188,6 @@ public:
         }
         return result + raw.substr(cursor);
     }
-    void erase(size_t index) {
-        Range r = parts.at(index).paint;
-        raw.replace(r.start,r.end-r.start," ");
-        Range label = parts.at(index).label;
-        if (label.end) raw.replace(label.start,label.end-label.start," /Span BMC ");
-    }
     static QPDFMatrix inverse(QPDFMatrix const& c) {
         double det = c.a*c.d-c.b*c.c;
         require(std::isfinite(det) && std::abs(det) > 1e-12);
@@ -217,19 +217,13 @@ public:
     }
     // Multiple text operations can have the same BT insertion point. Stage
     // every change in original coordinates, then rewrite the page only once.
-    void replace(std::vector<std::vector<size_t>> const& groups,std::vector<std::string> const& paint) {
-        require(groups.size()==paint.size());
-        std::vector<Edit> edits;
-        for (size_t i=0;i<groups.size();++i) {
-            auto const& group = groups[i];
-            require(!group.empty());
-            edits.push_back(insertion(group.front(),paint.at(i)));
-            for (auto id: group) {
-                auto const& part = parts.at(id);
-                edits.push_back({part.paint.start,part.paint.end," "});
-                if (part.label.end) edits.push_back({part.label.start,part.label.end," /Span BMC "});
-            }
-        }
+    std::vector<Edit> edits;
+    void erase(size_t index) {
+        auto const& part=parts.at(index);
+        edits.push_back({part.paint.start,part.paint.end," "});
+        if (part.label.end) edits.push_back({part.label.start,part.label.end," /Span BMC "});
+    }
+    void apply() {
         std::stable_sort(edits.begin(),edits.end(),[](Edit const& a,Edit const& b){
             return a.start==b.start ? a.end < b.end : a.start < b.start;
         });
@@ -253,7 +247,7 @@ public:
         local.concat(target);
         local.concat(c);
         Range r = part.group;
-        raw.replace(r.start,r.end-r.start," q " + precise(local) + " cm " + r.view(raw) + " Q ");
+        edits.push_back({r.start,r.end," q "+precise(local)+" cm "+r.view(raw)+" Q "});
     }
 };
 
@@ -307,6 +301,10 @@ inline std::string importPaint(QPDF& pdf,Page& page,QPDF& extra,Page& incoming) 
 }
 
 inline void replaceContents(QPDF& pdf,Page& page,std::string const& stream) {
-    page.getObjectHandle().replaceKey("/Contents",pdf.newStream(stream));
+    auto object=page.getObjectHandle();
+    if (object.isStream()) {
+        object.getDict().removeKey("/DL");
+        object.replaceStreamData(stream,Object::newNull(),Object::newNull());
+    } else object.replaceKey("/Contents",pdf.newStream(stream));
 }
 } // namespace content

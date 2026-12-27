@@ -3,16 +3,16 @@ import AppKit
 /// Only original orthogonal placements can be represented by a lossless
 /// rearrangement of pixels. Leave skewed and oblique art untouched.
 struct ImagePlacement:Equatable {
-    let name:String
+    let path:[String]
     private let orientation:CGAffineTransform
-    init?(name:String,matrix:CGAffineTransform) {
+    init?(name:String,matrix:CGAffineTransform,through parents:[String]=[]) {
         let w = hypot(matrix.a,matrix.b), h = hypot(matrix.c,matrix.d)
         guard w.isFinite, h.isFinite, w>0, h>0 else { return nil }
         let components = [matrix.a/w,matrix.b/w,matrix.c/h,matrix.d/h]
         guard components.allSatisfy({abs($0.rounded()-$0) < 0.00001}) else { return nil }
         let m = components.map { $0.rounded() }
         guard abs(m[0]*m[3]-m[1]*m[2]) == 1 else { return nil }
-        self.name = name
+        self.path = parents+[name]
         orientation = CGAffineTransform(a:m[0],b:m[1],c:m[2],d:m[3],tx:0,ty:0)
     }
     func orient(_ source:CGImage) throws -> CGImage {

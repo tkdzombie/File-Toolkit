@@ -56,6 +56,7 @@ struct ParagraphRegion:Equatable {
             }
             let text = matches.compactMap(\.text).joined()
             guard let head = matches.first, matches.count <= 256,
+                  matches.allSatisfy({ $0.container==head.container && $0.limit==head.limit }),
                   text.filter({ !$0.isWhitespace }) == String(row).filter({ !$0.isWhitespace }) else { throw mismatch }
             for (index,part) in matches.enumerated() {
                 let em = head.pointSize
@@ -72,10 +73,11 @@ struct ParagraphRegion:Equatable {
             selected.append(Item(id:head.id,indices:matches.flatMap(\.indices),
                                  sourceBox:matches.reduce(CGRect.null){$0.union($1.sourceBox)},text:String(row),
                                  box:target,movable:false,font:head.font,rgba:head.rgba,angle:0,
-                                 pointSize:head.pointSize,baseline:head.baseline))
+                                 pointSize:head.pointSize,baseline:head.baseline,container:head.container,limit:head.limit))
         }
         guard let first = selected.first, let last = selected.last, selected.count == span.boxes.count else { throw mismatch }
-        guard cjk.count <= 1, latin.count <= 1 else { throw mismatch }
+        guard cjk.count <= 1, latin.count <= 1,
+              selected.allSatisfy({ $0.container==first.container && $0.limit==first.limit }) else { throw mismatch }
         let family = cjk.first ?? latin.first ?? first.font
         latinFont = latin.first == family ? nil : latin.first
         let em = first.pointSize
@@ -112,6 +114,7 @@ struct ParagraphRegion:Equatable {
         let expanded = CGRect(x:x,y:bottom,width:visible.maxX-x+em*0.08,
                               height:max(first.baseline.y+em*0.89,visible.maxY)-bottom).intersection(viewport)
         guard expanded.width >= 0.3*em, expanded.height >= (one ? 0.9:1.4)*em else { throw mismatch }
+        guard first.limit.insetBy(dx:-0.00001,dy:-0.00001).contains(normalized(expanded)) else { throw mismatch }
         guard !items.contains(where:{ !active.contains($0.id) && $0.sourceBox.intersects(expanded) }) else {
             throw DeskError("选区内有其他图文，请缩小选择范围。")
         }
@@ -122,7 +125,7 @@ struct ParagraphRegion:Equatable {
         text = Self.join(rows.map(String.init))
         item = Item(id:first.id,indices:ids,sourceBox:expanded,text:text,box:normalized(expanded),
                     movable:false,font:family,rgba:first.rgba,angle:0,
-                    pointSize:em,baseline:first.baseline)
+                    pointSize:em,baseline:first.baseline,container:first.container,limit:first.limit)
     }
     static func eastAsian(_ c:Character) -> Bool {
         c.unicodeScalars.contains { scalar in

@@ -91,8 +91,11 @@ enum OfficeWriter {
         return name
     }
 
-    private static func escaped(_ value: String) throws -> String {
+    static func escaped(_ value: String) throws -> String {
         guard value.utf16.count <= 32767 else { throw Failure("单个单元格内容超过 Excel 的 32767 字符限制。") }
+        if !value.utf8.contains(where: {
+            $0 < 32 || $0 == 38 || $0 == 60 || $0 == 62 || $0 == 95 || $0 == 239
+        }) { return value }
         var text = value
         if value.contains("_x") {
             text = value.replacingOccurrences(of: "_(?=x[0-9a-fA-F]{4}_)", with: "_x005F_", options: .regularExpression)

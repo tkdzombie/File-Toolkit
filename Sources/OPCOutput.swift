@@ -31,7 +31,9 @@ final class OPCOutput {
     func add(_ name:String,type:String,xml:PartXML) throws {
         // Freeze one part at a time. Large decks and worksheets should
         // not keep all parsed element trees alive until ZIP finalization.
-        let bytes=try xml.data()
+        try add(name,type:type,xmlBytes:xml.data())
+    }
+    func add(_ name:String,type:String,xmlBytes bytes:Data) throws {
         xmlBytes+=bytes.count
         guard xmlBytes<=1_000_000_000 else { throw DeskError("Office 文档的文本内容过大，请分组处理。") }
         if xmlBytes<=24*1024*1024 {

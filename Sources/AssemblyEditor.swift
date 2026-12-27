@@ -87,17 +87,18 @@ struct AssemblyEditor:View {
     }
     private var pageRules:some View {
         let sheets=kind=="xlsx"
+        let size=desk.assemblyInfo?.shortest ?? desk.previousAssembly?.shortest
         return VStack(alignment:.leading,spacing:11) {
-            Text(sheets ? "可见工作表":"幻灯片").font(.headline)
+            Text((sheets ? "可见工作表":"幻灯片")+(desk.sourceCount==1 ? (size.map { " · \($0)" } ?? ""):"")).font(.headline)
             Picker("拆分方式",selection:$desk.options.assembly.custom) {
                 Text("按数量").tag(false)
                 Text("指定范围").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
             if options.custom {
-                TextField("1-3,5,8-10",text:$desk.options.assembly.ranges)
+                TextField(size.map(PageSelection.splitExample) ?? "输入范围",text:$desk.options.assembly.ranges)
                     .textFieldStyle(.roundedBorder).controlSize(.large)
                     .accessibilityLabel(sheets ? "工作表序号范围":"幻灯片范围")
-                Text("按原顺序编号，每组保存一份").font(.caption).foregroundStyle(Color.dim)
+                Text("逗号分份，+ 合并").font(.caption).foregroundStyle(Color.dim)
             } else {
                 HStack(spacing:10) {
                     Text("每份")

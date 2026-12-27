@@ -28,7 +28,7 @@ final class BookStyles {
         if let previous=indexed[name]?[key] { return previous }
         xmlSize+=key.count
         let group=pool(name),index=group.children.count
-        guard xmlSize<=40*1024*1024,index<65_000 else { throw DeskError("合并后的单元格格式过多。") }
+        guard xmlSize<=PartXML.byteLimit,index<65_000 else { throw DeskError("合并后的单元格格式过多。") }
         indexed[name,default:[:]][key]=index
         group.children.append(item)
         return index

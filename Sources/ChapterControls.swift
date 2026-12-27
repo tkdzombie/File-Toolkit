@@ -31,8 +31,10 @@ struct SplitControls: View {
             case .equal:
                 count("分成",$desk.options.partsCount,"份")
             case .ranges:
-                TextField("1-3,4,5-8",text:$desk.options.parts)
-                Text("逗号分份，+ 合并。例 1-3,4+6").font(.caption).foregroundStyle(Color.dim)
+                let counts=Dictionary(grouping:desk.pages,by:\.fileGroup).values.map(\.count)
+                let hint=PageSelection.splitExample(counts.min() ?? 1)
+                TextField(hint,text:$desk.options.parts)
+                Text("逗号分份，+ 合并").font(.caption).foregroundStyle(Color.dim)
                 if !desk.options.range.isEmpty {
                     Button("按原页码拆分") { desk.options.range = "" }
                         .help("当前范围内的页面从 1 开始重新计数。点此取消范围。")

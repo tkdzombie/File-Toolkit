@@ -23,6 +23,24 @@ extension Sheet {
 }
 
 enum PageSelection {
+    static func example(_ count:Int) -> String {
+        switch count {
+        case ...1: return "1"
+        case 2: return "2"
+        case 3,4: return "1,3"
+        default: return "1,3-5"
+        }
+    }
+    static func splitExample(_ count:Int) -> String {
+        switch count {
+        case ...1: return "1"
+        case 2: return "1,2"
+        case 3: return "1+3,2"
+        case 4,5: return "1-2,4"
+        default: return "1-3,4+6"
+        }
+    }
+
     /// User input is 1-based, in output order. Reject invalid and out-of-bounds ranges.
     static func parse(_ string: String, count: Int) throws -> [Int] {
         guard count >= 0, string.utf8.count <= max(65_536,min(count,1_000_000)*12) else {
@@ -34,7 +52,7 @@ enum PageSelection {
             .replacingOccurrences(of:"、",with:",").replacingOccurrences(of:"–",with:"-")
             .replacingOccurrences(of:"—",with:"-")
         var remaining = IndexSet(integersIn:0..<count), result = [Int]()
-        let error = DeskError("页码应介于 1 和 \(count) 之间。可输入 1,3-5，留空表示全部页面。")
+        let error = DeskError("页码应介于 1 和 \(count) 之间。可输入 \(example(count))，留空表示全部页面。")
         for part in value.split(separator: ",", omittingEmptySubsequences: false) {
             let pair = part.split(separator:"-",maxSplits:2,omittingEmptySubsequences:false)
                 .map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }

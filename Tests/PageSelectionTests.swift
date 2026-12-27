@@ -2,6 +2,20 @@ import Foundation
 
 enum PageSelectionTests {
     static func run() throws {
+        for n in 1...60 {
+            let hint=PageSelection.example(n)
+            let parts=PageSelection.splitExample(n)
+            try expect(try !PageSelection.parse(hint,count:n).isEmpty,"选页示例始终可用")
+            try expect(try !OfficeAssembly.Division.ranges(parts).groups(n).isEmpty,"拆分示例始终可用")
+        }
+        try expect(try OfficeAssembly.Division.ranges("４＋１—２，３").groups(4)==[[3,0,1],[2]],"中文加号连接不连续页面")
+        try expect(try OfficeAssembly.Division.every(5).groups(2)==[[0,1]],"短文件自动按剩余数量分组")
+        do {
+            _=try OfficeAssembly.Division.ranges("1-3,2+4").groups(4)
+            throw DeskError("未拦截重复")
+        } catch { try expect(error.localizedDescription.contains("第 2 页"),"准确指明重复页") }
+        try reject("组内重叠") { _=try OfficeAssembly.Division.ranges("1-3+2").groups(4) }
+        try reject("缺少加号后的编号") { _=try OfficeAssembly.Division.ranges("1+,2").groups(4) }
         let text = "１６，５－９、  ２—６，\n10–17,4,1"
         let expected = [15,4,5,6,7,8,1,2,3,9,10,11,12,13,14,16,0]
         try expect(try PageSelection.parse(text,count:17) == expected,"全角输入、跨行、交叉区间应按首次出现顺序输出")

@@ -57,7 +57,10 @@ final class SlideParts {
         guard let first=indices.first,let last=indices.last,slides.indices.contains(first) else {
             throw DeskError("请选择已有幻灯片。")
         }
-        if first != last { return "第 \(first+1)–\(last+1) 页" }
+        if first != last {
+            let range=PageSelection.format(indices).replacingOccurrences(of:",",with:"+").replacingOccurrences(of:"-",with:"–")
+            return "第 \(range) 页"
+        }
         let path=slides[first]
         if let label=titles[path] { return label }
         let page=try input.xml(path,expect:"p:sld")

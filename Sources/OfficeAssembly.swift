@@ -7,27 +7,42 @@ enum OfficeAssembly {
         case automatic,headings(Int),sections,breaks
         case every(Int),ranges(String)
 
-        func groups(_ count:Int) throws -> [[Int]] {
+        func groups(_ count:Int,sheets:Bool=false) throws -> [[Int]] {
             guard count>0,count<=10_000 else { throw DeskError("请选择包含 1 到 10,000 页或工作表的文档。") }
             let limit=DeskError("请分批拆分，每次最多 500 份。")
             switch self {
             case let .every(n):
-                guard n>0,n<count else { throw DeskError("每份数量应小于原件总数 \(count)。") }
-                guard (count+n-1)/n<=500 else { throw limit }
-                return stride(from:0,to:count,by:n).map { Array($0..<min($0+n,count)) }
+                guard n>0 else { throw DeskError(sheets ? "每份至少 1 张表。":"每份至少 1 页。") }
+                let step=min(n,count)
+                guard (count+step-1)/step<=500 else { throw limit }
+                return stride(from:0,to:count,by:step).map { Array($0..<min($0+step,count)) }
             case let .ranges(text):
-                let invalid=DeskError("输入 1 到 \(count) 之间的范围，用逗号分开，如 1-3,5。各范围不能重叠。")
                 guard text.utf8.count<=8000 else { throw limit }
+                let size=sheets ? "共 \(count) 张可见工作表":"共 \(count) 页"
+                let hint=PageSelection.splitExample(count)
+                if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    throw DeskError("\(size)，请输入拆分范围，如 \(hint)。")
+                }
                 let fields=text.folding(options:.widthInsensitive,locale:nil).replacingOccurrences(of:"、",with:",")
                     .split(separator:",",omittingEmptySubsequences:false)
                 guard fields.count<=500 else { throw limit }
                 var used=Set<Int>()
-                return try fields.map { field in
-                    guard !field.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                          let indices=try? PageSelection.parse(String(field),count:count),
-                          !indices.isEmpty,used.isDisjoint(with:indices) else { throw invalid }
-                    used.formUnion(indices)
-                    return indices
+                return try fields.enumerated().map { index,field in
+                    var group=[Int]()
+                    for part in field.split(separator:"+",omittingEmptySubsequences:false) {
+                        guard !part.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                              let indices=try? PageSelection.parse(String(part),count:count),!indices.isEmpty else {
+                            throw DeskError("\(size)，请检查第 \(index+1) 组。可输入 \(hint)。")
+                        }
+                        for n in indices {
+                            guard used.insert(n).inserted else {
+                                let label=sheets ? "第 \(n+1) 张表":"第 \(n+1) 页"
+                                throw DeskError("\(label) 重复，请检查第 \(index+1) 组。")
+                            }
+                            group.append(n)
+                        }
+                    }
+                    return group
                 }
             default: throw DeskError("请选择按数量或指定范围拆分。")
             }
@@ -36,6 +51,7 @@ enum OfficeAssembly {
 
     struct Plan {
         let labels:[String]
+        var count:Int? = nil
         var inspect:((Int)throws -> BookCheck?)? = nil
         let write:(Int,URL) throws -> Void
     }
@@ -117,7 +133,7 @@ enum OfficeAssembly {
         case "pptx":
             let doc=try SlideParts(file)
             let groups=try division.groups(doc.slides.count)
-            return Plan(labels:try groups.map { try doc.label($0) }) { index,target in
+            return Plan(labels:try groups.map { try doc.label($0) },count:doc.slides.count) { index,target in
                 let composer=SlideAssembly()
                 try composer.append(doc,indices:groups[index])
                 try composer.save(to:target)
@@ -125,7 +141,7 @@ enum OfficeAssembly {
         case "xlsx":
             let doc=try BookParts(file)
             let groups=try doc.groups(division)
-            return Plan(labels:groups.map(doc.label),inspect:{ index in
+            return Plan(labels:groups.map(doc.label),count:doc.visible.count,inspect:{ index in
                 try BookCheck.inspect(doc,indices:groups[index])
             }) { index,target in
                 let book=BookAssembly()

@@ -103,11 +103,17 @@ final class BookParts {
     }
 
     func groups(_ mode:OfficeAssembly.Division) throws -> [[Int]] {
-        try mode.groups(visible.count).map { $0.map { visible[$0] } }
+        try mode.groups(visible.count,sheets:true).map { $0.map { visible[$0] } }
     }
 
     func label(_ group:[Int]) -> String {
         guard let a=group.first,let b=group.last else { return "" }
-        return a==b ? tabs[a].name : tabs[a].name+" – "+tabs[b].name
+        if a==b { return tabs[a].name }
+        let positions=Dictionary(uniqueKeysWithValues:visible.enumerated().map { ($1,$0) })
+        let ids=group.compactMap { positions[$0] }
+        if !zip(ids,ids.dropFirst()).allSatisfy({ $1==$0+1 }) {
+            return "工作表 "+PageSelection.format(ids).replacingOccurrences(of:",",with:"+")
+        }
+        return tabs[a].name+" – "+tabs[b].name
     }
 }

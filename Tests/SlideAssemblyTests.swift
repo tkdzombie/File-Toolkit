@@ -62,6 +62,12 @@ enum SlideAssemblyTests {
             try expect(text.contains(i==0 ? "Totals":"Orders") && !text.contains(i==0 ? "Orders":"Totals"),"可编辑文本与原始范围对应 \(text)")
         }
         let every=try OfficeAssembly.split(target,by:.every(3),into:f("by-three"))
+        let disjoint=try OfficeAssembly.split(target,by:.ranges("4+1,2-3"),into:f("disjoint"))
+        let chosen=try OfficeSource(disjoint[0])
+        try expect(try disjoint[0].lastPathComponent.contains("4+1") &&
+                   chosen.xml("ppt/slides/slide1.xml").descendants("a:t").map(\.text).joined().contains("Totals") &&
+                   chosen.xml("ppt/slides/slide2.xml").descendants("a:t").map(\.text).joined().contains("Orders"),
+                   "不连续幻灯片按指定顺序组合，名称显示实际范围")
         try expect(try every.count==2 && OfficeParts(every[0]).images.count==3 && OfficeParts(every[1]).images.count==1,"每三页一份，尾页正确")
         try reject("范围越界") { _=try OfficeAssembly.split(target,by:.ranges("0,5"),into:f("bad")) }
         try reject("相交范围") { _=try OfficeAssembly.split(target,by:.ranges("2-3,1-2"),into:f("overlap")) }

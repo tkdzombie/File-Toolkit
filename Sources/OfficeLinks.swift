@@ -113,7 +113,7 @@ final class OfficeSource {
         return try items.first?.path(in:name)
     }
     func xml(_ name:String,expect:String?=nil) throws -> PartXML {
-        guard let size=package.bytes(name),size<=32*1024*1024 else {
+        guard let size=package.bytes(name),size<=PartXML.byteLimit else {
             throw DeskError("“\(file.lastPathComponent)”中缺少必要的内容或部件过大。")
         }
         return try PartXML.parse(package.read(name),expect:expect)

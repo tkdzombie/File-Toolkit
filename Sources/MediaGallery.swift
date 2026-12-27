@@ -173,7 +173,8 @@ struct MediaGallery:View {
                                         Button("全部") { desk.options.range="" }.buttonStyle(.link)
                                     }
                                 }
-                                TextField("全部，或 1,3-5",text:$desk.options.range).textFieldStyle(.roundedBorder)
+                                TextField("全部，或 \(PageSelection.example(desk.pages.count))",text:$desk.options.range)
+                                    .textFieldStyle(.roundedBorder)
                                     .controlSize(.large).accessibilityLabel("提取页码")
                             }
                         }

@@ -320,7 +320,8 @@ struct Inspector: View {
     }
     private var rangeField: some View {
         field(tool == .find ? "查找与导出页码" : "导出页码") {
-            TextField("全部，或 1,3-5", text: $desk.options.range).textFieldStyle(.roundedBorder).controlSize(.large)
+            TextField("全部，或 \(PageSelection.example(desk.pages.count))",text:$desk.options.range)
+                .textFieldStyle(.roundedBorder).controlSize(.large)
             HStack(spacing: 13) {
                 Button("全部") { desk.options.range = "" }
                 if !tool.composite { Button("当前") { desk.options.range = String(desk.index + 1) } }

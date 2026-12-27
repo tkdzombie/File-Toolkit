@@ -36,6 +36,7 @@ struct AssemblyInfo {
     }
     let files:[URL]
     let details:[URL:String]
+    let shortest:Int?
     let layout:AssemblyOptions
     let parts:[Part]
     let checks:[Int:BookCheck]
@@ -57,12 +58,17 @@ struct AssemblyInfo {
         let layout=job.options.assembly.layout
         self.layout=layout
         let kind=job.suffix
-        var names=[Part](),details=[URL:String](),checks=[Int:BookCheck]()
+        var names=[Part](),details=[URL:String](),checks=[Int:BookCheck](),counts=[Int]()
         for file in files {
             try Task.checkCancellation()
             try autoreleasepool {
                 if job.splitsOffice {
-                    let plan=try OfficeAssembly.plan(file,by:layout.rule(kind))
+                    let plan:OfficeAssembly.Plan
+                    do { plan=try OfficeAssembly.plan(file,by:layout.rule(kind)) }
+                    catch let error as DeskError where files.count>1 {
+                        throw DeskError(file.lastPathComponent+"\n"+error.localizedDescription)
+                    }
+                    if let count=plan.count { counts.append(count) }
                     guard plan.labels.count+names.count<=1000 else { throw DeskError("每批最多拆成 1,000 份。") }
                     for (i,label) in plan.labels.enumerated() {
                         if let inspect=plan.inspect { checks[names.count]=try inspect(i) }
@@ -76,9 +82,11 @@ struct AssemblyInfo {
                         details[file]="\(doc.root.descendants("w:sectPr").count) 节"
                     case "pptx":
                         let doc=try SlideParts(file)
+                        counts.append(doc.slides.count)
                         details[file]="\(doc.slides.count) 页"
                     case "xlsx":
                         let doc=try BookParts(file)
+                        counts.append(doc.visible.count)
                         let hidden=doc.tabs.count-doc.visible.count
                         details[file]=hidden==0 ? "\(doc.tabs.count) 张表":"\(doc.tabs.count) 张表 · 隐藏 \(hidden)"
                     default: break
@@ -88,6 +96,7 @@ struct AssemblyInfo {
         }
         try input.validate()
         self.details=details
+        shortest=counts.min()
         self.checks=checks
         parts=names
         selected=Set(names.indices)

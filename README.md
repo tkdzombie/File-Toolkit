@@ -14,6 +14,8 @@
 
 **文档瘦身**　DOCX、XLSX、PPTX 拖到「压缩」会缩小里面的图片，保留原格式。要指定大小或比较画质，点「转换」里的「文档瘦身」。
 
+**提取图片**　PDF、DOCX、XLSX、PPTX 一起拖到「图片与识别 → 提取图片」。可以按尺寸筛选、去重。勾选后按 ⌘S。原图可能含裁切区外的内容和拍摄信息。
+
 **选字**　单份 PDF 打开后直接拖选，双击选词，三击选行。点铅笔修改所选原文。选中同一段里的连续完整行，可预览并调整排版。⌘C 拷贝，⌘F 查找。右键可高亮或遮盖。
 
 **批注**　选中文字后点气泡，写下备注。把已标注的 PDF 拖到「审阅」里的「导出重点」，直接得到 Word 摘录。点击工具可编辑已有批注，另存 PDF 或导出 Excel、TXT。
@@ -32,7 +34,7 @@
 
 ## 安装
 
-推荐解压完整版，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。完整版内置 LibreOffice。轻量版导入 Office、RTF、OpenDocument、CSV 和 TSV 时需要单独安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
+推荐解压完整版，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。完整版内置 LibreOffice。轻量版可直接提取 Office 图片、拖入瘦身。转换或预览 Office、RTF、OpenDocument、CSV 和 TSV 的页面时需单独安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
 
 本地包针对 Apple 芯片，在 macOS 27.3.1 实机测试。使用本机临时签名，未经 Apple 公证。迁移到其他 Mac 时系统可能阻止启动。可从源码在目标 Mac 本地构建。
 

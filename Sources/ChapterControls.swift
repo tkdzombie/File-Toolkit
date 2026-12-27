@@ -40,6 +40,12 @@ struct SplitControls: View {
                         .help("当前范围内的页面从 1 开始重新计数。点此取消范围。")
                 }
             case .bookmarks:
+                let depth=BookmarkTree(desk.pages).depth
+                if depth>1 {
+                    Picker("拆到",selection:$desk.options.bookmarkDepth) {
+                        ForEach(1...depth,id:\.self) { i in Text("第 \(i) 级").tag(i) }
+                    }
+                }
                 Button("编辑书签…") { desk.changeTool(.outline) }
             case .parity:
                 Text("先奇数页，后偶数页").font(.caption).foregroundStyle(Color.dim)
@@ -61,61 +67,112 @@ struct SplitControls: View {
     }
 }
 
-struct OutlineControls: View {
-    @EnvironmentObject var desk: Desk
-    let page: Sheet
-    @LocalState private var draft = ""
-    @LocalState private var editing = false
-    @FocusState private var focused: Bool
-    var body: some View {
-        let clipped = desk.options.clipToPixels
-        let current = page.exportTitle(visibleOnly:clipped)
-        let links = desk.pages.enumerated().filter { $0.element.exportTitle(visibleOnly:clipped) != nil }
-        VStack(alignment:.leading,spacing:12) {
-            Text("第 \(desk.index+1) 页").fontWeight(.semibold)
-            HStack(spacing:6) {
-                TextField("输入书签标题",text:Binding(get:{ draft },set:{ text in
-                    draft = text
-                    desk.setChapter(text,on:page.id,continuing:editing)
-                    editing = true
-                })).focused($focused).onSubmit { focused = false }
-                    .textFieldStyle(.roundedBorder).controlSize(.large)
-                if current != nil {
-                    IconButton("trash","删除本页书签") {
-                        focused = false
-                        desk.setChapter("",on:page.id)
+struct OutlineControls:View {
+    @EnvironmentObject var desk:Desk
+    let page:Sheet
+    @LocalState private var selected:UUID?
+    @LocalState private var draft=""
+    @LocalState private var adding=false
+    @LocalState private var editing=false
+    @LocalState private var query=""
+    @FocusState private var focused:Bool
+
+    private func choose(_ node:BookmarkTree.Row) {
+        focused=false
+        adding=false
+        editing=false
+        selected=node.id
+        draft=node.mark.title
+        desk.select(node.page)
+    }
+
+    var body:some View {
+        let clipped=desk.options.clipToPixels
+        let tree=BookmarkTree(desk.pages,visibleOnly:clipped)
+        let picked=selected.flatMap { tree.positions[$0] }
+        let position=picked.flatMap { tree.rows[$0].page==desk.index ? $0:nil } ?? tree.rows.firstIndex { $0.page==desk.index }
+        let node=position.map { tree.rows[$0] }
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("第 \(desk.index+1) 页").fontWeight(.semibold)
+                Spacer()
+                IconButton("plus","本页添加书签") { editing=false;adding=true;draft="";focused=true }
+                Menu {
+                    Button("用文件名填入") { focused=false;desk.useFileTitles() }.disabled(clipped)
+                    Button("同级按页码排序") { focused=false;desk.sortBookmarks() }.disabled(tree.rows.isEmpty)
+                    if let node,let pos=position {
+                        Divider()
+                        if node.end>pos+1 {
+                            Button(node.mark.expanded ? "导出时折叠":"导出时展开") { desk.adjustBookmark(node.id,.toggleOpen) }
+                        }
+                        Button("目标改为上一页") { desk.adjustBookmark(node.id,.retarget(node.page-1)) }.disabled(node.page==0)
+                        Button("目标改为下一页") { desk.adjustBookmark(node.id,.retarget(node.page+1)) }.disabled(node.page+1>=desk.pages.count)
                     }
+                } label:{ Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden).fixedSize().accessibilityLabel("书签操作")
+            }
+            TextField(adding ? "新书签标题":"输入书签标题",text:Binding(get:{ draft },set:{ value in
+                draft=value
+                guard !Chapters.title(value).isEmpty else { return }
+                if !adding,let id=node?.id {
+                    desk.renameBookmark(id,value,continuing:editing)
+                } else if let id=desk.addBookmark(value,on:desk.index,after:node?.id) {
+                    selected=id
+                    adding=false
+                }
+                editing=true
+            })).focused($focused).onSubmit { focused=false }
+                .textFieldStyle(.roundedBorder).controlSize(.large)
+            if let node,let i=position,!adding {
+                HStack(spacing:3) {
+                    IconButton("arrow.up","上移书签") { desk.adjustBookmark(node.id,.up) }.disabled(tree.previous(i)==nil)
+                    IconButton("arrow.down","下移书签") { desk.adjustBookmark(node.id,.down) }.disabled(tree.next(i)==nil)
+                    IconButton("decrease.indent","提升一级") { desk.adjustBookmark(node.id,.outdent) }.disabled(node.depth==0)
+                    IconButton("increase.indent","降低一级") { desk.adjustBookmark(node.id,.indent) }.disabled(tree.previous(i)==nil)
+                    Spacer(minLength:1)
+                    IconButton("trash","删除书签，保留子项") { focused=false;desk.adjustBookmark(node.id,.remove) }
                 }
             }
-            Button("用文件名填入") { focused = false; desk.useFileTitles() }.help("替换每份文件第一页的书签")
             if desk.pages.contains(where:\.covered) {
                 Text("请先导出已遮盖的副本。").foregroundStyle(.orange).font(.caption)
-            } else {
-                Text(clipped ? "只写入新填的书签。" : "导出时以此列表替换原目录，仅保留一级书签。")
-                    .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+            } else if clipped {
+                Text("只写入新填的书签。").font(.caption).foregroundStyle(Color.dim)
+            } else if desk.pages.contains(where:{ $0.hiddenBookmarks>0 }) {
+                Text("部分标题或跳转不受支持，请核对列表。").foregroundStyle(.orange).font(.caption)
             }
             Divider()
-            LazyVStack(alignment:.leading,spacing:7) {
-                ForEach(links,id:\.element.id) { i,item in
-                    Button {
-                        focused = false
-                        desk.select(i)
-                    } label: {
-                        HStack {
-                            Image(systemName:"bookmark.fill").foregroundStyle(.orange)
-                            Text(item.chapter ?? "").lineLimit(1)
-                            Spacer(minLength:2)
-                            Text("\(i+1)").monospacedDigit()
-                        }.padding(.vertical,4).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(item.id == page.id ? Color.linkInk : Color.ink)
-                        .help(item.chapter ?? "")
-                }
+            if tree.rows.count>8 || !query.isEmpty {
+                TextField("查找书签",text:$query).textFieldStyle(.roundedBorder)
+            }
+            items(tree,node)
+        }
+        .onChange(of:page.id,initial:true) { _,_ in adding=false;editing=false;draft=node?.mark.title ?? "" }
+        .onChange(of:node?.id) { _,_ in if !adding { draft=node?.mark.title ?? "";editing=false } }
+        .onChange(of:node?.mark.title) { _,value in
+            if !adding,Chapters.title(draft) != (value ?? "") { draft=value ?? "";editing=false }
+        }
+        .onChange(of:focused) { _,value in
+            if !value { adding=false;editing=false;draft=node?.mark.title ?? "" }
+        }
+    }
+    private func items(_ tree:BookmarkTree,_ node:BookmarkTree.Row?) -> some View {
+        LazyVStack(alignment:.leading,spacing:3) {
+            ForEach(query.isEmpty ? tree.rows:tree.rows.filter { $0.mark.title.localizedCaseInsensitiveContains(query) }) { item in
+                let active=node?.id==item.id && !adding
+                Button { choose(item) } label:{
+                    HStack(spacing:5) {
+                        Image(systemName:item.mark.destination==nil ? "folder":"bookmark.fill")
+                            .font(.system(size:11)).foregroundStyle(.orange)
+                        Text(item.mark.title).lineLimit(1).fontWeight(item.depth==0 ? .medium:.regular)
+                        Spacer(minLength:1)
+                        Text("\(item.page+1)").font(.caption).monospacedDigit()
+                    }.padding(.leading,CGFloat(min(5,item.depth)*11)).padding(6)
+                        .foregroundStyle(active ? Color.linkInk:Color.ink)
+                        .background(active ? Color.linkInk.opacity(0.09):.clear,in:RoundedRectangle(cornerRadius:6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).help(item.mark.title)
+                    .accessibilityLabel("\(item.mark.title) · 第 \(item.depth+1) 级 · 第 \(item.page+1) 页")
             }
         }
-        .onChange(of:page.id,initial:true) { _,_ in editing = false; draft = current ?? "" }
-        .onChange(of:current) { _,value in
-            if Chapters.title(draft) != (value ?? "") { draft = value ?? ""; editing = false }
-        }
-        .onChange(of:focused) { _,value in if !value { editing = false; draft = current ?? "" } }
     }
 }

@@ -60,8 +60,13 @@ test ! -e invalid-panel.pdf
 test "$(plutil -extract pages.0.images.0.height raw images.json)" = 2600
 printf '0 10 20 470 620\n' > trim
 ./compose boxes input.pdf trim cropped.pdf
-printf '0 第一章\n' > chapters
+printf '3\n0 0 0 2 3 0 0.6 0.3 - 9\n第一章\n0 1 1 0 0 XYZ ~ 123 1.25 3\nOne\n0 2 1 0 0 FitR 1 10 50 88 3\nTwo\n' > chapters
 ./compose outline input.pdf chapters book.pdf
+for invalid in '0 1 1 0 0 Fit' '0 0 1 4 0 Fit' '0 0 1 1 0 GoToR' '0 0 0 0 0 FitR 10 10 1 1' '0 0 0 0 0 -' '0 0 0 0 0 XYZ 0 1 -4'; do
+    printf '1\n%s 1\nX\n' "$invalid" > wrong
+    if ./compose outline input.pdf wrong bad-target.pdf 2>/dev/null; then exit 1; fi
+    test ! -e bad-target.pdf
+done
 ./compose clean "$qa/marked.pdf" cleaned.pdf
 cat > review <<'PLAN'
 2

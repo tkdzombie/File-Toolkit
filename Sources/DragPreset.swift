@@ -58,6 +58,7 @@ private enum DragSetting: Codable, Equatable {
                 return (1...1_000_000).contains(o.splitLimitKB) ? .split(.bytes,o.splitLimitKB):nil
             }
             guard o.splitMode != .ranges else { return nil }
+            if o.splitMode == .bookmarks { return (1...Bookmark.maxDepth).contains(o.bookmarkDepth) ? .split(.bookmarks,o.bookmarkDepth):nil }
             let n = o.splitMode == .size ? o.splitSize : o.splitMode == .equal ? o.partsCount : 1
             return (1...100_000).contains(n) ? .split(o.splitMode,n) : nil
         case .officeFormat: return .office(o.officeFamily)
@@ -95,6 +96,7 @@ private enum DragSetting: Codable, Equatable {
             if mode == .size { options.splitSize=n }
             if mode == .bytes { options.splitLimitKB=n }
             if mode == .equal { options.partsCount=n }
+            if mode == .bookmarks { options.bookmarkDepth=n }
         case let .office(value): options.officeFamily=value
         case let .slim(value): options.slim=value
         case let .word(mode,g,ocr,preserve):

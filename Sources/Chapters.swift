@@ -20,40 +20,45 @@ enum Chapters {
         let name = (title ?? "").components(separatedBy:bad).joined(separator:" ").trimmingCharacters(in:.whitespaces.union(.init(charactersIn:".")))
         return name.isEmpty ? "" : "-" + Self.title(name)
     }
-    static func write(_ entries: [Int:String], from source: URL, to target: URL) throws {
-        let scratch = try Scratch()
-        defer { scratch.clean() }
-        let plan = scratch.url("chapters")
-        let lines = entries.keys.sorted().map { "\($0) \(entries[$0]!)\n" }.joined()
-        try lines.write(to:plan,atomically:true,encoding:.utf8)
-        try LocalPDF.run(["outline",source.path,plan.path,target.path],helper:.composer)
-        let read = try PDFEngine.load(target)
-        let reread = Dictionary(uniqueKeysWithValues: read.enumerated().compactMap { i,page in page.chapter.map { (i,$0) } })
-        guard reread == entries else { throw DeskError("书签未能正确保存。") }
-    }
-}
-
-extension Sheet {
-    func exportTitle(visibleOnly:Bool) -> String? {
-        visibleOnly && !chapterEdited ? nil : chapter
-    }
 }
 
 extension ExportJob {
-    func chapterEntries(_ batch:[Sheet]) throws -> [Int:String] {
+    func outlineRows(_ batch:[Sheet]) throws -> [BookmarkTree.Row] {
         guard !batch.contains(where:\.covered) else { throw DeskError("请先导出遮盖后的副本，再为副本添加书签。") }
-        var entries = [Int:String]()
-        var used = Set<URL>()
-        for (i,page) in batch.enumerated() {
-            if tool == .organize && options.bookmarkSources && !options.clipToPixels {
-                if used.insert(page.fileGroup).inserted { entries[i] = Chapters.title(original(page).deletingPathExtension().lastPathComponent) }
-            } else if let chapter = page.exportTitle(visibleOnly:options.clipToPixels) {
-                let value = Chapters.title(chapter)
-                if !value.isEmpty { entries[i] = value }
+        let tree=BookmarkTree(batch,visibleOnly:options.clipToPixels)
+        let entries=try tree.checked()
+        if tool == .organize && options.bookmarkSources && !options.clipToPixels &&
+            options.grouping == .together && bySource.count>1 {
+            var order=[URL](),first=[URL:Int]()
+            for (i,page) in batch.enumerated() where first[page.fileGroup]==nil {
+                order.append(page.fileGroup)
+                first[page.fileGroup]=i
             }
+            let parts=Dictionary(grouping:entries,by:{ batch[$0.page].fileGroup })
+            var result=[BookmarkTree.Row]()
+            for source in order {
+                guard let i=first[source] else { continue }
+                let title=Chapters.title(original(batch[i]).deletingPathExtension().lastPathComponent)
+                let parent=Bookmark(title:title.isEmpty ? "文档 \(result.count+1)":title,order:i+1)
+                let start=result.count
+                result.append(.init(page:i,mark:parent))
+                for var child in parts[source] ?? [] {
+                    guard child.depth+1<Bookmark.maxDepth else { throw DeskError("书签过深，请取消用文件名创建书签。") }
+                    child.depth+=1
+                    if child.depth==1 { child.mark.parent=parent.id }
+                    result.append(child)
+                }
+                result[start].end=result.count
+            }
+            return result
         }
-        if tool == .outline && entries.isEmpty && !batch.contains(where:\.chapterEdited) { throw DeskError("请添加书签，或选中含书签的页面。") }
+        if tool == .outline && entries.isEmpty && !batch.contains(where:\.chapterEdited) {
+            throw DeskError("请添加书签，或选中含书签的页面。")
+        }
         return entries
+    }
+    func chapterEntries(_ batch:[Sheet]) throws -> [Int:String] {
+        Dictionary(try outlineRows(batch).map { ($0.page,$0.mark.title) },uniquingKeysWith:{ first,_ in first })
     }
 
     func splitGroups() throws -> [[Sheet]] {
@@ -100,7 +105,8 @@ extension ExportJob {
                 }
             case .bookmarks:
                 guard !file.contains(where:\.covered) else { throw DeskError("请先导出遮盖后的副本，再为副本分章。") }
-                let titles = file.indices.filter { file[$0].chapter != nil }
+                let rows=try BookmarkTree(file).checked()
+                let titles=Set(rows.filter { $0.depth<options.bookmarkDepth }.map(\.page)).sorted()
                 guard !titles.isEmpty else { throw DeskError("\(filename) 没有可用的一级书签。") }
                 let starts = titles[0] == 0 ? titles : [0] + titles
                 for (a,b) in zip(starts,starts.dropFirst() + [n]) { results.append(Array(file[a..<b])) }
@@ -117,7 +123,15 @@ extension Desk {
         guard title != (pages[i].exportTitle(visibleOnly:options.clipToPixels) ?? "") else { return }
         if !continuing { checkpoint() }
         else { result = nil }
-        pages[i].chapter = title.isEmpty ? nil : title
+        if let j=pages[i].bookmarks.firstIndex(where:{ !options.clipToPixels || $0.typed }) {
+            if title.isEmpty { pages[i].bookmarks.remove(at:j) }
+            else {
+                pages[i].bookmarks[j].title=title
+                pages[i].bookmarks[j].typed=true
+            }
+        } else if !title.isEmpty {
+            pages[i].bookmarks.append(Bookmark(title:title,order:i+1,typed:true))
+        }
         pages[i].chapterEdited = true
     }
     func useFileTitles() {

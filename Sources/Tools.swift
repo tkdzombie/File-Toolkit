@@ -102,7 +102,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .visual: return Info("页面比对", "rectangle.on.rectangle", .teal, "并排标出版面、图片和印章变化，导出 PDF", direct: false)
         case .form: return Info("填写表单", "list.bullet.rectangle", .blue, "填写 PDF 交互字段、单选和勾选，可另存固定版", direct: false)
         case .codes: return Info("识别条码", "qrcode.viewfinder", .indigo, "读取二维码与条形码，可复制或批量导出 CSV", direct: false)
-        case .outline: return Info("书签目录", "bookmark", .orange, "按文件名或自定义标题生成 PDF 一级书签", direct: false)
+        case .outline: return Info("书签目录", "bookmark", .orange, "编辑多级目录、页内书签与跳转位置", direct: false)
         case .officeFormat: return Info("格式互转", "arrow.triangle.2.circlepath", .blue, "按文件批量转换新版、旧版 Office 和 OpenDocument，保留可编辑内容", direct: false)
         case .officeSlim: return Info("文档瘦身","doc.zipper",.green,"压缩 Word、Excel、PPT 中的照片和插图，保留原格式")
         case .officeAssembly: return Info("文档拆合","rectangle.2.swap",.blue,"多份同类文件合并，单份 Word 按章、PPT 按页、Excel 按表拆分")

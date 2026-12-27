@@ -59,6 +59,19 @@ enum ContinueTests {
         desk.continueWith(.compress)
         try await BatchTests.wait(desk)
         try expect(desk.error != nil && desk.tool == .crop && desk.result == last, "检测结果被替换")
+        let annotated=try f.pdf("材料-签注.pdf")
+        let oldBytes=try Data(contentsOf:annotated)
+        var revised=ExportJob(pages:[Sheet(source:annotated)],tool:.annotate,options:.init(),originals:[:])
+        let second=try revised.automaticDestination(in:f.root)
+        try expect(second.lastPathComponent=="材料-签注 (2).pdf","同类输出避免重复添加后缀 \(second.lastPathComponent)")
+        _=try revised.execute(to:second){ _,_ in }
+        revised=ExportJob(pages:[Sheet(source:second)],tool:.annotate,options:.init(),originals:[:])
+        try expect(try revised.automaticDestination(in:f.root).lastPathComponent=="材料-签注 (3).pdf" &&
+                   Data(contentsOf:annotated)==oldBytes,"连续签注递增编号且不覆盖之前的文件")
+        let adjusted=ExportJob(pages:revised.pages,tool:.edit,options:.init(),originals:[:])
+        try expect(adjusted.name(adjusted.pages,number:0)=="材料-签注 (2)-编辑.pdf","不同工具应保留来源名称")
+        let actions=ExportReceipt(output:second,names:[],tool:.annotate)?.suggestions ?? []
+        try expect(actions.contains(.highlights),"签注后可直接继续提取重点")
         print("OK  auto & manual continuation, privacy options, stable batch order, changed results, rollback on failure/cancel")
     }
 }

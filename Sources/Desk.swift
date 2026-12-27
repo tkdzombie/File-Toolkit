@@ -675,7 +675,8 @@ final class Desk: ObservableObject {
                 panel.canCreateDirectories = true
                 panel.isExtensionHidden = false
                 panel.allowedContentTypes = [UTType(filenameExtension: job.suffix) ?? .pdf]
-                panel.nameFieldStringValue = job.name(batch, number: 0)
+                panel.directoryURL=directory
+                panel.nameFieldStringValue=ExportJob.available(in:directory,name:job.name(batch,number:0)).lastPathComponent
                 panel.prompt = "导出"
                 panel.beginSheetModal(for: window) { [weak self] response in
                     if response == .OK, let url = panel.url { self?.save(job, to: url) }

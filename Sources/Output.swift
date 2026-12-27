@@ -201,6 +201,12 @@ struct ExportJob {
         else if original(first).pathExtension.lowercased() == "pdf" { label = stem + "-整理" }
         else { label = stem }
         let ext = tool == .officeFormat ? (officeOutput(first)?.rawValue ?? suffix) : suffix
+        // Repeated edits use “稿件-签注 (2)”. Preserve other operation names.
+        if ext=="pdf", tool != .split, options.grouping != .perPage, label.hasPrefix(stem+"-") {
+            let operation=String(label.dropFirst(stem.count))
+            let base=stem.replacingOccurrences(of:#" \([0-9]+\)$"#,with:"",options:.regularExpression)
+            if base.hasSuffix(operation) { return Self.fittedName(base+"."+ext) }
+        }
         return Self.fittedName(label + "." + ext)
     }
 

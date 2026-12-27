@@ -22,7 +22,8 @@ struct ExportReceipt {
         self.stamps = stamps
         let next: [Tool]
         if ext == "pdf" {
-            next = [.compress,.edit,.mark,.protect,.annotate,.crop,.organize,.split,.docx,.raster,.text,.searchable,.layout]
+            let review:[Tool] = tool == .annotate || tool == .find ? [.highlights] : []
+            next = review + [.compress,.edit,.mark,.protect,.annotate,.crop,.organize,.split,.docx,.raster,.text,.searchable,.layout]
         } else if Tool.pictures.contains(ext) {
             next = [.photo,.resize,.cutout,.cards,.scan,.text,.docx,.longImage,.crop,.searchable]
         } else if TextInput.delimited.contains(ext) {

@@ -254,7 +254,7 @@ struct MediaGallery:View {
             }.labelsHidden()
             if picked.collection.duplicates>0,picked.source==nil {
                 Toggle("相同图片只留一张",isOn:binding(\.oneCopy,false))
-                    .help("仅保留文件内容完全相同的第一张图片")
+                    .help("只合并文件内容完全相同的图片，优先保留已勾选的那张")
             }
         }
     }

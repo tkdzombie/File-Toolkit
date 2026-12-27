@@ -46,6 +46,16 @@ enum AssetTests {
                    Data(contentsOf:files[2].url)==art.jpg,"Office 原媒体按关系顺序原样保存")
         var picked=MediaSelection(library)
         try expect(picked.included.count==6,"默认全选")
+        var preferred=MediaSelection(library)
+        preferred.chosen.remove(0)
+        preferred.oneCopy=true
+        try expect(preferred.included.contains { $0.id==2 } && !preferred.visible.contains { $0.id==0 },
+                   "先勾选再查重，保留后来仍勾选的同一张图")
+        preferred.chosen.remove(2)
+        try expect(preferred.visible.contains { $0.id==2 } && !preferred.included.contains { $0.identical==0 },
+                   "查重后取消选中，当前图不替换、不跳动")
+        preferred.oneCopy=false
+        try expect(!preferred.chosen.contains(2) && !preferred.chosen.contains(0),"关闭去重还原每张图的选择")
         picked.oneCopy=true
         let unique=picked.visible.count
         try expect((4...5).contains(unique) && picked.included.filter({ $0.source==book }).isEmpty,"跨文件查重")

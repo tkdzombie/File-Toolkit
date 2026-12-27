@@ -191,17 +191,29 @@ struct MediaSelection {
     let collection:MediaCollection
     var chosen:Set<Int>
     var minEdge=0
-    var oneCopy=false
-    var source:URL?
+    private var representatives=[Int:Int]()
+    var oneCopy=false { didSet { chooseRepresentatives() } }
+    var source:URL? { didSet { if source==nil { chooseRepresentatives() } } }
     var png=false
     init(_ collection:MediaCollection) {
         self.collection=collection
         chosen=Set(collection.images.indices)
     }
+    // Capture the first *selected* instance when deduplication is enabled.
+    // Keep it in place if the user then unchecks it. A hidden duplicate
+    // must not jump in and undo that click.
+    private mutating func chooseRepresentatives() {
+        representatives.removeAll(keepingCapacity:true)
+        guard oneCopy else { return }
+        for item in collection.images where item.id != item.identical &&
+            !chosen.contains(item.identical) && chosen.contains(item.id) && representatives[item.identical]==nil {
+            representatives[item.identical]=item.id
+        }
+    }
     var visible:[MediaCollection.Picture] {
         collection.images.filter { item in
             (source==nil || item.source==source) && max(item.width,item.height)>=minEdge &&
-            (!oneCopy || source != nil || item.identical==item.id)
+            (!oneCopy || source != nil || (representatives[item.identical] ?? item.identical)==item.id)
         }
     }
     var included:[MediaCollection.Picture] { visible.filter { chosen.contains($0.id) } }

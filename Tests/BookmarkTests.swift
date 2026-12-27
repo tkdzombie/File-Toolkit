@@ -24,7 +24,7 @@ enum BookmarkTests {
         try FormTests.writePDF(objects,to:file)
     }
 
-    static func run() throws {
+    @MainActor static func run() throws {
         let f=try TestFiles()
         defer { f.clean() }
         let source=f("手册.pdf")
@@ -40,6 +40,73 @@ enum BookmarkTests {
             throw DeskError("三层书签应完整回读，同页标题和无目标的分组均应保留")
         }
         try expect(section.destination?.page==doc.page(at:1),"命名目的地")
+        let tree=BookmarkTree(try PDFEngine.load(result))
+        try expect(tree.rows.map(\.page)==[0,0,1,1,3,4] && tree.rows.map(\.depth)==[0,1,1,2,1,0],"同页目标不能合并")
+        try expect(tree.rows[0].mark.flags==3 && !tree.rows[0].mark.expanded &&
+                   tree.rows[2].mark.destination?.values==[nil,325,1.25] &&
+                   tree.rows[3].mark.destination?.values==[10,80,290,220],"保留样式、折叠和原始坐标")
+        var choice=ExportOptions()
+        choice.splitMode = .bookmarks
+        func task(_ tool:Tool,_ sheets:[Sheet]) -> ExportJob {
+            ExportJob(pages:sheets,tool:tool,options:choice,originals:[:])
+        }
+        try expect(task(.split,pages).groups.map(\.count)==[4,1],"默认按第一层分章")
+        choice.bookmarkDepth=2
+        let split=task(.split,pages)
+        try expect(split.groups.map(\.count)==[1,2,1,1],"拆到第二层，相同页面不拆空文件")
+        var names=[String]()
+        let dir=try split.execute(to:f.root,ordered:{ names=$0 }) { _,_ in }
+        let second=try PDFEngine.load(dir.appendingPathComponent(names[1]))
+        try expect(BookmarkTree(second).rows.map(\.depth)==[0,1],"拆分保留分册内的父子跳转")
+        let both=pages + (try PDFEngine.load(f.pdf("附页.pdf")))
+        let combined=try task(.organize,both).execute(to:f("合并.pdf")) { _,_ in }
+        try expect(try BookmarkTree(PDFEngine.load(combined)).rows.count==6,"普通合并保留目录")
+        choice.bookmarkSources=true
+        let headed=try task(.organize,both).execute(to:f("分组.pdf")) { _,_ in }
+        try expect(try BookmarkTree(PDFEngine.load(headed)).rows.map(\.depth)==[0,1,2,2,3,2,1,0],"用文件名包住原目录")
+        choice.clipToPixels=true
+        var edited=pages
+        edited[1].bookmarks[1].typed=true
+        edited[1].bookmarks[1].title="公开"
+        edited[1].chapterEdited=true
+        let safe=try task(.outline,edited).execute(to:f("仅图片.pdf")) { _,_ in }
+        try expect(try BookmarkTree(PDFEngine.load(safe)).rows.map(\.mark.title)==["公开"],"同页未改的书签不得泄漏")
+        for bad in [true,false] {
+            let url=f(bad ? "循环.pdf":"外链.pdf")
+            try sample(url,loop:bad,external:!bad)
+            let limited=try PDFEngine.load(url)
+            try expect(limited[0].hiddenBookmarks>0,"跳过循环或外部动作")
+        }
+        let desk=Desk()
+        defer { desk.reset() }
+        desk.pages=pages
+        desk.tool = .outline
+        desk.select(1)
+        let old=BookmarkTree(pages)
+        let id=old.rows[3].id
+        desk.renameBookmark(id,"小节 👀",continuing:false)
+        desk.adjustBookmark(id,.outdent)
+        var now=BookmarkTree(desk.pages)
+        try expect(now.rows[3].mark.title=="小节 👀" && now.rows[3].depth==1,"提升一级")
+        desk.adjustBookmark(id,.indent)
+        now=BookmarkTree(desk.pages)
+        try expect(now.rows[3].depth==2,"降低一级")
+        let sectionID=now.rows[2].id
+        desk.adjustBookmark(sectionID,.down)
+        try expect(BookmarkTree(desk.pages).rows[4].id==id,"整章移动")
+        desk.adjustBookmark(sectionID,.remove)
+        try expect(BookmarkTree(desk.pages).rows[3].id==id,"删除父标题保留子项")
+        desk.undo()
+        desk.adjustBookmark(sectionID,.up)
+        desk.adjustBookmark(id,.retarget(2))
+        try expect(desk.index==2 && BookmarkTree(desk.pages).rows[3].page==2,"只改目标")
+        let added=desk.addBookmark("同页",on:2,after:id)
+        try expect(added != nil && BookmarkTree(desk.pages).rows[4].id==added,"同页添加书签")
+        let changed=try taskForTest(desk.pages,to:f("层级.pdf"))
+        try expect(try BookmarkTree(PDFEngine.load(changed)).rows[3].mark.title=="小节 👀","层级编辑写回")
         print("OK  three outline levels, named destinations, targetless branches and multiple entries on the same page")
+    }
+    private static func taskForTest(_ pages:[Sheet],to out:URL) throws -> URL {
+        try ExportJob(pages:pages,tool:.outline,options:.init(),originals:[:]).execute(to:out) { _,_ in }
     }
 }

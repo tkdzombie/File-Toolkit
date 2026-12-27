@@ -119,6 +119,7 @@ struct ExportOptions: Equatable {
     var splitSize = 1
     var splitLimitKB = 5_000
     var splitMode: SplitMode = .size
+    var bookmarkDepth=1
     var parts = ""
     var partsCount = 2
     var bookmarkSources = false
@@ -357,7 +358,9 @@ struct ExportJob {
                    let sample = compressed.pages[page.id] {
                     try fm.copyItem(at:sample.source,to:path)
                 } else if let page = batch.first, let part = prepared[page.id] {
-                    try fm.moveItem(at:part,to:path)
+                    if tool == .split,shouldPreserveBookmarks(batch) {
+                        try Chapters.write(outlineRows(batch),from:part,to:path)
+                    } else { try fm.moveItem(at:part,to:path) }
                 } else { try write(batch, to: path) }
                 if tool.pdfOutput {
                     let count = outputCount(batch)
@@ -510,9 +513,15 @@ extension ExportJob {
         }
         try deliver(base,to:path,printing:printing)
     }
+    private func shouldPreserveBookmarks(_ batch:[Sheet]) -> Bool {
+        guard tool == .organize || tool == .split,!options.clipToPixels,!sizedParts,
+              !batch.contains(where:\.covered) else { return false }
+        if batch.contains(where:\.chapterEdited) { return true }
+        return batch.contains(where:{ !$0.bookmarks.isEmpty }) && wholeDocument(batch)==nil
+    }
     private func writeBase(_ batch: [Sheet], to path: URL) throws {
         try Task.checkCancellation()
-        if tool == .outline || (tool == .organize && options.bookmarkSources && !options.clipToPixels &&
+        if tool == .outline || shouldPreserveBookmarks(batch) || (tool == .organize && options.bookmarkSources && !options.clipToPixels &&
                                 options.grouping == .together && bySource.count > 1 && !batch.contains(where:\.covered)) {
             let entries = try outlineRows(batch)
             let scratch = try Scratch()

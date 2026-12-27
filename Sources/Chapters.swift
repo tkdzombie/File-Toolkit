@@ -27,7 +27,8 @@ extension ExportJob {
         guard !batch.contains(where:\.covered) else { throw DeskError("请先导出遮盖后的副本，再为副本添加书签。") }
         let tree=BookmarkTree(batch,visibleOnly:options.clipToPixels)
         let entries=try tree.checked()
-        if tool == .organize && options.bookmarkSources && !options.clipToPixels {
+        if tool == .organize && options.bookmarkSources && !options.clipToPixels &&
+            options.grouping == .together && bySource.count>1 {
             var order=[URL](),first=[URL:Int]()
             for (i,page) in batch.enumerated() where first[page.fileGroup]==nil {
                 order.append(page.fileGroup)
@@ -104,7 +105,8 @@ extension ExportJob {
                 }
             case .bookmarks:
                 guard !file.contains(where:\.covered) else { throw DeskError("请先导出遮盖后的副本，再为副本分章。") }
-                let titles = file.indices.filter { file[$0].chapter != nil }
+                let rows=try BookmarkTree(file).checked()
+                let titles=Set(rows.filter { $0.depth<options.bookmarkDepth }.map(\.page)).sorted()
                 guard !titles.isEmpty else { throw DeskError("\(filename) 没有可用的一级书签。") }
                 let starts = titles[0] == 0 ? titles : [0] + titles
                 for (a,b) in zip(starts,starts.dropFirst() + [n]) { results.append(Array(file[a..<b])) }

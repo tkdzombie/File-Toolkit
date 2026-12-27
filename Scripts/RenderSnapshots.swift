@@ -1,0 +1,97 @@
+import AppKit
+import SwiftUI
+
+// Render only our own synthetic views in unshown hosting windows. This is
+// independent of the active application, system appearance and clipboard.
+@main struct RenderSnapshots {
+    @MainActor static func main() async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        if let icon = NSImage(contentsOfFile:"Resources/AppIcon.icns") { app.applicationIconImage = icon }
+        guard CommandLine.arguments.count == 3 else { throw DeskError("请使用 Scripts/test-layout.sh。") }
+        let folder = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let samples = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+        let preferences = "FileToolkit.layout." + UUID().uuidString
+        let store = UserDefaults(suiteName:preferences)!
+        defer { store.removePersistentDomain(forName:preferences) }
+        let desk = Desk(presetStore:store)
+        defer { desk.cleanup() }
+        let doc = samples.appendingPathComponent("材料.pdf")
+        var shots = Set<String>()
+        func capture<V:View>(_ v:V,_ name:String,dark:Bool = false,w:CGFloat=885,h:CGFloat=575) async throws {
+            let rect = NSRect(x:0,y:0,width:w,height:h)
+            let view = NSHostingView(rootView:v
+                .frame(width:w,height:h)
+                .environmentObject(desk)
+                .environment(\.colorScheme,dark ? .dark:.light)
+                .background(Color.paperBG).foregroundStyle(Color.ink).tint(Color.linkInk))
+            let window = NSWindow(contentRect:rect,styleMask:.borderless,backing:.buffered,defer:false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.appearance = NSAppearance(named:dark ? .darkAqua:.aqua)
+            defer { window.contentView = nil; window.close() }
+            view.frame = rect
+            view.layoutSubtreeIfNeeded()
+            // Give asynchronous thumbnail and preview renderers time to attach.
+            try await Task.sleep(for:.milliseconds(480))
+            view.layoutSubtreeIfNeeded()
+            guard !window.isVisible, view.frame.size == rect.size,
+                  let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(w),pixelsHigh:Int(h),
+                        bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+                        bytesPerRow:0,bitsPerPixel:0) else { throw DeskError("离屏画布无效") }
+            bitmap.size = rect.size
+            view.cacheDisplay(in:rect,to:bitmap)
+            guard let image = bitmap.representation(using:.png,properties:[:]), image.count > 6000,
+                  shots.insert(name).inserted else { throw DeskError("视图空白或重复 \(name)") }
+            try image.write(to:folder.appendingPathComponent(name+".png"),options:.withoutOverwriting)
+        }
+        func load(_ tool:Tool,files:[URL]) async throws -> Sheet {
+            desk.reset()
+            desk.load(files,as:tool)
+            let end = Date().addingTimeInterval(75)
+            while desk.busy != nil && Date()<end { try await Task.sleep(for:.milliseconds(20)) }
+            guard let page = desk.current, desk.busy == nil, desk.tool == tool, desk.error == nil else {
+                throw DeskError(desk.error ?? "缺少样本 \(tool.title)")
+            }
+            return page
+        }
+        let p = try await load(.organize,files:[doc])
+        guard let map = try PageText(p) else { throw DeskError("文字") }
+        desk.selection = map.word(at:.init(x:0.107,y:0.055))
+        try await capture(Editor(tool:.organize,page:p),"selection")
+        desk.toggleArea()
+        desk.area = CGRect(x:0.041,y:0.22,width:0.92,height:0.41)
+        try await capture(Editor(tool:.organize,page:p),"area")
+        try await capture(Editor(tool:.organize,page:p),"area-night",dark:true)
+        let clip = try desk.areaPage()
+        let proof = Proof(page:clip,recognized:"材料名称\t数量\t单位\n文件夹\t102\t个\n牛皮纸袋\t105\t只\n标签纸\t108\t张\n资料盒\t111\t个",tablesOnly:true,spreadsheet:true,area:desk.area)
+        try await capture(ProofEditor(proof:proof),"grid",w:785,h:512)
+        desk.changeTool(.split)
+        desk.options.splitMode = .bytes
+        try await capture(Editor(tool:.split,page:p),"size-limit",dark:true)
+        desk.reset()
+        for kind in ToolGroup.allCases {
+            desk.group = kind
+            try await capture(Home(),"home-"+kind.rawValue)
+            try await capture(Home(),"night-"+kind.rawValue,dark:true,w:1020,h:674)
+        }
+        for tool in Tool.allCases {
+            let files:[String]
+            switch tool {
+            case .officeFormat,.word: files = ["native.docx"]
+            case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
+            case .form: files = ["filled.pdf"]
+            case .scan: files = ["scan-test.png"]
+            case .cutout,.resize,.cards: files = ["object.png"]
+            case .xlsx,.csv: files = ["grid.png"]
+            case .photo: files = ["grid.png","scroll.png"]
+            default: files = ["材料.pdf"]
+            }
+            let page = try await load(tool,files:files.map { samples.appendingPathComponent($0) })
+            if tool == .mark { desk.options.mark.text = "样本" }
+            try await capture(Editor(tool:tool,page:page),"light-"+tool.rawValue)
+            try await capture(Editor(tool:tool,page:page),"dark-"+tool.rawValue,dark:true,w:1020,h:674)
+        }
+        print("PASS  \(shots.count) offscreen view renders for \(Tool.allCases.count) tools, selection, table proof and home tabs")
+    }
+}

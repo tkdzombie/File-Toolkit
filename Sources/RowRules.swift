@@ -89,11 +89,30 @@ struct RowRules:View {
     }
     private var pairedControls:some View {
         VStack(alignment:.leading,spacing:12) {
-            Button { desk.swapRowSides() } label:{
-                Label("交换两表",systemImage:"arrow.up.arrow.down")
-            }.buttonStyle(.link).disabled(plan.enabled.count != 2)
+            HStack {
+                Button { desk.swapRowSides() } label:{
+                    Label("交换两表",systemImage:"arrow.up.arrow.down")
+                }.buttonStyle(.link).disabled(plan.enabled.count != 2)
+                Spacer(minLength:5)
+                Button("加匹配列") { desk.appendRowCriterion() }.buttonStyle(.link)
+                    .disabled(plan.enabled.count != 2 || rules.criteria.count>=7 ||
+                              min(work.left.count,work.right.count)<=rules.criteria.count+1)
+            }
             column(mode == .match ? "主表":"原表",fields:work.left,selection:setting(\.key))
             column(mode == .match ? "对照":"新表",fields:work.right,selection:setting(\.otherKey))
+            ForEach(rules.criteria.indices,id:\.self) { n in
+                HStack(spacing:6) {
+                    pairField(n,left:true)
+                    Image(systemName:"equal").font(.caption).foregroundStyle(Color.dim)
+                    pairField(n,left:false)
+                    Button {
+                        desk.changeRows { plan in
+                            if plan.options.criteria.indices.contains(n) { plan.options.criteria.remove(at:n) }
+                        }
+                    } label:{ Image(systemName:"minus.circle").foregroundStyle(Color.dim) }
+                        .buttonStyle(.plain).accessibilityLabel("移除第 \(n+2) 个匹配列")
+                }
+            }
             if mode == .match { returnColumns }
             else {
                 Toggle("逐项列出差异",isOn:setting(\.compact))
@@ -107,8 +126,23 @@ struct RowRules:View {
         }
     }
 
+    private func pairField(_ n:Int,left:Bool) -> some View {
+        let key:WritableKeyPath<RowOptions.Criterion,String>=left ? \.left:\.right
+        let used=left ? rules.leftKeys:rules.rightKeys
+        let value=rules.criteria.indices.contains(n) ? rules.criteria[n][keyPath:key]:""
+        let options=(left ? work.left:work.right).filter { !used.contains($0) || $0==value }
+        return Picker("第 \(n+2) 个匹配列 · "+(left ? "第一张表":"第二张表"),selection:Binding(get:{ value },set:{ name in
+            desk.changeRows { plan in
+                if plan.options.criteria.indices.contains(n) { plan.options.criteria[n][keyPath:key]=name }
+            }
+        })) {
+            if !options.contains(value) { Text("选择列").tag(value) }
+            ForEach(options,id:\.self) { title in Text(title).tag(title) }
+        }.labelsHidden().frame(maxWidth:.infinity)
+    }
+
     private var returnColumns:some View {
-        let possible=work.right.filter { $0 != rules.otherKey }
+        let possible=work.right.filter { !rules.rightKeys.contains($0) }
         let selected=rules.extra ?? Set(possible)
         return Button {
             columnsOpen=true

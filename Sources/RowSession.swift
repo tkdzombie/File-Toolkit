@@ -42,19 +42,19 @@ extension Desk {
         edit(&work.plan)
         guard work.plan != prior else { return }
         if saveUndo { checkpoint() }
-        if work.plan.options.mode != prior.options.mode {
+        let selected=work.plan.enabled.map(\.id),before=prior.enabled.map(\.id)
+        let switches=work.plan.options.mode != prior.options.mode
+        let swapped=work.plan.pair && prior.pair && selected.count==2 && selected==Array(before.reversed())
+        if swapped {
+            work.plan.options.key=prior.options.otherKey
+            work.plan.options.otherKey=prior.options.key
+            work.plan.options.criteria=prior.options.criteria.map { .init(left:$0.right,right:$0.left) }
+        } else if (switches && !(work.plan.pair && prior.pair)) || (selected != before && work.plan.pair) {
             work.plan.options.key=""
             work.plan.options.otherKey=""
-            work.plan.options.extra=nil
+            work.plan.options.criteria=[]
         }
-        if work.plan.enabled.map(\.id) != prior.enabled.map(\.id) {
-            work.plan.options.extra=nil
-            if work.plan.pair {
-                work.plan.options.key=""
-                work.plan.options.otherKey=""
-            }
-        }
-        if work.plan.options.otherKey != prior.options.otherKey { work.plan.options.extra=nil }
+        if selected != before || work.plan.options.rightKeys != prior.options.rightKeys { work.plan.options.extra=nil }
         work.plan.values=false
         work.report=nil
         work.issue=nil
@@ -95,5 +95,15 @@ extension Desk {
             let positions=plan.picks.indices.filter { plan.picks[$0].included }
             if positions.count==2 { plan.picks.swapAt(positions[0],positions[1]) }
         }
+    }
+    func appendRowCriterion() {
+        guard let work=rowWork,work.plan.pair,work.plan.options.criteria.count<7 else { return }
+        let options=work.plan.options
+        let left=work.left.filter { !options.leftKeys.contains($0) },right=work.right.filter { !options.rightKeys.contains($0) }
+        guard let first=left.first,let second=right.first else { return }
+        let keys=Set(right.map(RowTable.key))
+        let a=left.first(where:{ keys.contains(RowTable.key($0)) }) ?? first
+        let b=right.first(where:{ RowTable.key($0)==RowTable.key(a) }) ?? second
+        changeRows { $0.options.criteria.append(.init(left:a,right:b)) }
     }
 }

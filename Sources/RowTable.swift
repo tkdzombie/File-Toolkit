@@ -33,6 +33,10 @@ extension RowGrid {
 }
 
 struct RowOptions:Equatable {
+    struct Criterion:Equatable {
+        var left:String
+        var right:String
+    }
     enum Mode:String,CaseIterable {
         case stack="汇总",split="拆分",match="匹配",compare="核对"
         var paired:Bool { self == .match || self == .compare }
@@ -46,6 +50,9 @@ struct RowOptions:Equatable {
     var key=""
     var every:Int?
     var otherKey=""
+    var criteria=[Criterion]()
+    var leftKeys:[String] { [key]+criteria.map(\.left) }
+    var rightKeys:[String] { [otherKey.isEmpty ? key:otherKey]+criteria.map(\.right) }
     var extra:Set<String>?
     var relaxed=false
     var keepSame=false

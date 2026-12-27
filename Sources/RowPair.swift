@@ -4,26 +4,33 @@ extension RowReport {
     /// A match leaves all rows of the first table intact. A comparison
     /// requires a unique non-empty identifier on both sides.
     mutating func pair(_ left:RowTable,_ right:RowTable,_ options:RowOptions) throws {
-        let a=try left.index(options.key),b=try right.index(options.otherKey.isEmpty ? options.key:options.otherKey)
+        let a=try options.leftKeys.map(left.index)
+        let b=try options.rightKeys.map(right.index)
+        guard a.count<=8,Set(a).count==a.count,Set(b).count==b.count else {
+            throw DeskError("请用 1 至 8 个不同的列匹配。")
+        }
         let compare=options.mode == .compare
-        func key(_ table:RowTable,_ line:RowGrid.Line,_ i:Int,required:Bool) throws -> Token {
-            let value=line.cells[table.columns[i]] ?? .blank
-            let k=Self.token(value,relaxed:options.relaxed)
-            guard value.kind != .error,!(required && k == .blank) else {
-                throw DeskError("“\(table.grid.source)”第 \(line.number) 行的“\(table.names[i])”为空或有错。")
+        func key(_ table:RowTable,_ line:RowGrid.Line,_ fields:[Int],required:Bool) throws -> [Token] {
+            try fields.map { i in
+                let value=line.cells[table.columns[i]] ?? .blank
+                let k=Self.token(value,relaxed:options.relaxed)
+                guard value.kind != .error,!(required && k == .blank) else {
+                    throw DeskError("“\(table.grid.source)”第 \(line.number) 行的“\(table.names[i])”为空或有错。")
+                }
+                return k
             }
-            return k
         }
-        func duplicate(_ table:RowTable,_ i:Int,_ line:RowGrid.Line,_ previous:Int) -> DeskError {
-            DeskError("“\(table.grid.source)”的“\(table.names[i])”第 \(previous)、\(line.number) 行重复，请改用唯一列。")
+        func duplicate(_ table:RowTable,_ fields:[Int],_ line:RowGrid.Line,_ previous:Int) -> DeskError {
+            let labels=fields.map { table.names[$0] }.joined(separator:" + ")
+            return DeskError("“\(table.grid.source)”的“\(labels)”第 \(previous)、\(line.number) 行重复，请改用唯一列或添加匹配列。")
         }
-        var index=[Token:Int]()
+        var index=[[Token]:Int]()
         for (n,line) in right.lines.enumerated() {
             if n & 255==0 { try Task.checkCancellation() }
             let k=try key(right,line,b,required:true)
             if let previous=index.updateValue(n,forKey:k) { throw duplicate(right,b,line,right.lines[previous].number) }
         }
-        var paired=[Int?](),used=Set<Int>(),seen=[Token:Int]()
+        var paired=[Int?](),used=Set<Int>(),seen=[[Token]:Int]()
         for (i,line) in left.lines.enumerated() {
             if i & 255==0 { try Task.checkCancellation() }
             let k=try key(left,line,a,required:compare)
@@ -40,9 +47,9 @@ extension RowReport {
         }
     }
 
-    private mutating func join(_ left:RowTable,_ right:RowTable,b:Int,links:[Int?],extra:Set<String>?) throws {
+    private mutating func join(_ left:RowTable,_ right:RowTable,b:[Int],links:[Int?],extra:Set<String>?) throws {
         guard !left.lines.isEmpty,!right.lines.isEmpty else { throw DeskError("请分别选择包含数据的主表和对照表。") }
-        let selected=right.names.indices.filter { $0 != b && (extra?.contains(right.names[$0]) ?? true) }
+        let selected=right.names.indices.filter { !b.contains($0) && (extra?.contains(right.names[$0]) ?? true) }
         guard !selected.isEmpty,extra==nil || selected.count==extra?.count else { throw DeskError("请选择要取回的列。") }
         var taken=Set(left.keys),names=left.names
         for j in selected {
@@ -82,10 +89,10 @@ extension RowReport {
         return false
     }
 
-    private mutating func diff(_ left:RowTable,_ right:RowTable,a:Int,b:Int,
+    private mutating func diff(_ left:RowTable,_ right:RowTable,a:[Int],b:[Int],
                                links:[Int?],used:Set<Int>,options:RowOptions) throws {
-        let original=left.keys.indices.filter { $0 != a }
-        let map=Dictionary(uniqueKeysWithValues:right.keys.enumerated().filter { $0.offset != b }.map { ($0.element,$0.offset) })
+        let original=left.keys.indices.filter { !a.contains($0) }
+        let map=Dictionary(uniqueKeysWithValues:right.keys.enumerated().filter { !b.contains($0.offset) }.map { ($0.element,$0.offset) })
         let ai=original.filter { map[left.keys[$0]] != nil }
         let bi=ai.compactMap { map[left.keys[$0]] }
         guard !ai.isEmpty else { throw DeskError("除编号列外，两表没有同名列。请检查区域和表头。") }
@@ -95,11 +102,12 @@ extension RowReport {
             }
             let usedNames=Set(ai.map { left.keys[$0] })
             omitted=original.filter { !usedNames.contains(left.keys[$0]) }.map { left.names[$0] }
-            omitted+=right.names.indices.filter { $0 != b && !usedNames.contains(right.keys[$0]) }.map { right.names[$0] }
+            omitted+=right.names.indices.filter { !b.contains($0) && !usedNames.contains(right.keys[$0]) }.map { right.names[$0] }
         }
         var taken=Set<String>()
         let compact=options.compact
-        let captions=compact ? ["状态",left.names[a],"字段","原值","新值"]:["状态",left.names[a],"差异列"]
+        let captions=["状态"]+a.map { left.names[$0] }+(compact ? ["字段","原值","新值"]:["差异列"])
+        let firstValue=2+a.count
         var names=captions.map { Self.unique($0,taken:&taken) }
         for i in ai where !compact {
             names.append(Self.unique("原 · "+left.names[i],taken:&taken))
@@ -109,8 +117,10 @@ extension RowReport {
         var sheet=Sheet(name:compact ? "差异明细":"核对",headers:names)
         var bytes=0
         func inspect(_ old:RowGrid.Line?,_ new:RowGrid.Line?) throws {
-            let id=old?.cells[left.columns[a]] ?? new?.cells[right.columns[b]] ?? .blank
-            var row=[RowValue.blank,id,.blank]
+            let ids:[RowValue]=zip(a,b).map { i,j in
+                old?.cells[left.columns[i]] ?? new?.cells[right.columns[j]] ?? .blank
+            }
+            var row=[RowValue.blank]+ids+[.blank]
             var delta=IndexSet(),changedLabels=[String]()
             var pairs=[(String,RowValue,RowValue)]()
             for (i,j) in zip(ai,bi) {
@@ -131,17 +141,19 @@ extension RowReport {
             else { changed+=1;mark = .changed }
             if compact {
                 if pairs.isEmpty { pairs.append(("",.blank,.blank)) }
+                let keyBytes=ids.reduce(0) { $0+$1.raw.utf8.count }
                 for (title,lhs,rhs) in pairs {
-                    bytes+=id.raw.utf8.count+title.utf8.count+lhs.raw.utf8.count+rhs.raw.utf8.count
-                    guard bytes<=96*1024*1024,sheet.rows.count<249_999 else { throw RowTable.sizeIssue }
+                    bytes+=keyBytes+title.utf8.count+lhs.raw.utf8.count+rhs.raw.utf8.count
+                    guard bytes<=96*1024*1024,sheet.rows.count<249_999,
+                          (sheet.rows.count+1)*names.count<=2_000_000 else { throw RowTable.sizeIssue }
                     sheet.marked[sheet.rows.count]=mark
-                    if mark == .changed { sheet.changes[sheet.rows.count]=IndexSet([3,4]) }
-                    sheet.rows.append([.text(mark.rawValue),id,.text(title),lhs,rhs])
+                    if mark == .changed { sheet.changes[sheet.rows.count]=IndexSet([firstValue,firstValue+1]) }
+                    sheet.rows.append([.text(mark.rawValue)]+ids+[.text(title),lhs,rhs])
                 }
             } else {
                 if mark == .changed {
                     let label=changedLabels.joined(separator:"、")
-                    row[2] = .text(label.utf16.count<=32767 ? label:"\(changedLabels.count) 列")
+                    row[firstValue-1] = .text(label.utf16.count<=32767 ? label:"\(changedLabels.count) 列")
                     sheet.changes[sheet.rows.count]=delta
                 }
                 row[0] = .text(mark.rawValue)

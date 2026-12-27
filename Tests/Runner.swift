@@ -100,6 +100,7 @@ enum Runner {
             ("rowoutput", { try RowOutputTests.run() }),
             ("rowflow", { try await RowFlowTests.run() }),
             ("rowbrowser", { try RowBrowserTests.run() }),
+            ("rowkeys", { try RowKeyTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

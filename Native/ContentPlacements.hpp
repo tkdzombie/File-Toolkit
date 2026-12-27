@@ -5,20 +5,6 @@
 #include <set>
 
 namespace content {
-using Box=Object::Rectangle;
-inline bool orthogonal(QPDFMatrix const& m) {
-    double det=m.a*m.d-m.b*m.c;
-    return std::isfinite(m.a+m.b+m.c+m.d+m.e+m.f+det) && std::abs(det)>1e-12 &&
-        ((std::abs(m.b)<1e-10 && std::abs(m.c)<1e-10) ||
-         (std::abs(m.a)<1e-10 && std::abs(m.d)<1e-10));
-}
-inline bool valid(Box const& box) {
-    return std::isfinite(box.llx+box.lly+box.urx+box.ury) && box.llx<box.urx && box.lly<box.ury;
-}
-inline Box intersection(Box const& a, Box const& b) {
-    return {std::max(a.llx,b.llx),std::max(a.lly,b.lly),std::min(a.urx,b.urx),std::min(a.ury,b.ury)};
-}
-
 // An invocation is one use of a stream. A single PDF object may be painted
 // several times under different transforms, resource names and clipping boxes.
 struct Invocation {
@@ -88,7 +74,7 @@ class Placements {
     std::set<QPDFObjGen> ancestors;
     size_t count{},bytes{};
     std::unique_ptr<Invocation> descend(Invocation& parent,Part const& part,Object form) {
-        if (part.hidden || !form.isStream() || !form.isIndirect() || ancestors.contains(form.getObjGen()))
+        if (part.hidden || part.clip.complex || !form.isStream() || !form.isIndirect() || ancestors.contains(form.getObjGen()))
             return nullptr;
         auto dict=form.getDict();
         if (!dict.getKey("/Subtype").isNameAndEquals("/Form") ||
@@ -105,6 +91,7 @@ class Placements {
         if (!orthogonal(matrix) || !orthogonal(part.ctm)) return nullptr;
         auto box=matrix.transformRectangle(dict.getKey("/BBox").getArrayAsRectangle());
         if (parent.bounds) box=intersection(*parent.bounds,box);
+        box=part.clip.constrain(box);
         if (!valid(box)) return nullptr;
         require(++count<=1024);
         try {

@@ -79,10 +79,12 @@ void list(FPDF_PAGE page,std::string const& prefix,content::Invocation const& ro
         FS_MATRIX m;
         if (!FPDFPageObj_GetBounds(object,&l,&b,&r,&t) || !FPDFPageObj_GetMatrix(object,&m)) continue;
         if (l >= r || b >= t || !std::isfinite(l+b+r+t+m.a+m.b+m.c+m.d+m.e+m.f)) continue;
+        content::Box clip;
         if (scope.bounds) {
+            if (part.clip.complex) continue;
+            clip=part.clip.constrain(*scope.bounds);
             auto rect=scope.outer.transformRectangle({l,b,r,t});
-            auto const& clip=*scope.bounds;
-            if (!content::valid(rect) || rect.llx<clip.llx-0.01 || rect.lly<clip.lly-0.01 ||
+            if (!content::valid(clip) || !content::valid(rect) || rect.llx<clip.llx-0.01 || rect.lly<clip.lly-0.01 ||
                 rect.urx>clip.urx+0.01 || rect.ury>clip.ury+0.01) continue;
             l=rect.llx; b=rect.lly; r=rect.urx; t=rect.ury;
             auto local=scope.outer;
@@ -117,9 +119,8 @@ void list(FPDF_PAGE page,std::string const& prefix,content::Invocation const& ro
                   << ",\"l\":" << l << ",\"b\":" << b << ",\"r\":" << r
                   << ",\"t\":" << t << ",\"a\":" << m.a << ",\"s\":" << m.b;
         if (scope.bounds) {
-            auto const& box=*scope.bounds;
             std::cout << ",\"container\":" << scope.ids.front()
-                      << ",\"clip\":[" << box.llx << ',' << box.lly << ',' << box.urx << ',' << box.ury << ']';
+                      << ",\"clip\":[" << clip.llx << ',' << clip.lly << ',' << clip.urx << ',' << clip.ury << ']';
         }
         if (part.image) {
             auto const& key = part.imageName;

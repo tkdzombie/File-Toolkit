@@ -70,6 +70,84 @@ enum PlacementTests {
         try expect(try Data(contentsOf:four)==untouched,"不写原件")
         print("OK  shared forms at two levels, relative bounds, independent text, batch, removal and movement")
         try checkArtwork(f,editor,art)
+        try checkMatrices(f)
+        try clipping(f)
+    }
+
+    static func form(_ url:URL,stream:String,box:String="0 0 200 140",matrix:String="1.25 0 0 1.25 10 5",
+                     placements:String="q 1 0 0 1 20 190 cm /Panel Do Q q 1 0 0 1 320 190 cm /Panel Do Q",extra:String="") throws {
+        func object(_ attrs:String,_ bytes:String) -> String {
+            "<< \(attrs) /Length \(bytes.utf8.count) >>\nstream\n\(bytes)\nendstream"
+        }
+        let font="/Font << /F1 4 0 R >>"
+        let body="BT /F1 18 Tf 32 44 Td (Outside 91) Tj ET\n\(placements)"
+        let dict="/Type /XObject /Subtype /Form /FormType 1 /Resources << \(font) >> /BBox [\(box)] /Matrix [\(matrix)] \(extra)"
+        try FormTests.writePDF([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 400] /Contents 5 0 R /Resources << \(font) /XObject << /Panel 6 0 R >> >> >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            object("",body),object(dict,stream)
+        ],to:url)
+    }
+    static let labels="BT /F1 16 Tf 24 92 Td (Amount 42) Tj ET\nBT /F1 16 Tf 24 40 Td (Rate 12) Tj ET"
+
+    static func checkMatrices(_ f:TestFiles) throws {
+        let source=f("缩放表组.pdf")
+        try form(source,stream:labels,extra:"/Group << /S /Transparency /I true >>")
+        for turn in 0...3 {
+            var sheet=Sheet(source:source)
+            sheet.turns=turn
+            sheet.crop=CGRect(x:0.02,y:0.03,width:0.96,height:0.94)
+            let editor=try EditableContent(sheet)
+            let money=editor.items.filter { $0.text=="Amount 42" }
+            try expect(money.count==2 && money[0].container != money[1].container,"同一个名字使用两次分别识别")
+            try expect(abs(money[0].baseline.x-60)<0.01 && abs(money[0].baseline.y-310)<0.01 &&
+                       abs(money[1].baseline.x-360)<0.01 && abs(money[1].pointSize-20)<0.01,"包含表组自身变换")
+            let target=f("缩放修订\(turn).pdf")
+            try editor.write(.text("Amount 53",.blue),for:money[0].id,to:target)
+            let r=try EditableContent(Sheet(source:target))
+            try expect(r.items.compactMap(\.text)==["Outside 91","Amount 53","Rate 12","Amount 42","Rate 12"],
+                       "同一页的两次调用独立修改")
+        }
+        let rotated=f("表组旋转.pdf")
+        try form(rotated,stream:labels,matrix:"0 1 -1 0 140 0")
+        let art=try EditableContent(Sheet(source:rotated))
+        guard let rate=art.items.last(where:{ $0.text=="Rate 12" }) else { throw DeskError("旋转的原始文字缺失") }
+        try expect(abs(rate.angle - .pi/2)<0.001 && rate.sourceBox.height>rate.sourceBox.width,"旋转方向")
+        try art.write(.text("Rate 25",.original),for:rate.id,to:f("旋转修改.pdf"))
+        print("OK  repeated resource name, own matrix, transparency group, form and page rotation, crop")
+    }
+
+    static func clipping(_ f:TestFiles) throws {
+        let cases:[(String,String,String)] = [
+            ("外层","q 30 282 250 82 re W n 1 0 0 1 20 190 cm /Panel Do Q",labels),
+            ("内部","q 1 0 0 1 20 190 cm /Panel Do Q","q 0 75 200 65 re W* n\n"+labels+"\nQ"),
+            ("负宽","q 280 364 -250 -82 re W n 1 0 0 1 20 190 cm /Panel Do Q",labels)]
+        for (key,placement,body) in cases {
+            let url=f(key+".pdf")
+            try form(url,stream:body,placements:placement)
+            let page=try EditableContent(Sheet(source:url))
+            let readable=page.items.compactMap(\.text)
+            try expect(readable==["Outside 91","Amount 42"],"\(key)的裁切区外文字不能出现在编辑列表 \(readable)")
+            guard let item=page.items.last else { throw DeskError("没有有效内容") }
+            try expect(item.limit.maxY<0.32,"边界以实际裁剪区为准")
+            try reject("不可将文字移到裁切区以外") {
+                _=try page.transformed(item,dx:0,dy:0.13,scale:1,turns:0)
+            }
+            try page.write(.text("Amount 11",.red),for:item.id,to:f(key+"-改.pdf"))
+        }
+        let cases2=[
+            ("多边形","q 24 271 m 280 271 l 130 360 l h W n 1 0 0 1 20 190 cm /Panel Do Q",labels),
+            ("可选层","/OC /LayerA BDC q 1 0 0 1 20 190 cm /Panel Do Q EMC",labels),
+            ("轮廓","q 1 0 0 1 20 190 cm /Panel Do Q","q 1 2 m 0 140 l 200 140 l h W n\n"+labels+"\nQ")]
+        for (name,placement,body) in cases2 {
+            let file=f(name+".pdf")
+            try form(file,stream:body,placements:placement)
+            try expect(try EditableContent(Sheet(source:file)).items.compactMap(\.text)==["Outside 91"],
+                       name+"不能确认可见性时只允许修改外侧的标题")
+        }
+        print("OK  parent, local, inverted, nonrectangular and optional form clips")
     }
     static func checkArtwork(_ f:TestFiles,_ editor:EditableContent,_ images:[EditableContent.Item]) throws {
         let item=images[1]

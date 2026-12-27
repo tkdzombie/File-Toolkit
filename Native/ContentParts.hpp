@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+#include "ContentClip.hpp"
 
 // Retain original operators, fonts, paths, color profiles and marked content
 // verbatim. Only the selected paint operations will be changed.
@@ -38,6 +39,7 @@ struct Part {
     std::string alternative{};
     size_t before{};
     std::string imageName{};
+    Clip clip{};
 };
 inline std::string data(Page& page) {
     auto object = page.getObjectHandle();
@@ -57,8 +59,10 @@ inline std::string data(Page& page) {
 
 class Parts: public Object::ParserCallbacks {
     std::vector<Object> args;
-    std::vector<QPDFMatrix> stack;
+    std::vector<std::pair<QPDFMatrix,Clip>> stack;
     QPDFMatrix ctm;
+    Clip clip;
+    ClipPath paths;
     size_t start{}, textStart{}, textCount{}, firstText{};
     bool within = false;
     struct Span {
@@ -91,12 +95,14 @@ public:
         }
         auto op = obj.getOperatorValue();
         size_t end = offset + length;
+        paths.track(op,args,ctm,clip);
         if (op == "q") {
             require(stack.size() < 256);
-            stack.push_back(ctm);
+            stack.emplace_back(ctm,clip);
         } else if (op == "Q") {
             require(!stack.empty());
-            ctm = stack.back();
+            ctm = stack.back().first;
+            clip = stack.back().second;
             stack.pop_back();
         } else if (op == "cm") {
             require(args.size() == 6);
@@ -121,6 +127,7 @@ public:
         } else if (op == "BMC" || op == "BDC") {
             require(spans.size() < 128);
             bool protect = !spans.empty() && (spans.back().protect || spans.back().label.end);
+            if (!args.empty() && args[0].isNameAndEquals("/OC")) protect=true;
             Range label{};
             std::string value;
             if (op == "BDC" && args.size() == 2) {
@@ -160,6 +167,7 @@ public:
                 ((op == "Tj" && args[0].isString()) || (op == "TJ" && args[0].isArray()))))) {
                 require(parts.size() < 30000);
                 parts.push_back({{start,end},{start,end},ctm,image,image});
+                parts.back().clip=clip;
                 if (image) parts.back().imageName = args[0].getName();
                 parts.back().before = image ? start : textStart;
             }

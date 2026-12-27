@@ -35,7 +35,11 @@ extension ScrollPages {
                     page.convertedFrom = sheet.convertedFrom ?? (sheet.source,input)
                     page.parentSource = sheet.fileGroup
                     page.editedIndex = sheet.originalIndex
-                    if index == 0 { page.chapter = sheet.chapter; page.chapterEdited = sheet.chapterEdited }
+                    if index == 0 {
+                        page.bookmarks=sheet.bookmarks
+                        page.hiddenBookmarks=sheet.hiddenBookmarks
+                        page.chapterEdited=sheet.chapterEdited
+                    }
                     return page
                 }
             }

@@ -514,7 +514,7 @@ extension ExportJob {
         try Task.checkCancellation()
         if tool == .outline || (tool == .organize && options.bookmarkSources && !options.clipToPixels &&
                                 options.grouping == .together && bySource.count > 1 && !batch.contains(where:\.covered)) {
-            let entries = try chapterEntries(batch)
+            let entries = try outlineRows(batch)
             let scratch = try Scratch()
             defer { scratch.clean() }
             let input: URL

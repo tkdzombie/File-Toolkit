@@ -18,6 +18,7 @@
 #include "ImageIndex.hpp"
 #include "SizeSplit.hpp"
 #include "Review.hpp"
+#include "Outline.hpp"
 
 using Object = QPDFObjectHandle;
 using Page = QPDFPageObjectHelper;
@@ -77,38 +78,9 @@ void writeChapters(char const* input, char const* plan, char const* output) {
     QPDF pdf;
     openSource(pdf,input);
     auto pages = QPDFPageDocumentHelper::get(pdf).getAllPages();
-    auto root = pdf.makeIndirectObject(Object::newDictionary());
-    root.replaceKey("/Type",Object::newName("/Outlines"));
-    std::ifstream stream(plan);
-    size_t index = 0, count = 0;
-    Object prev = Object::newNull();
-    while (stream >> index) {
-        std::string text;
-        require(stream.get() == ' ' && bool(std::getline(stream,text)));
-        require(!text.empty() && text.size() <= 8192 && index < pages.size() && count < pages.size());
-        auto item = pdf.makeIndirectObject(Object::newDictionary());
-        auto dest = Object::newArray();
-        dest.appendItem(pages.at(index).getObjectHandle());
-        dest.appendItem(Object::newName("/Fit"));
-        item.replaceKey("/Dest",dest);
-        item.replaceKey("/Title",Object::newUnicodeString(text));
-        item.replaceKey("/Parent",root);
-        if (prev.isNull()) root.replaceKey("/First",item);
-        else { prev.replaceKey("/Next",item); item.replaceKey("/Prev",prev); }
-        prev = item;
-        ++count;
-    }
-    require(stream.eof());
-    if (!count) {
-        pdf.getRoot().removeKey("/Outlines");
-        if (pdf.getRoot().getKey("/PageMode").isNameAndEquals("/UseOutlines")) pdf.getRoot().removeKey("/PageMode");
-        save(pdf,output);
-        return;
-    }
-    root.replaceKey("/Last",prev);
-    root.replaceKey("/Count",Object::newInteger(count));
-    pdf.getRoot().replaceKey("/Outlines",root);
-    pdf.getRoot().replaceKey("/PageMode",Object::newName("/UseOutlines"));
+    std::ifstream stream(plan,std::ios::binary);
+    outline::write(pdf,stream,pages);
+    require(stream.peek()==std::char_traits<char>::eof());
     save(pdf,output);
 }
 // Keep the field tree and button state dictionaries from the original. PDFKit

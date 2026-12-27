@@ -60,7 +60,8 @@ extension Sheet {
         next.editedIndex = originalIndex
         next.convertedFrom = convertedFrom ?? (source,input)
         next.crop = crop
-        next.chapter = chapter
+        next.bookmarks=bookmarks
+        next.hiddenBookmarks=hiddenBookmarks
         next.chapterEdited = chapterEdited
         return next
     }

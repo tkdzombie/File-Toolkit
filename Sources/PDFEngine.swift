@@ -20,7 +20,16 @@ struct Sheet: Identifiable {
     func sourceDescription(_ file:URL) -> String {
         insertedBlank ? "空白页" : "\(file.lastPathComponent) · 原文件第 \(originalIndex+1) 页"
     }
-    var chapter: String?
+    var bookmarks=[Bookmark]()
+    var hiddenBookmarks=0
+    var chapter:String? {
+        get { bookmarks.first?.title }
+        set {
+            guard let newValue else { bookmarks=[];return }
+            if bookmarks.isEmpty { bookmarks=[Bookmark(title:newValue,order:index+1)] }
+            else { bookmarks[0].title=newValue }
+        }
+    }
     var chapterEdited = false
     // A correction belongs to a particular visible page. Any visual edit
     // invalidates it, especially a cover or a crop that hides earlier text.
@@ -56,6 +65,7 @@ struct Sheet: Identifiable {
     func duplicate() -> Self {
         var copy = self
         copy.id = UUID()
+        copy.bookmarks=Bookmark.copied(bookmarks)
         let originalText = correction
         for i in copy.notes.indices { copy.notes[i].id = UUID() }
         copy.correction = originalText
@@ -110,18 +120,7 @@ enum PDFEngine {
         if Sheet(source: url).isPDF {
             let document = try openPDF(url)
             var pages = (0..<document.pageCount).map { Sheet(source:url,index:$0) }
-            if let root = document.outlineRoot {
-                for i in 0..<min(root.numberOfChildren,100_000) {
-                    try Task.checkCancellation()
-                    guard let node = root.child(at:i), let name = node.label,
-                          let destination = node.destination ?? (node.action as? PDFActionGoTo)?.destination,
-                          let page = destination.page else { continue }
-                    let position = document.index(for:page)
-                    guard pages.indices.contains(position), pages[position].chapter == nil else { continue }
-                    let title = Chapters.title(name)
-                    if !title.isEmpty { pages[position].chapter = title }
-                }
-            }
+            try BookmarkReader.read(document,into:&pages)
             return pages
         }
         let source = try openImage(url)
@@ -559,7 +558,8 @@ extension PDFEngine {
                 let page = sheet.isPDF ? try files.page(for:sheet) : nil
                 let size = try page.map(visibleSize) ?? dimensions(sheet)
                 let key = Key(width:size.width,height:size.height,pixels:try pixels(i,192).hashValue,
-                              text:(page?.string ?? "").hashValue,correction:sheet.correction?.hashValue,title:sheet.chapter?.hashValue)
+                              text:(page?.string ?? "").hashValue,correction:sheet.correction?.hashValue,
+                              title:sheet.bookmarks.isEmpty ? nil:sheet.bookmarks.map(\.title).hashValue)
                 guard let earlier = seen[key] else { seen[key] = i; return }
                 let high = try pixels(i,1440)
                 let fingerprint = high.hashValue

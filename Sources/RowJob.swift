@@ -59,6 +59,8 @@ struct RowWorkspace {
     let files:[URL]
     let book:RowBook
     let defaults:[RowPick]
+    let columns:[[Int]]
+    let orderIDs:[UUID]
     let identity=UUID()
     var plan:RowPlan
     var left=[String]()
@@ -72,6 +74,8 @@ struct RowWorkspace {
         book=try RowBook.read(files)
         try input.validate()
         let fresh=book.grids.map(RowPick.init)
+        columns=try book.grids.map { try Task.checkCancellation();return $0.usedColumns }
+        orderIDs=fresh.map { _ in UUID() }
         defaults=fresh
         plan=RowPlan(picks:fresh)
         if var saved,saved.picks.count<=fresh.count,Set(saved.picks.map(\.id))==Set(0..<saved.picks.count) {

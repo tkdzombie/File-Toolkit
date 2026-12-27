@@ -744,3 +744,35 @@ for i,(file,number,code,format_code,ink) in enumerate([("first",16,"00060","0.00
         compare_pages(original[j],pages[i*2+j])
         compare_pages(original[j],split[j])
 print("PASS  XLSX shared strings, leading zeros, styles, print ranges, hyperlinks, formula isolation and exact print pixels")
+
+reports=qa/"rows"
+monthly=load_workbook(reports/"汇总.xlsx").active
+assert monthly.max_row==11 and monthly.max_column==7
+assert monthly.freeze_panes=="A2" and monthly.auto_filter.ref=="A1:G11" and monthly.print_title_rows=="$1:$1"
+assert monthly["A2"].value=="0001" and monthly["D8"].value=="65" and monthly["E8"].value=="四月.tsv"
+assert monthly["F8"].value=="四月" and monthly["G8"].value==3
+groups=load_workbook(reports/"拆分.xlsx")
+assert groups.sheetnames==["销售","采购","财务","行政"]
+assert [sheet.max_row for sheet in groups]==[5,4,3,2]
+for table in groups:
+    assert all(row[1]==table.title for row in list(table.values)[1:])
+    assert table.print_title_rows=="$1:$1" and table.freeze_panes=="A2"
+print("PASS  aligned source headers, row provenance, isolated groups, filters and repeated print titles")
+matched=load_workbook(reports/"匹配.xlsx").active
+assert [r[-1] for r in list(matched.values)[1:]]==["已匹配"]*4+["未匹配"]
+assert matched.cell(3,5).value=="65"
+changes=load_workbook(reports/"核对.xlsx").active
+assert [r[:2] for r in list(changes.values)[1:]]==[("变化","0002"),("变化","0003"),("删除","0005"),("新增","0006")]
+assert changes["H2"].value=="60" and changes["I2"].value=="65" and changes["C2"].value=="数量"
+assert changes["H2"].fill.fgColor.rgb=="FFFFE7A8" and changes["I2"].fill.fgColor.rgb=="FFFFE7A8"
+assert changes["A4"].fill.fgColor.rgb=="FFFFDCDC" and changes["A5"].fill.fgColor.rgb=="FFCCF2DF"
+fixed=load_workbook(reports/"固定.xlsx").active
+assert fixed.max_column==5 and fixed.max_row==2
+assert fixed["B2"].value==81 and fixed["B2"].number_format=="000000"
+assert fixed["C2"].value.strftime("%Y%m%d")=="20110705"
+assert fixed["D2"].value==0.25 and fixed["D2"].number_format=="0.00%" and fixed["E2"].value==10
+with ZipFile(reports/"固定.xlsx") as z:
+    assert z.testzip() is None
+    xml=b"".join(z.read(n) for n in z.namelist()).decode()
+    assert "<f>" not in xml and all(text not in xml for text in ["隐藏列","私有工作表","3*9","E3*40"])
+print("PASS  paired results, missing keys, added and deleted rows, changed-cell styling, 1904 dates and confirmed values only")

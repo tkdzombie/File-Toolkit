@@ -68,3 +68,29 @@ enum RowOutputTests {
         print("OK  XLSX output styles, literal strings, no evaluation, print titles, frozen filters, row counts, isolated dispatch and failure cleanup")
     }
 }
+
+
+extension RowOutputTests {
+    static func exportProofs(in root:URL) throws {
+        let dir=root.appendingPathComponent("rows",isDirectory:true)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let old=dir.appendingPathComponent("三月.csv"),new=dir.appendingPathComponent("四月.tsv")
+        try Data("单号,部门,项目,数量\n0001,销售,合同,9\n0002,采购,报价,60\n0003,销售,附件,38\n0004,财务,报销,8\n0005,采购,发票,7".utf8).write(to:old)
+        try Data("数量\t单号\t部门\t项目\n9\t0001\t销售\t合同\n65\t0002\t采购\t报价\n38\t0003\t销售\t说明\n8\t0004\t财务\t报销\n11\t0006\t行政\t名片".utf8).write(to:new)
+        let files=try RowBook.read([old,new])
+        var options=RowOptions()
+        for mode in RowOptions.Mode.allCases {
+            options.mode=mode
+            options.key=mode == .split ? "部门":"单号"
+            options.source=mode == .stack
+            let sheet=try RowReport.make(files,files.grids.map(RowPick.init),options)
+            try RowOutput.write(sheet,to:dir.appendingPathComponent(mode.rawValue+".xlsx"))
+        }
+        let complex=dir.appendingPathComponent("公式.xlsx")
+        try RowBookTests.sample(complex)
+        let input=try RowBook.read([complex])
+        var p=RowPick(input.grids[0])
+        p.range="A2:F3"
+        try RowOutput.write(RowReport.make(input,[p],RowOptions()),to:dir.appendingPathComponent("固定.xlsx"),values:true)
+    }
+}

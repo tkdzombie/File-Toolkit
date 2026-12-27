@@ -47,10 +47,12 @@ enum RowFlowTests {
         desk.changeRows { $0.options.mode = .match }
         await desk.prepareRows()
         try expect(desk.rowWork?.report?.matched==2 && desk.rowWork?.plan.options.otherKey=="编号","自动推荐主键")
+        let view=desk.rowWork?.identity
         desk.moveRows(from:2,to:0)
         await desk.prepareRows()
         try expect(desk.rowWork?.plan.picks.first?.id==2 && desk.rowWork?.report?.matched==2,"可靠交换两表方向")
         desk.undo()
+        try expect(view != nil && view==desk.rowWork?.identity,"只改顺序或范围时撤销不丢失源表预览")
         await desk.prepareRows()
         try expect(desk.rowWork?.plan.picks.first?.id==0 && desk.rowWork?.plan.picks[1].included==false,"撤销后恢复设置")
         let stale=try desk.job()

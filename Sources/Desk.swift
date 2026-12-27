@@ -151,6 +151,7 @@ final class Desk: ObservableObject {
     @Published var assemblyIssue:String?
     @Published var rowWork:RowWorkspace?
     @Published var rowRequest=UUID()
+    @Published var focusRowSearch=UUID()
     @Published var rowsIssue:String?
     var restoreRows:RowPlan?
     @Published var assemblyProof:AssemblyProof?
@@ -328,6 +329,7 @@ final class Desk: ObservableObject {
         let range: String
         let anchor: UUID?
         var rows:RowPlan?=nil
+        var rowIdentity:UUID?=nil
     }
     private static func newTemp() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
@@ -498,6 +500,10 @@ final class Desk: ObservableObject {
         let stage = session.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let starting = tool == nil || replacing
         let target = starting ? mode : tool
+        if target == .sheetRows && !starting && !options.range.isEmpty {
+            error="请清除选页后再添加表格。"
+            return
+        }
         let knownFiles=target?.readsOfficeDirectly==true && !starting ? Set(pages.map(original)) : []
         let rowPages=target == .sheetRows && !starting ? pages:[]
         let rowOrigins=target == .sheetRows && !starting ? originals:[:]
@@ -607,7 +613,8 @@ final class Desk: ObservableObject {
         result = nil
     }
     private var snapshot: Snapshot {
-        Snapshot(pages:pages,selected:selected,range:options.range,anchor:rangeAnchor,rows:rowWork?.plan)
+        Snapshot(pages:pages,selected:selected,range:options.range,anchor:rangeAnchor,rows:rowWork?.plan,
+                 rowIdentity:rowWork?.identity)
     }
     func undo() {
         guard busy == nil, let state = history.popLast() else { return }
@@ -620,6 +627,16 @@ final class Desk: ObservableObject {
         restore(state)
     }
     private func restore(_ state: Snapshot) {
+        if tool == .sheetRows,let saved=state.rows,var work=rowWork,state.rowIdentity==work.identity {
+            work.plan=saved
+            work.plan.values=false
+            work.report=nil
+            work.issue=nil
+            result=nil
+            rowWork=work
+            rowRequest=UUID()
+            return
+        }
         pages = state.pages
         selected = state.selected
         options.range = state.range

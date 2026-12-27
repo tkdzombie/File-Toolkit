@@ -56,6 +56,18 @@ import SwiftUI
             return page
         }
         try await capture(Guide(),"guide",w:540,h:528)
+        let tables=try await load(.sheetRows,files:["三月.csv","四月.tsv"].map { samples.appendingPathComponent("rows/"+$0) })
+        for mode in [RowOptions.Mode.match,.split,.compare] {
+            desk.changeRows { $0.options.mode=mode }
+            await desk.prepareRows()
+            guard desk.rowWork?.ready==true else { throw DeskError("表格操作无法预览") }
+            try await capture(Editor(tool:.sheetRows,page:tables),"table-"+mode.rawValue,dark:mode == .compare)
+        }
+        let calc=try await load(.sheetRows,files:[samples.appendingPathComponent("rows/公式.xlsx")])
+        try await capture(Editor(tool:.sheetRows,page:calc),"table-calculate")
+        desk.changeRows { $0.picks[0].range="A2:F3" }
+        await desk.prepareRows()
+        try await capture(Editor(tool:.sheetRows,page:calc),"table-confirm",dark:true)
         let joined=try await load(.officeAssembly,files:["A","B"].map { samples.appendingPathComponent("word-assembly/"+$0+".docx") })
         await desk.prepareAssembly()
         try await capture(Editor(tool:.officeAssembly,page:joined),"assembly-merge")
@@ -189,6 +201,7 @@ import SwiftUI
             case .officeFormat,.word: files = ["native.docx"]
             case .officeSlim: files = ["slim.docx"]
             case .officeAssembly: files = ["book-assembly/joined.xlsx"]
+            case .sheetRows: files = ["rows/三月.csv","rows/四月.tsv"]
             case .extract: files = ["slim.docx","slim.xlsx","slim.pptx","placed.pdf"]
             case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
             case .form: files = ["filled.pdf"]

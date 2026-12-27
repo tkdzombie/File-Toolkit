@@ -87,6 +87,7 @@ struct PageSearch {
 extension Desk {
     func openSearch() {
         guard busy == nil, !home else { return }
+        if tool == .sheetRows { focusRowSearch=UUID();return }
         let query = selectedQuery
         window?.makeFirstResponder(nil)
         changeTool(.find)

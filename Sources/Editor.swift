@@ -5,7 +5,16 @@ struct Editor: View {
     let tool: Tool
     let page: Sheet
     private var shortcuts:[Tool] {
+        if tool == .sheetRows {
+            if desk.pages.allSatisfy({ desk.original($0).pathExtension.lowercased()=="xlsx" }) {
+                return [.officeAssembly,.word,.officeSlim,.officeFormat,.extract,.compare,.visual]
+            }
+            return [.word,.xlsx,.csv,.docx,.compare,.visual,.organize]
+        }
         if tool == .officeAssembly {
+            if desk.pages.allSatisfy({ desk.original($0).pathExtension.lowercased()=="xlsx" }) {
+                return [.sheetRows,.word,.officeSlim,.officeFormat,.extract,.compare,.visual]
+            }
             return [.word,.officeSlim,.officeFormat,.extract,.compare,.visual,.organize]
         }
         return [.docx,.raster,.text,.compress,.crop,.split,.join]
@@ -59,6 +68,8 @@ struct Editor: View {
                     MediaGallery()
                 } else if tool == .officeAssembly {
                     AssemblyEditor()
+                } else if tool == .sheetRows {
+                    RowEditor()
                 } else {
                     if desk.overview {
                         PageBoard()

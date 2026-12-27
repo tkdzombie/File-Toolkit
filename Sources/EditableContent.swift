@@ -198,7 +198,7 @@ final class EditableContent {
             args += [m.a,m.b,m.c,m.d,m.tx,m.ty].map { String(Double($0)) }
         case .image, .text:
             let overlay = work.url("paint.pdf")
-            try replacement(change,item:item,to:overlay)
+            try paint([(item,change)],to:overlay)
             args[0] = "replace"
             args.append(overlay.path)
             destination = item.box
@@ -210,80 +210,152 @@ final class EditableContent {
         try Task.checkCancellation()
         try FileManager.default.moveItem(at:path,to:output)
     }
+
+    /// One auxiliary page per new run, one pass over the original content
+    /// stream. Keep user text out of process arguments and diagnostics.
+    func write(replacements:[Int:String],to output:URL) throws {
+        guard !replacements.isEmpty, replacements.count <= 256 else {
+            throw DeskError("单页修改对象过多，请分次处理。")
+        }
+        let edits = items.compactMap { item -> (Item,Change)? in
+            guard let text = replacements[item.id] else { return nil }
+            return (item,.text(text,.original))
+        }
+        let ids = edits.map { $0.0.indices.map(String.init).joined(separator:",") }.joined(separator:";")
+        guard edits.count == replacements.count, ids.utf8.count <= 60_000,
+              try FileStamp(output) == nil else { throw Self.unsupported }
+        try snapshot.validate()
+        let work = try Scratch()
+        defer { work.clean() }
+        let overlay = work.url("paint.pdf"), path = work.url("checked.pdf")
+        try paint(edits,to:overlay)
+        try LocalPDF.run(["batch",isolated.path,ids,path.path,overlay.path],helper:.editor,strict:true)
+        try LocalPDF.run(["--check",path.path],strict:true)
+        try verifyText(path,replacements:replacements)
+        try snapshot.validate()
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at:path,to:output)
+    }
 }
 
 private extension EditableContent {
-    func replacement(_ change:Change,item:Item,to path:URL) throws {
+    func paint(_ edits:[(Item,Change)],to path:URL) throws {
         let work = try Scratch()
         defer { work.clean() }
         let tmp = work.url("replacement.pdf")
         var bounds = media
         guard let ctx = CGContext(tmp as CFURL,mediaBox:&bounds,nil) else { throw Self.unsupported }
-        let visible = displayed(item.box)
         var preserve = Set<Unicode.Scalar>()
         do {
-            ctx.beginPDFPage(nil)
-            defer { ctx.endPDFPage(); ctx.closePDF() }
-            switch change {
-            case let .text(raw,ink):
-                let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-                guard item.text != nil && item.horizontal && !value.isEmpty && value.utf16.count <= 1024 &&
-                      !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-                else { throw DeskError("请输入单行文字。斜排文字暂不支持改写。") }
-                preserve = ChineseText.radicals(value)
-                let box = visible.applying(toView.inverted())
-                let sideways = abs(sin(item.angle)) > 0.5
-                let width = sideways ? box.height : box.width, height = sideways ? box.width : box.height
-                let font = (!item.font.hasPrefix(".") ? NSFont(name:item.font,size:64) : nil) ??
-                    NSFont.systemFont(ofSize:64,weight:item.font.lowercased().contains("bold") ? .bold : .regular)
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string:value,attributes:[
-                    .font:font,.foregroundColor:ink.color(for:item)
-                ]))
-                let glyphs = CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
-                guard !glyphs.isEmpty else { throw DeskError("此字体无法显示输入的文字。") }
-                let ratio = min(width/glyphs.width,height/glyphs.height)
-                guard ratio > 0, ratio.isFinite, ratio*glyphs.height >= height*0.18 else {
-                    throw DeskError("文字过长，请精简后重试。")
-                }
-                ctx.translateBy(x:box.midX,y:box.midY)
-                ctx.rotate(by:item.angle)
-                ctx.scaleBy(x:ratio,y:ratio)
-                ctx.textMatrix = .identity
-                ctx.textPosition = CGPoint(x:-width/(2*ratio)-glyphs.minX,y:-glyphs.midY)
-                CTLineDraw(line,ctx)
-            case .image(let data):
-                guard item.text == nil, data.count <= 150_000_000,
-                      let src = CGImageSourceCreateWithData(data as CFData,nil),
-                      let image = CGImageSourceCreateThumbnailAtIndex(src,0,[
-                        kCGImageSourceCreateThumbnailFromImageAlways:true,
-                        kCGImageSourceCreateThumbnailWithTransform:true,
-                        kCGImageSourceThumbnailMaxPixelSize:4800
-                      ] as CFDictionary), CGImageSourceGetStatusAtIndex(src,0) == .statusComplete
-                else { throw DeskError("无法读取替换图片，请使用完整的 JPG 或 PNG。") }
-                let k = min(visible.width/CGFloat(image.width),visible.height/CGFloat(image.height))
-                let w = k*CGFloat(image.width), h = k*CGFloat(image.height)
-                ctx.concatenate(toView.inverted())
-                ctx.interpolationQuality = .high
-                ctx.draw(image,in:CGRect(x:visible.midX-w/2,y:visible.midY-h/2,width:w,height:h))
-            default: throw Self.unsupported
+            defer { ctx.closePDF() }
+            for (item,change) in edits {
+                try Task.checkCancellation()
+                ctx.beginPDFPage(nil)
+                defer { ctx.endPDFPage() }
+                try draw(change,at:item,in:ctx,preserve:&preserve)
             }
         }
         try ChineseText.finish(tmp,to:path,verbatim:preserve)
     }
+    func draw(_ change:Change,at item:Item,in ctx:CGContext,preserve:inout Set<Unicode.Scalar>) throws {
+        let visible = displayed(item.box)
+        switch change {
+        case let .text(raw,ink):
+            let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard item.text != nil && item.horizontal && !value.isEmpty && value.utf16.count <= 1024 &&
+                  !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            else { throw DeskError("请输入单行文字。斜排文字暂不支持改写。") }
+            preserve.formUnion(ChineseText.radicals(value))
+            let box = visible.applying(toView.inverted())
+            let sideways = abs(sin(item.angle)) > 0.5
+            let width = sideways ? box.height : box.width, height = sideways ? box.width : box.height
+            let font = (!item.font.hasPrefix(".") ? NSFont(name:item.font,size:64) : nil) ??
+                NSFont.systemFont(ofSize:64,weight:item.font.lowercased().contains("bold") ? .bold : .regular)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string:value,attributes:[
+                .font:font,.foregroundColor:ink.color(for:item)
+            ]))
+            let glyphs = CTLineGetBoundsWithOptions(line,.useGlyphPathBounds)
+            guard !glyphs.isEmpty else { throw DeskError("此字体无法显示输入的文字。") }
+            let ratio = min(width/glyphs.width,height/glyphs.height)
+            guard ratio > 0, ratio.isFinite, ratio*glyphs.height >= height*0.18 else {
+                throw DeskError("文字过长，请精简后重试。")
+            }
+            ctx.translateBy(x:box.midX,y:box.midY)
+            ctx.rotate(by:item.angle)
+            ctx.scaleBy(x:ratio,y:ratio)
+            ctx.textMatrix = .identity
+            ctx.textPosition = CGPoint(x:-width/(2*ratio)-glyphs.minX,y:-glyphs.midY)
+            CTLineDraw(line,ctx)
+        case .image(let data):
+            guard item.text == nil, data.count <= 150_000_000,
+                  let src = CGImageSourceCreateWithData(data as CFData,nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(src,0,[
+                    kCGImageSourceCreateThumbnailFromImageAlways:true,
+                    kCGImageSourceCreateThumbnailWithTransform:true,
+                    kCGImageSourceThumbnailMaxPixelSize:4800
+                  ] as CFDictionary), CGImageSourceGetStatusAtIndex(src,0) == .statusComplete
+            else { throw DeskError("无法读取替换图片，请使用完整的 JPG 或 PNG。") }
+            let k = min(visible.width/CGFloat(image.width),visible.height/CGFloat(image.height))
+            let w = k*CGFloat(image.width), h = k*CGFloat(image.height)
+            ctx.concatenate(toView.inverted())
+            ctx.interpolationQuality = .high
+            ctx.draw(image,in:CGRect(x:visible.midX-w/2,y:visible.midY-h/2,width:w,height:h))
+        default: throw Self.unsupported
+        }
+    }
 
-    func verify(_ url:URL,item:Item,change:Change,destination:CGRect?) throws {
-        let mismatch = DeskError("修改可能影响其他内容，已保留原页。可试用“填写签名”。")
+    var mismatch: DeskError { DeskError("修改可能影响其他内容，已保留原页。可试用“填写签名”。") }
+    func verifiedPage(_ url:URL) throws -> (PDFDocument,[Item]) {
         let document = try PDFEngine.openPDF(url)
         guard document.pageCount == 1, let page = document.page(at:0),
               page.bounds(for:.mediaBox) == media, PDFEngine.visibleSize(page) == full,
               page.transform(for:.cropBox) == toView else { throw mismatch }
-        let after = try Self.inspect(url,transform:toView,full:full,crop:crop)
-        func same(_ a:CGRect,_ b:CGRect) -> Bool {
-            abs(a.minX-b.minX)+abs(a.minY-b.minY)+abs(a.width-b.width)+abs(a.height-b.height) < 0.002
+        return (document,try Self.inspect(url,transform:toView,full:full,crop:crop))
+    }
+    func same(_ a:CGRect,_ b:CGRect) -> Bool {
+        abs(a.minX-b.minX)+abs(a.minY-b.minY)+abs(a.width-b.width)+abs(a.height-b.height) < 0.002
+    }
+    func letters(_ s:String?) -> String? {
+        s.map { ChineseText.readable($0).filter { !$0.isWhitespace } }
+    }
+    func wholePage(_ box:CGRect) -> CGRect {
+        CGRect(x:crop.minX+box.minX*crop.width,y:crop.minY+box.minY*crop.height,
+               width:box.width*crop.width,height:box.height*crop.height)
+    }
+
+    func verifyText(_ url:URL,replacements:[Int:String]) throws {
+        let (document,after) = try verifiedPage(url)
+        let plain = letters(document.string) ?? ""
+        var read = 0, allowed = [CGRect]()
+        let byID = Dictionary(uniqueKeysWithValues:items.map { ($0.id,$0) })
+        var skip = 0
+        for old in pieces {
+            if skip > 0 { skip -= 1; continue }
+            guard read < after.count else { throw mismatch }
+            if let text = letters(replacements[old.id]), let item = byID[old.id] {
+                guard !text.isEmpty && plain.contains(text) else { throw mismatch }
+                var received = ""
+                while received != text {
+                    guard read < after.count, let fragment = letters(after[read].text),
+                          item.box.insetBy(dx:-2/size.width,dy:-2/size.height).contains(after[read].box)
+                    else { throw mismatch }
+                    received += fragment
+                    guard text.hasPrefix(received) else { throw mismatch }
+                    read += 1
+                }
+                skip = item.indices.count-1
+                allowed.append(wholePage(item.box))
+            } else {
+                guard same(old.box,after[read].box), letters(old.text) == letters(after[read].text) else { throw mismatch }
+                read += 1
+            }
         }
-        func letters(_ s:String?) -> String? {
-            s.map { ChineseText.readable($0).filter { !$0.isWhitespace } }
-        }
+        guard skip == 0, read == after.count, allowed.count == replacements.count else { throw mismatch }
+        try Self.checkPixels(before:isolated,after:url,size:full,allowed:allowed,error:mismatch)
+    }
+
+    func verify(_ url:URL,item:Item,change:Change,destination:CGRect?) throws {
+        let (document,after) = try verifiedPage(url)
         let active = Set(item.indices)
         let expected = pieces.filter { !active.contains($0.id) }
         var other = after
@@ -314,10 +386,7 @@ private extension EditableContent {
         for (a,b) in zip(expected,other) {
             guard same(a.box,b.box) && letters(a.text) == letters(b.text) else { throw mismatch }
         }
-        let area = [item.box,destination].compactMap { $0 }.map { box in
-            CGRect(x:crop.minX+box.minX*crop.width,y:crop.minY+box.minY*crop.height,
-                   width:box.width*crop.width,height:box.height*crop.height)
-        }
+        let area = [item.box,destination].compactMap { $0 }.map(wholePage)
         try Self.checkPixels(before:isolated,after:url,size:full,allowed:area,error:mismatch)
     }
 

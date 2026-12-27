@@ -143,30 +143,54 @@ int main(int argc, char** argv) {
             return 0;
         }
         require(argc >= 5);
-        std::istringstream selected(argv[3]);
-        std::vector<size_t> indices;
-        std::string token;
-        while (std::getline(selected,token,',')) {
-            auto id = std::stoul(token);
-            require(indices.size() < 512 && id < parts.parts.size() && !parts.parts[id].hidden);
-            require(indices.empty() || id > indices.back());
-            indices.push_back(id);
+        std::string request(argv[3]);
+        require(!request.empty() && request.size() <= 60000 && request.back()!=';');
+        std::istringstream selected(request);
+        std::vector<std::vector<size_t>> groups;
+        std::string section;
+        size_t next = 0;
+        while (std::getline(selected,section,';')) {
+            require(!section.empty() && section.back()!=',' && groups.size()<256);
+            std::vector<size_t> indices;
+            std::istringstream stream(section);
+            std::string token;
+            while (std::getline(stream,token,',')) {
+                require(!token.empty() && token.size()<=8 &&
+                        token.find_first_not_of("0123456789")==std::string::npos);
+                auto id = std::stoul(token);
+                require(id>=next && indices.size()<512 && id<parts.parts.size() && !parts.parts[id].hidden);
+                if (operation=="batch") require(!parts.parts[id].image);
+                next = id+1;
+                indices.push_back(id);
+            }
+            require(!indices.empty());
+            groups.push_back(std::move(indices));
         }
-        require(!indices.empty());
-        // Earlier byte ranges stay unchanged when editing back-to-front.
-        std::reverse(indices.begin(),indices.end());
-        if (operation == "transform" && argc == 11) {
-            QPDFMatrix matrix(number(argv[5]),number(argv[6]),number(argv[7]),
-                              number(argv[8]),number(argv[9]),number(argv[10]));
-            for (auto id : indices) parts.transform(id,matrix);
+        require(!groups.empty() && (operation=="batch" || groups.size()==1));
+        if ((operation=="replace" || operation=="batch") && argc==6) {
+            extra.processFile(argv[5]);
+            require(!extra.isEncrypted());
+            auto overlays = QPDFPageDocumentHelper(extra).getAllPages();
+            require(overlays.size()==groups.size());
+            std::vector<std::string> paint;
+            size_t total=0;
+            for (auto& overlay: overlays) {
+                paint.push_back(content::importPaint(pdf,page,extra,overlay));
+                total+=paint.back().size();
+                require(total<64000000);
+            }
+            parts.replace(groups,paint);
         } else {
-            require((operation == "erase" && argc == 5) || (operation == "replace" && argc == 6));
-            for (auto id : indices) parts.erase(id);
-            if (operation == "replace") {
-                extra.processFile(argv[5]);
-                require(!extra.isEncrypted());
-                auto paint = content::importPaint(pdf,page,extra);
-                parts.insert(indices.back(),paint);
+            auto& indices = groups[0];
+            // Earlier byte ranges stay unchanged when editing back-to-front.
+            std::reverse(indices.begin(),indices.end());
+            if (operation=="transform" && argc==11) {
+                QPDFMatrix matrix(number(argv[5]),number(argv[6]),number(argv[7]),
+                                  number(argv[8]),number(argv[9]),number(argv[10]));
+                for (auto id: indices) parts.transform(id,matrix);
+            } else {
+                require(operation=="erase" && argc==5);
+                for (auto id: indices) parts.erase(id);
             }
         }
         content::replaceContents(pdf,page,parts.raw);

@@ -92,7 +92,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .resize: return Info("改图尺寸", "arrow.up.left.and.down.right.magnifyingglass", .teal, "批量调整像素、转格式，也可指定 JPG 体积上限", direct: false)
         case .cutout: return Info("智能抠图", "person.crop.rectangle", .purple, "保留主体、去白底、局部擦除或换证件照背景，输出 PNG", direct: false)
         case .cards: return Info("证件排版", "person.text.rectangle", .orange, "正反面放在同一张 A4，或在六寸相纸排一寸、二寸照片", direct: false)
-        case .find: return Info("查找替换", "text.magnifyingglass", .blue, "跨页查找，再批量高亮、遮盖或白底替换", direct: false)
+        case .find: return Info("查找替换", "text.magnifyingglass", .blue, "跨页查找、批量改原文、高亮或遮盖", direct: false)
         case .compare: return Info("文档比对", "rectangle.split.2x1", .purple, "逐字比较两份文件或两页文字，导出离线 HTML 报告", direct: false)
         case .visual: return Info("页面比对", "rectangle.on.rectangle", .teal, "并排标出版面、图片和印章变化，导出 PDF", direct: false)
         case .form: return Info("填写表单", "list.bullet.rectangle", .blue, "填写 PDF 交互字段、单选和勾选，可另存固定版", direct: false)

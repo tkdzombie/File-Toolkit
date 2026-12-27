@@ -79,6 +79,13 @@ enum Samples {
             let job = ExportJob(pages: sheets, tool: tool, options: options, originals: [:])
             _ = try job.execute(to: file(name)) { _, _ in }
         }
+        var find = PageSearch()
+        find.term = "材料"
+        find.replacement = "物料"
+        find.hits = try find.locate(in:pages) { _ in }
+        try expect(find.hits.count == 8,"四页标题和表头")
+        let revisions = try find.revised(pages,chosen:find.hits,in:file("revision")) { _,_ in }
+        try save(.find,"native-batch.pdf",revisions)
         var opts = ExportOptions()
         var chapters = pages
         chapters[0].chapter = "说明 A"

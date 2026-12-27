@@ -27,6 +27,9 @@ test "$(plutil -extract 0.text raw objects.json | tr -d ' ')" = "材料清单"
 ./edit erase input.pdf 9,10 omitted.pdf
 ./edit transform input.pdf 0 changed.pdf 1 0 0 1 10 0
 ./edit replace input.pdf 0 imported.pdf "$qa/characters.pdf"
+./edit batch input.pdf "0;9,10" batch.pdf "$qa/positioned.pdf"
+if ./edit batch input.pdf "0;0" refused.pdf "$qa/positioned.pdf" 2>/dev/null; then exit 1; fi
+test ! -e refused.pdf
 ./edit list imported.pdf > reloaded.json
 ./compose images "$qa/nested.pdf" > images.json
 test "$(plutil -extract pages.0.images.0.height raw images.json)" = 2600
@@ -36,7 +39,7 @@ printf '0 第一章\n' > chapters
 ./compose outline input.pdf chapters book.pdf
 printf '1\n980 700 2\n0 5 5 475 680 1\n1 490 5 475 680 1\n' > plan
 ./compose "$qa/材料.pdf" plan joined.pdf
-for path in omitted.pdf changed.pdf imported.pdf cropped.pdf book.pdf joined.pdf; do
+for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf; do
     "$q" --check "$path" >/dev/null
 done
 echo "PASS  ASan + UBSan on File Toolkit C++ helpers, object ranges, transforms, resource import, images, crop, outline and layout"

@@ -185,3 +185,27 @@ assert "Keep156" in "".join(caption.split())
 assert before.getpixel((800, 460)) == moved.getpixel((620, 460)) == (255, 0, 0)
 assert before.getpixel((620, 460)) == moved.getpixel((800, 460)) != (255, 0, 0)
 print("PASS  native PDF edits, order of substituted text, original colors and isolated movement of images")
+
+# A white heading on navy, and navy table headers on pale blue, in four pages.
+# No change may spill into the interposed identifier or other page furniture.
+source = pdfium.PdfDocument(qa / "材料.pdf")
+batch = pdfium.PdfDocument(qa / "native-batch.pdf")
+strict = PdfReader(qa / "native-batch.pdf", strict=True)
+assert len(source) == len(batch) == len(strict.pages) == 4
+for i in range(len(source)):
+    prior, edited = source[i], batch[i]
+    expected = "".join(prior.get_textpage().get_text_bounded().split()).replace("材料", "物料")
+    assert expected.count("物料") == 2
+    assert "".join(edited.get_textpage().get_text_bounded().split()) == expected
+    updated = unicodedata.normalize("NFKC", "".join(strict.pages[i].extract_text().split()))
+    assert updated.count("物料") == 2 and "材料" not in updated
+    assert not strict.pages[i].images
+    left, right = (p.render(scale=2).to_pil().convert("RGB") for p in (prior,edited))
+    delta = ImageChops.difference(left, right)
+    for r in ((60, 48, 252, 100), (80, 306, 202, 348)):
+        assert delta.crop(r).getbbox() is not None
+        delta.paste((0,0,0),r)
+    assert delta.getbbox() is None, delta.getbbox()
+source.close()
+batch.close()
+print("PASS  eight editable replacements, original text sequence and exact pixels outside their bounds")

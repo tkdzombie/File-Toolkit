@@ -18,6 +18,7 @@ struct PageSearch {
     var cursor = 0
     var current: Hit? { hits.indices.contains(cursor) ? hits[cursor] : nil }
     var needle: String { ChineseText.readable(term.trimmingCharacters(in:.whitespacesAndNewlines)) }
+    var flags: NSString.CompareOptions { exact ? [.literal] : [.caseInsensitive, .widthInsensitive] }
     mutating func clear() { searched = false; cursor = 0; hits = [] }
 
     // Store only geometry and ephemeral page IDs. The query and matches never
@@ -25,7 +26,6 @@ struct PageSearch {
     func locate(in pages: [Sheet], progress: (Int) -> Void) throws -> [Hit] {
         guard !needle.isEmpty else { return [] }
         let snapshot = try InputSnapshot(pages)
-        let flags: NSString.CompareOptions = exact ? [.literal] : [.caseInsensitive, .widthInsensitive]
         var result = [Hit]()
         var document: PDFDocument?
         var url: URL?
@@ -124,12 +124,16 @@ extension Desk {
         find.cursor = (find.cursor + (step % n) + n) % n
         if let hit = find.current { selected = hit.page }
     }
-    func applyFound(_ kind: NoteKind, all: Bool) {
+    func applyFound(_ kind: NoteKind, all: Bool, original:Bool = false) {
         guard busy == nil, tool == .find, let current = find.current,
               [.rewrite,.cover,.highlight].contains(kind) else { return }
         let items = all ? find.hits : [current]
         let text = find.replacement.trimmingCharacters(in:.whitespacesAndNewlines)
         if kind == .rewrite && (text.isEmpty || items.contains(where:\.ocr)) { return }
+        if kind == .rewrite && original {
+            replaceMatches(items,focused:current)
+            return
+        }
         let grouped = Dictionary(grouping:items,by:\.page)
         var edited = pages
         var lastID: UUID?

@@ -27,6 +27,25 @@ struct TextDraft:Identifiable {
     let item:EditableContent.Item
 }
 
+extension Sheet {
+    /// qpdf already applied rotation when it isolated the selected page.
+    /// Keep the original file identity and crop without applying the turns twice.
+    func materialized(at file:URL) throws -> Sheet {
+        guard let stamp = try FileStamp(file), let input = try FileStamp(source), revision?.sameContents(as:input) != false else {
+            throw DeskError("文件已移动，请重新打开。")
+        }
+        var next = Sheet(source:file)
+        next.revision = stamp
+        next.parentSource = fileGroup
+        next.editedIndex = originalIndex
+        next.convertedFrom = convertedFrom ?? (source,input)
+        next.crop = crop
+        next.chapter = chapter
+        next.chapterEdited = chapterEdited
+        return next
+    }
+}
+
 extension Desk {
     func inspectContent(_ page:Sheet) async {
         let key = ContentSession.Key(page)
@@ -101,16 +120,8 @@ extension Desk {
                     try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),
                                                            withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                     let change = try prepare()
-                    let revision = try FileStamp(page.source)
                     try layer.write(change,for:object.id,to:file)
-                    var next = Sheet(source:file)
-                    next.revision = try FileStamp(file)
-                    next.parentSource = page.fileGroup
-                    next.editedIndex = page.originalIndex
-                    next.convertedFrom = page.convertedFrom ?? revision.map { (page.source,$0) }
-                    next.crop = page.crop
-                    next.chapter = page.chapter
-                    next.chapterEdited = page.chapterEdited
+                    let next = try page.materialized(at:file)
                     let content = try EditableContent(next)
                     var session = ContentSession(key:.init(next),layer:content)
                     switch change {

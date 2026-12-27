@@ -291,7 +291,7 @@ struct Inspector: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private var rangeField: some View {
-        field("导出页码") {
+        field(tool == .find ? "查找与导出页码" : "导出页码") {
             TextField("全部，或 1,3-5", text: $desk.options.range).textFieldStyle(.roundedBorder).controlSize(.large)
             HStack(spacing: 13) {
                 Button("全部") { desk.options.range = "" }

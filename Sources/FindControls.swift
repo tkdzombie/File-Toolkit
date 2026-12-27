@@ -3,18 +3,21 @@ import SwiftUI
 struct FindControls: View {
     @EnvironmentObject var desk: Desk
     @LocalState private var action: NoteKind = .highlight
+    @LocalState private var original = true
     @FocusState private var focused: Bool
     var body: some View {
         let find = desk.find
         let mismatch = action == .rewrite && find.replacement.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-        VStack(alignment:.leading,spacing:13) {
+        VStack(alignment:.leading,spacing:10) {
             HStack(spacing:6) {
                 TextField("查找文字",text:$desk.find.term)
                     .focused($focused).onSubmit { if find.current == nil { desk.searchPages() } else { desk.nextHit(1) } }
                 IconButton("magnifyingglass","查找 ⌘F") { desk.searchPages() }.disabled(find.needle.isEmpty)
             }
-            Toggle("区分大小写",isOn:$desk.find.exact)
-            Toggle("强制 OCR",isOn:$desk.find.scan).help("根据预览图重新识别，不读取原文字层")
+            HStack(spacing:10) {
+                Toggle("区分大小写",isOn:$desk.find.exact)
+                Toggle("强制 OCR",isOn:$desk.find.scan).help("根据预览图重新识别，不读取原文字层")
+            }.controlSize(.regular).font(.callout)
             if find.searched {
                 if find.hits.isEmpty {
                     Text("未找到匹配项").font(.callout).foregroundStyle(Color.dim)
@@ -33,18 +36,29 @@ struct FindControls: View {
             }.pickerStyle(.segmented).labelsHidden()
             if action == .rewrite {
                 TextField("替换为",text:$desk.find.replacement)
+                Picker("替换方式",selection:$original) {
+                    Text("改原文").tag(true)
+                    Text("白底替换").tag(false)
+                }.pickerStyle(.segmented).labelsHidden()
+                    .help("改原文后仍可复制文字。白底替换会导出图片型 PDF。")
             }
             HStack {
-                Button { desk.applyFound(action,all:false) } label: { Text("当前").frame(maxWidth:.infinity) }
+                Button { desk.applyFound(action,all:false,original:original) } label: {
+                    Text(action.rawValue + "此处").frame(maxWidth:.infinity)
+                }
                     .disabled(action == .rewrite && find.current?.ocr == true)
-                Button { desk.applyFound(action,all:true) } label: { Text("全部").frame(maxWidth:.infinity) }
+                Button { desk.applyFound(action,all:true,original:original) } label: {
+                    Text("全部" + action.rawValue).frame(maxWidth:.infinity)
+                }
                     .disabled(action == .rewrite && find.hits.contains(where:\.ocr))
             }.disabled(find.hits.isEmpty || mismatch)
             if find.hits.contains(where:\.ocr) {
                 Text("OCR 按整行标记，可能漏识或误识，不支持替换。").font(.caption).foregroundStyle(Color.dim)
             }
-            if action != .highlight || desk.pages.contains(where:\.covered) {
-                Text("替换使用白底。遮盖或替换后导出图片型 PDF，请核对每页。").font(.caption).foregroundStyle(Color.dim)
+            if action == .cover || (action == .rewrite && !original) || desk.pages.contains(where:\.covered) {
+                Text("将导出图片型 PDF，请核对每页。").font(.caption).foregroundStyle(Color.dim)
+            } else if action == .rewrite {
+                Text("保留文字层，长文本会缩小。").font(.caption).foregroundStyle(Color.dim)
             }
             if !desk.pages.allSatisfy(\.notes.isEmpty) {
                 Button("调整标记…") { desk.changeTool(.annotate); desk.brush.kind = .move }

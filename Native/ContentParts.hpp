@@ -4,6 +4,7 @@
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <map>
@@ -12,7 +13,7 @@
 #include <vector>
 
 // Retain original operators, fonts, paths, color profiles and marked content
-// verbatim. Only the one selected paint operation will be changed.
+// verbatim. Only the selected paint operations will be changed.
 namespace content {
 using Object = QPDFObjectHandle;
 using Page = QPDFPageObjectHelper;
@@ -199,14 +200,48 @@ public:
                 << m.a << ' ' << m.b << ' ' << m.c << ' ' << m.d << ' ' << m.e << ' ' << m.f;
         return numbers.str();
     }
-    void insert(size_t index,std::string const& paint) {
+    struct Edit {
+        size_t start,end;
+        std::string value;
+    };
+    Edit insertion(size_t index,std::string const& paint) const {
         auto const& part = parts.at(index);
         size_t point = part.label.end ? std::min(part.label.start,part.before) : part.before;
         // Insert before the old operation, never at end of page. This preserves
         // paint order and text extraction order. New drawing uses PDF user space.
         auto reset = inverse(part.ctm);
-        raw.insert(point," q\n" + precise(reset) + " cm\nBT 0 Tc 0 Tw 100 Tz 0 TL 0 Tr 0 Ts ET\n" +
-                   paint + "\nQ\n");
+        return {point,point," q\n" + precise(reset) + " cm\nBT 0 Tc 0 Tw 100 Tz 0 TL 0 Tr 0 Ts ET\n" +
+                   paint + "\nQ\n"};
+    }
+    // Multiple text operations can have the same BT insertion point. Stage
+    // every change in original coordinates, then rewrite the page only once.
+    void replace(std::vector<std::vector<size_t>> const& groups,std::vector<std::string> const& paint) {
+        require(groups.size()==paint.size());
+        std::vector<Edit> edits;
+        for (size_t i=0;i<groups.size();++i) {
+            auto const& group = groups[i];
+            require(!group.empty());
+            edits.push_back(insertion(group.front(),paint.at(i)));
+            for (auto id: group) {
+                auto const& part = parts.at(id);
+                edits.push_back({part.paint.start,part.paint.end," "});
+                if (part.label.end) edits.push_back({part.label.start,part.label.end," /Span BMC "});
+            }
+        }
+        std::stable_sort(edits.begin(),edits.end(),[](Edit const& a,Edit const& b){
+            return a.start==b.start ? a.end < b.end : a.start < b.start;
+        });
+        std::string output;
+        size_t cursor=0;
+        for (auto const& e: edits) {
+            require(cursor<=e.start && e.start<=e.end && e.end<=raw.size());
+            output.append(raw,cursor,e.start-cursor).append(e.value);
+            require(output.size() < 64000000);
+            cursor=e.end;
+        }
+        output.append(raw,cursor);
+        require(output.size() < 64000000);
+        raw.swap(output);
     }
     void transform(size_t index, QPDFMatrix const& target) {
         auto const& part = parts.at(index);
@@ -241,10 +276,7 @@ public:
     void handleEOF() override { result += original.substr(cursor); }
 };
 
-inline std::string importPaint(QPDF& pdf,Page& page,QPDF& extra) {
-    auto pages = QPDFPageDocumentHelper(extra).getAllPages();
-    require(pages.size() == 1);
-    auto& incoming = pages[0];
+inline std::string importPaint(QPDF& pdf,Page& page,QPDF& extra,Page& incoming) {
     Rename change;
     change.original = data(incoming);
     require(!change.original.empty());

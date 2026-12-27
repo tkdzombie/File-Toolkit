@@ -98,6 +98,7 @@ enum Runner {
             ("rowstack", { try RowStackTests.run() }),
             ("rowpair", { try RowPairTests.run() }),
             ("rowoutput", { try RowOutputTests.run() }),
+            ("rowflow", { try await RowFlowTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

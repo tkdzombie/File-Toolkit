@@ -28,6 +28,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case officeFormat
     case officeSlim
     case officeAssembly
+    case sheetRows
     var id: Self { self }
 
     static let grid: [[Tool]] = [
@@ -105,6 +106,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .officeFormat: return Info("格式互转", "arrow.triangle.2.circlepath", .blue, "按文件批量转换新版、旧版 Office 和 OpenDocument，保留可编辑内容", direct: false)
         case .officeSlim: return Info("文档瘦身","doc.zipper",.green,"压缩 Word、Excel、PPT 中的照片和插图，保留原格式")
         case .officeAssembly: return Info("文档拆合","rectangle.2.swap",.blue,"多份同类文件合并，单份 Word 按章、PPT 按页、Excel 按表拆分")
+        case .sheetRows: return Info("表格汇总","tablecells",.green,"Excel、CSV、TSV 按列合并、分类拆分、匹配或核对差异")
         }
     }
     var title: String { info.title }
@@ -126,12 +128,13 @@ enum Tool: String, CaseIterable, Identifiable {
     var imageOutput: Bool { self == .raster || self == .longImage }
     var perPageOnly: Bool { self == .raster || self == .resize || self == .cutout }
     var printable: Bool { pdfOutput && self != .protect }
-    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .officeSlim, .officeAssembly, .highlights].contains(self) }
-    var readsOfficeDirectly:Bool { self == .extract || self == .officeAssembly }
+    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .officeSlim, .officeAssembly, .sheetRows, .highlights].contains(self) }
+    var readsOfficeDirectly:Bool { self == .extract || self == .officeAssembly || self == .sheetRows }
     var inputTypes: [String] {
         if self == .edit { return ["pdf"] + Self.documents }
         if self == .officeFormat { return Self.office }
         if self == .officeSlim || self == .officeAssembly { return OfficeParts.extensions }
+        if self == .sheetRows { return RowBook.types }
         if self == .extract { return ["pdf"] + OfficeParts.extensions }
         return self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
@@ -154,6 +157,7 @@ enum Tool: String, CaseIterable, Identifiable {
     }
     static func shouldRun(_ request: Tool?, files: [URL]) -> Bool {
         let tool = resolved(request, files: files)
+        if tool == .sheetRows { return Set(files).count>1 }
         if tool == .officeAssembly {
             return Set(files).count>1 && Set(files.map { $0.pathExtension.lowercased() }).count==1
         }

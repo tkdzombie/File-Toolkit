@@ -27,16 +27,17 @@ struct ExportReceipt {
         } else if files.allSatisfy({ Tool.pictures.contains($0.pathExtension.lowercased()) }) {
             next = [.photo,.resize,.cutout,.cards,.scan,.text,.docx,.longImage,.crop,.searchable]
         } else if TextInput.delimited.contains(ext) {
-            next = [.xlsx,.word,.mark,.protect]
+            next = [.xlsx,.sheetRows,.word,.mark,.protect]
         } else if files.allSatisfy({ OfficeParts.extensions.contains($0.pathExtension.lowercased()) }) {
             let arrange:[Tool]=files.allSatisfy({ $0.pathExtension.lowercased()==ext }) ? [.officeAssembly] : []
-            next = [.word]+arrange+[.officeSlim,.officeFormat,.extract,.organize,.raster,.mark,.protect,.text]
+            let rows:[Tool]=files.allSatisfy({ $0.pathExtension.lowercased()=="xlsx" }) ? [.sheetRows]:[]
+            next = [.word]+arrange+rows+[.officeSlim,.officeFormat,.extract,.organize,.raster,.mark,.protect,.text]
         } else if tool == .extract {
             next = []
         } else {
             next = [.word,.organize,.raster,.mark,.protect,.text]
         }
-        suggestions = next.filter { $0 != tool || $0 == .officeAssembly }
+        suggestions = next.filter { $0 != tool || $0 == .officeAssembly || $0 == .sheetRows }
     }
 
     func validate() throws {
@@ -81,7 +82,7 @@ extension Desk {
     var followups: [Tool] { hasPendingEdits ? [] : receipt?.suggestions ?? [] }
     func continueWith(_ mode: Tool) {
         guard canReceive, !hasPendingEdits, busy == nil, let receipt, result == receipt.target else { return }
-        let reassemble=mode == .officeAssembly && tool == .officeAssembly
+        let reassemble=(mode == .officeAssembly || mode == .sheetRows) && tool == mode
         load(receipt.files,as:mode,direct:automatic && !reassemble,continuation:receipt)
     }
 }

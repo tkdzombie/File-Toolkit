@@ -4,9 +4,11 @@ struct RowPick:Identifiable,Equatable {
     let id:Int
     var range:String
     var firstIsHeader=true
+    var included=true
     init(_ grid:RowGrid) {
         id=grid.id
         range=grid.suggested?.ref ?? ""
+        included = !grid.lines.isEmpty
     }
 }
 

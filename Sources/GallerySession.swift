@@ -1,7 +1,10 @@
 import Foundation
 
 extension Sheet {
-    var isOfficePlaceholder:Bool { OfficeParts.extensions.contains(source.pathExtension.lowercased()) }
+    var isOfficePlaceholder:Bool {
+        let ext=source.pathExtension.lowercased()
+        return OfficeParts.extensions.contains(ext) || TextInput.delimited.contains(ext)
+    }
 }
 
 extension MediaSelection {

@@ -149,6 +149,10 @@ final class Desk: ObservableObject {
         didSet { if result != nil && tool == .officeAssembly && oldValue != nil && oldValue?.selected != assemblyInfo?.selected { result=nil } }
     }
     @Published var assemblyIssue:String?
+    @Published var rowWork:RowWorkspace?
+    @Published var rowRequest=UUID()
+    @Published var rowsIssue:String?
+    var restoreRows:RowPlan?
     @Published var assemblyProof:AssemblyProof?
     var previousAssembly:AssemblyInfo?
     var previousMedia:MediaSelection.Saved?
@@ -263,6 +267,7 @@ final class Desk: ObservableObject {
             if oldValue == .highlights && tool != oldValue { reviewIndex=nil }
             if oldValue == .extract && tool != oldValue { clearMedia() }
             if oldValue == .officeAssembly && tool != oldValue { clearAssembly(); previousAssembly=nil }
+            if oldValue == .sheetRows && tool != oldValue { clearRows() }
         }
     }
     @Published var overview = false { didSet { if overview { clearSelection() } } }
@@ -274,6 +279,7 @@ final class Desk: ObservableObject {
             reviewPagesToken=UUID()
             if tool == .extract { clearMedia() }
             if tool == .officeAssembly { clearAssembly() }
+            if tool == .sheetRows { clearRows() }
             if reviewIndex != nil { reviewIndex=nil }
             if compressed != nil { compressed = nil }
             if find.searched { find.clear() }
@@ -294,6 +300,7 @@ final class Desk: ObservableObject {
             if options.range != oldValue.range, find.searched { find.clear() }
             if tool == .extract && options.range != oldValue.range { clearMedia() }
             if tool == .officeAssembly && (options.assembly.layout != oldValue.assembly.layout || options.range != oldValue.range) { clearAssembly() }
+            if tool == .sheetRows && options.range != oldValue.range { clearRows() }
         }
     }
     @Published var busy: String?
@@ -320,6 +327,7 @@ final class Desk: ObservableObject {
         let selected: UUID?
         let range: String
         let anchor: UUID?
+        var rows:RowPlan?=nil
     }
     private static func newTemp() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
@@ -491,6 +499,9 @@ final class Desk: ObservableObject {
         let starting = tool == nil || replacing
         let target = starting ? mode : tool
         let knownFiles=target?.readsOfficeDirectly==true && !starting ? Set(pages.map(original)) : []
+        let rowPages=target == .sheetRows && !starting ? pages:[]
+        let rowOrigins=target == .sheetRows && !starting ? originals:[:]
+        let rowPlan=target == .sheetRows && !starting ? rowWork?.plan:nil
         let canUseOriginals = direct && starting
         let generation = stopGeneration
         directPending = direct && starting
@@ -514,18 +525,28 @@ final class Desk: ObservableObject {
             }
             do {
                 guard generation == stopGeneration else { throw CancellationError() }
-                let (imported, files) = try await background {
+                let (imported, files, preparedRows) = try await background { () throws -> (Imported,[URL],RowWorkspace?) in
                     do {
                         try continuation?.validate()
                         let files = try Imported.expand(urls, as: target).filter { !knownFiles.contains($0) }
                         guard !files.isEmpty else { throw DeskError("这些文件已经在列表里。") }
+                        if target == .sheetRows {
+                            update("正在读取表格…")
+                            let imported=try Imported.rowOriginals(files)
+                            let task=ExportJob(pages:rowPages+imported.pages,tool:.sheetRows,options:ExportOptions(),
+                                               originals:rowOrigins.merging(imported.originals) { _,new in new })
+                            let work=try RowWorkspace(task,restoring:rowPlan)
+                            try continuation?.validate()
+                            try Task.checkCancellation()
+                            return (imported,files,work)
+                        }
                         if target == .officeAssembly { try OfficeAssembly.validateTypes(Array(knownFiles)+files) }
                         let fastOffice = canUseOriginals && Tool.resolved(target,files:files) == .officeSlim
                         let imported = try fastOffice ? Imported.officeOriginals(files) :
                             Imported.read(files, in:stage,rawOffice:target?.readsOfficeDirectly==true,update:update)
                         try continuation?.validate()
                         try Task.checkCancellation()
-                        return (imported, files)
+                        return (imported, files,nil)
                     } catch {
                         try? FileManager.default.removeItem(at:stage)
                         throw error
@@ -557,6 +578,11 @@ final class Desk: ObservableObject {
                 }
                 zoom = 1
                 result = nil
+                if let preparedRows {
+                    rowRequest=UUID()
+                    rowWork=preparedRows
+                    if !preparedRows.automatic { return }
+                }
                 let saved = presets[requested] != nil && !(requested == .organize && files.count == 1)
                 if direct && starting && (saved || Tool.shouldRun(target, files: files)) {
                     let task = try job()
@@ -581,7 +607,7 @@ final class Desk: ObservableObject {
         result = nil
     }
     private var snapshot: Snapshot {
-        Snapshot(pages: pages, selected: selected, range: options.range, anchor: rangeAnchor)
+        Snapshot(pages:pages,selected:selected,range:options.range,anchor:rangeAnchor,rows:rowWork?.plan)
     }
     func undo() {
         guard busy == nil, let state = history.popLast() else { return }
@@ -598,6 +624,7 @@ final class Desk: ObservableObject {
         selected = state.selected
         options.range = state.range
         rangeAnchor = state.anchor
+        if tool == .sheetRows { restoreRows=state.rows }
         if let tool, !modes.contains(tool) { changeTool(.organize) }
         cropEdit = nil
         result = nil
@@ -688,6 +715,10 @@ final class Desk: ObservableObject {
         if job.tool == .split { _ = try job.splitGroups() }
         if job.tool == .officeFormat { try job.validateOffice() }
         if job.tool == .officeSlim { try job.validateSlim() }
+        if job.tool == .sheetRows {
+            guard let rowWork else { throw DeskError(rowsIssue ?? "正在读取表格，请稍候。") }
+            job.rowExport=try RowExport(rowWork)
+        }
         if job.tool == .officeAssembly {
             _=try job.assemblySources()
             if job.splitsOffice {
@@ -728,6 +759,7 @@ final class Desk: ObservableObject {
                 panel.canCreateDirectories = true
                 if job.sizedParts { panel.message = "将新建文件夹，每份不超过 \(job.options.splitLimitKB) KB。" }
                 else if let parts=job.assembly { panel.message="将在所选位置新建文件夹，保存 \(parts.selected.count) 个文件。" }
+                else if let rows=job.rowExport { panel.message="将在所选位置新建文件夹，保存 \(rows.report.sheets.count) 个工作簿。" }
                 else { panel.message = job.tool == .extract ? "将在所选位置新建文件夹保存图片。" : "将在所选位置新建文件夹，保存 \(groups.count) 个文件。" }
                 panel.prompt = "导出到这里"
                 panel.beginSheetModal(for: window) { [weak self] response in
@@ -805,6 +837,7 @@ final class Desk: ObservableObject {
             let bytes = ExportJob.bytes(target)
             let format: (Int64) -> String = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
             var info = target.hasDirectoryPath ? "\(count) 个文件" : format(bytes)
+            if let rows=job.rowExport { info="\(rows.report.count) 行 · "+info }
             if job.tool == .compress, count == 1 {
                 let old = job.inputBytes
                 info = old == bytes ? "已是较小版本" : "\(format(old)) → \(format(bytes))"

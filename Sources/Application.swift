@@ -145,7 +145,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if item.action == #selector(redoPage) { return !desk.future.isEmpty || window.firstResponder is NSTextView }
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
             || item.action == #selector(makeCode) { return true }
-        if desk.tool == .officeAssembly {
+        if desk.tool == .officeAssembly || desk.tool == .sheetRows {
             if item.action == #selector(runQuick) || item.action == #selector(exportFile) {
                 return !desk.home && (try? desk.job()) != nil
             }

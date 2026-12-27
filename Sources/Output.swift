@@ -139,12 +139,14 @@ struct ExportJob {
     var compressed: CompressionPreview?
     var media: MediaSelection?
     var assembly:AssemblyInfo?
+    var rowExport:RowExport?
     var tableRows = [UUID:[[String]]]()
     var areaPageNumber:Int?
 
     var suffix: String {
         switch tool {
         case .docx, .xlsx, .pptx, .csv, .html, .rtf: return tool.rawValue
+        case .sheetRows: return "xlsx"
         case .officeFormat,.officeSlim,.officeAssembly:
             return pages.first.flatMap { officeOutput($0)?.rawValue } ?? "Office"
         case .markdown: return "md"
@@ -159,7 +161,7 @@ struct ExportJob {
         }
     }
     var sizedParts:Bool { tool == .split && options.splitMode == .bytes }
-    var producesFolder: Bool { tool == .extract || splitsOffice || sizedParts || groups.count > 1 }
+    var producesFolder: Bool { tool == .extract || splitsOffice || separateRows || sizedParts || groups.count > 1 }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
     var bySource: [[Sheet]] {
@@ -174,7 +176,7 @@ struct ExportJob {
     var groups: [[Sheet]] {
         guard !pages.isEmpty else { return [] }
         if tool.composite { return options.grouping == .perSource ? bySource : [pages] }
-        if tool.comparison || tool == .highlights || tool == .officeAssembly { return [pages] }
+        if tool.comparison || tool == .highlights || tool == .officeAssembly || tool == .sheetRows { return [pages] }
         if tool == .split { return (try? splitGroups()) ?? [] }
         if tool == .officeFormat || tool == .officeSlim { return bySource }
         if tool.perPageOnly || options.grouping == .perPage { return pages.map { [$0] } }
@@ -189,6 +191,7 @@ struct ExportJob {
         let page = String(format: "%03d", number + 1)
         let label: String
         if tool == .compare { label = stem + "-文字比对" }
+        else if tool == .sheetRows { label=stem+"-"+(rowExport?.mode.rawValue ?? "汇总") }
         else if tool == .officeAssembly { label=stem+"-合并" }
         else if tool == .highlights { label = stem + "-重点" }
         else if tool == .visual { label = stem + "-页面比对" }
@@ -254,7 +257,7 @@ struct ExportJob {
         if let deliveryIssue { throw DeskError(deliveryIssue) }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
         let fm = FileManager.default
-        let folder = tool == .extract || splitsOffice || sizedParts || batches.count > 1
+        let folder = producesFolder
         var inputs = Set(originals.values)
         for page in pages {
             inputs.insert(page.source)
@@ -268,6 +271,19 @@ struct ExportJob {
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("results", isDirectory: true)
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        if tool == .sheetRows {
+            guard let rowExport else { throw DeskError("请先预览表格结果。") }
+            let names=try rowExport.save(self,into:output,progress:progress)
+            try snapshot.validate()
+            try Task.checkCancellation()
+            if separateRows {
+                let stem=original(pages[0]).deletingPathExtension().lastPathComponent
+                let url=try location.publish(output,folderName:OfficeAssembly.safeName(stem)+"-"+rowExport.mode.rawValue)
+                ordered(names)
+                return url
+            }
+            return try location.publish(output.appendingPathComponent(names[0]),folderName:tool.title)
+        }
         if tool == .officeAssembly {
             let sources=try assemblySources()
             if splitsOffice {
@@ -439,7 +455,7 @@ extension ExportJob {
         guard FileManager.default.isWritableFile(atPath: directory.path) else {
             throw DeskError("无法写入“\(directory.lastPathComponent)”。请改选保存位置。")
         }
-        if tool == .extract || splitsOffice || sizedParts || batches.count > 1 { return directory }
+        if producesFolder { return directory }
         return Self.available(in: directory, name: name(first, number: 0))
     }
 

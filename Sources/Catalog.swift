@@ -8,7 +8,7 @@ enum ToolGroup: String, CaseIterable, Identifiable {
         case .common: return Tool.grid.flatMap { $0 }
         case .pdf: return [.organize, .edit, .split, .crop, .join, .layout, .slice, .compress, .mark, .searchable, .protect, .extract, .annotate, .redact]
         case .convert: return [.word, .photo, .docx, .xlsx, .pptx, .raster, .longImage, .text, .csv, .markdown, .html, .rtf, .officeFormat, .officeSlim]
-        case .office: return [.officeAssembly, .officeSlim, .officeFormat, .word, .extract, .docx, .xlsx, .pptx, .compare, .visual]
+        case .office: return [.officeAssembly, .sheetRows, .officeSlim, .officeFormat, .word, .extract, .docx, .xlsx, .pptx, .compare, .visual]
         case .review: return [.edit, .find, .compare, .visual, .form, .annotate, .highlights, .redact, .outline, .mark, .protect, .clean, .searchable]
         case .image: return [.photo, .scan, .resize, .cutout, .cards, .raster, .longImage, .crop, .extract, .text, .searchable, .docx, .xlsx, .codes]
         }
@@ -56,6 +56,9 @@ extension Tool {
         case .docx: return ["识别文档", "图片转word"]
         case .officeFormat: return ["doc转docx","xls转xlsx","ppt转pptx","docx转doc","xlsx转xls","pptx转ppt","odt","ods","odp","Office","批量改格式"]
         case .officeSlim: return ["Word压缩","压缩Word","Excel压缩","压缩Excel","PPT压缩","压缩PPT","Office压缩","压缩文档","文件瘦身","图片压缩","压缩插图","docx压缩","xlsx压缩","pptx压缩"]
+        case .sheetRows: return ["Excel汇总","汇总Excel","工作表汇总","按列拆分","按行拆分","表格分类","分类分发","按部门拆分",
+                                 "VLOOKUP","XLOOKUP","两表匹配","数据匹配","表格匹配","按列合并","合并明细","表格核对",
+                                 "核对差异","对账","Excel对比","Excel去重","清单去重","CSV合并","合并CSV","合并TSV","明细汇总"]
         case .officeAssembly:
             var aliases=["按标题拆分","批量分表","按章节拆分","合并工作簿"]
             for name in ["Word","Excel","PPT","Office","docx","xlsx","pptx","文档","表格","幻灯片","工作表"] {

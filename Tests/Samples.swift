@@ -1,0 +1,179 @@
+import AppKit
+import CoreText
+import PDFKit
+
+/// Fresh, synthetic acceptance samples for independent readers and manual UI runs.
+enum Samples {
+    static func run() throws {
+        guard ProcessInfo.processInfo.environment["TOOLKIT_SAMPLES"] == "1" else { return }
+        let fm = FileManager.default
+        let build = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(".build", isDirectory: true)
+        let directory = build.appendingPathComponent("qa-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
+        let sourceFiles = try TestFiles()
+        defer { sourceFiles.clean() }
+        let (_,converted) = try NativeOfficeTests.create(sourceFiles)
+        for ext in ["docx","xlsx","pptx"] {
+            try fm.copyItem(at:converted.appendingPathComponent("测试." + ext),to:file("native." + ext))
+        }
+        for ext in ["odt","ods","odp"] {
+            try fm.copyItem(at:sourceFiles("测试." + ext),to:file("input." + ext))
+        }
+        let input = file("材料.pdf")
+        var box = CGRect(x: 0, y: 0, width: 480, height: 640)
+        let ctx = CGContext(input as CFURL, mediaBox: &box, nil)!
+        let navy = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.27, alpha: 1)
+        let blue = NSColor(srgbRed: 0.24, green: 0.29, blue: 0.74, alpha: 1)
+        let soft = NSColor(srgbRed: 0.91, green: 0.93, blue: 0.96, alpha: 1)
+        func rect(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ color: NSColor) {
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(CGRect(x:x,y:y,width:width,height:height))
+        }
+        func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor) {
+            ctx.textPosition = CGPoint(x:x,y:y)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                .font: NSFont(name: "PingFangSC-Regular", size: size)!,
+                .foregroundColor: color
+            ])), ctx)
+        }
+        for i in 1...4 {
+            ctx.beginPDFPage(nil)
+            rect(0, 567, 480, 73, navy)
+            line("材料清单", 32, 595, 23, .white)
+            line("第 \(i) 页", 393, 595, 15, .white)
+            line("内部编号", 32, 526, 13, navy)
+            line("PRIVATE-\(i)82", 122, 526, 14, blue)
+            line("版本  03", 372, 526, 14, navy)
+            rect(32, 456, 416, 39, soft)
+            for (x, text) in [(CGFloat(42), "材料名称"),(210,"数量"),(355,"单位")] { line(text, x, 470, 14, navy) }
+            for (row, value) in ["文件夹", "牛皮纸袋", "标签纸", "资料盒"].enumerated() {
+                let y = 422 - CGFloat(row) * 46
+                line(value, 42, y, 15, navy)
+                line(String(i*100+row*3+2), 210, y, 15, navy)
+                line(["个","只","张","个"][row],355,y,15,navy)
+                rect(32, y-14, 416, 1, soft)
+            }
+            line("经办人", 32, 180, 13, navy)
+            rect(95, 175, 120, 1, soft)
+            line("日期", 255, 180, 13, navy)
+            rect(300, 175, 148, 1, soft)
+            line("FILE TOOLKIT    /    TEST", 32, 45, 10, blue)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        let pages = try PDFEngine.load(input)
+        let editor = try EditableContent(pages[0])
+        guard let title = editor.items.first(where:{$0.text == "材料清单"}),
+              let cell = editor.items.first(where:{$0.text == "文件夹"}) else {
+            throw DeskError("编辑测试样本缺少标题或单元格")
+        }
+        try editor.write(.text("采购明细",.original),for:title.id,to:file("native-title.pdf"))
+        try editor.write(.text("档案袋",.blue),for:cell.id,to:file("native-cell.pdf"))
+        let paste = file("native-picture.pdf")
+        try ContentEditingTests.sample(paste)
+        let withImage = try EditableContent(Sheet(source:paste))
+        guard let logo = withImage.items.first(where:{$0.text == nil}) else { throw DeskError("未找到编辑用图像") }
+        try withImage.write(.transform(dx:-50/520.0,dy:18/390.0,scale:1,turns:0),for:logo.id,to:file("native-moved.pdf"))
+        func save(_ tool: Tool, _ name: String, _ sheets: [Sheet], _ options: ExportOptions = ExportOptions()) throws {
+            let job = ExportJob(pages: sheets, tool: tool, options: options, originals: [:])
+            _ = try job.execute(to: file(name)) { _, _ in }
+        }
+        var opts = ExportOptions()
+        var chapters = pages
+        chapters[0].chapter = "说明 A"
+        chapters[2].chapter = "第二部分 🗂"
+        try save(.outline,"chapters.pdf",chapters)
+        try "第 1 页 文件夹 牛皮纸袋 日期 经办人".write(to:file("汉字.txt"),atomically:true,encoding:.utf8)
+        try TextInput.convert(file("汉字.txt"),to:file("characters.pdf"))
+        try save(.visual,"visual.pdf",[pages[0],pages[2]])
+        try FormTests.sample(file("form.pdf"))
+        var form = try FormDraft.read(PDFEngine.load(file("form.pdf")))
+        form.values["Name"] = "测试中文 Sample"
+        form.values["Room"] = "B"
+        form.values["Copy"] = "Yes"
+        form.values["City"] = "Shanghai"
+        try form.write(to:file("filled.pdf"))
+        try FormDraft.flatten(file("filled.pdf"),to:file("flattened.pdf"))
+        try save(.compare,"comparison.html",[pages[0],pages[2]])
+        let found = try PageSearch(term:"PRIVATE-182").locate(in:pages) { _ in }
+        try expect(found.count == 1,"搜索被遮盖的测试标记")
+        var searchHit = pages[0]
+        searchHit.notes = [PageNote(kind:.cover,box:found[0].box.insetBy(dx:-0.003,dy:-0.003))]
+        try save(.find,"search-cover.pdf",[searchHit])
+        opts.layout.pattern = .four
+        opts.layout.border = true
+        try save(.layout, "layout.pdf", pages, opts)
+        opts.layout.pattern = .booklet
+        try save(.layout, "booklet.pdf", pages, opts)
+        try save(.slice, "divided.pdf", pages, opts)
+        opts.mark.text = "仅供审阅"
+        opts.mark.numbered = true
+        try save(.mark, "marked.pdf", pages, opts)
+        var record = pages[0]
+        record.notes = [
+            PageNote(kind:.text, box: CGRect(x: 0.23,y: 0.68,width: 0.16,height: 0.035), color: .blue, value: "样本签注"),
+            PageNote(kind:.highlight, box: CGRect(x: 0.08,y: 0.31,width: 0.11,height: 0.044), color:.gold),
+            PageNote(kind:.tick, box: CGRect(x: 0.82,y: 0.392,width: 0.04,height: 0.035), color: .red)
+        ]
+        try save(.annotate, "notes.pdf", [record])
+        record.notes.append(PageNote(kind:.cover, box: CGRect(x: 0.24,y: 0.14,width: 0.28,height: 0.06)))
+        try save(.redact, "covered.pdf", [record])
+        record.rotateClockwise()
+        try save(.redact, "rotated-cover.pdf", [record])
+        try save(.join, "joined.pdf", Array(pages.prefix(2)))
+        var trim = pages[0]
+        trim.crop = CGRect(x:0.125,y:0.25,width:0.75,height:0.625)
+        try save(.crop,"clip-vector.pdf",[trim])
+        var pixels = ExportOptions()
+        pixels.clipToPixels = true
+        try save(.crop,"clip-pixels.pdf",[trim],pixels)
+        EffectsTests.fixture(file("lecture.pdf"),image:true)
+        try save(.join,"stack.pdf",PDFEngine.load(file("lecture.pdf")))
+        let stack = try PDFEngine.load(file("stack.pdf"))[0]
+        try save(.layout,"nested.pdf",[stack,stack.duplicate()])
+        var budget = ExportOptions()
+        budget.compression = 3
+        budget.pdfLimitKB = 125
+        try save(.compress,"nested-compressed.pdf",PDFEngine.load(file("nested.pdf")),budget)
+        try save(.docx, "table.docx", pages)
+        var positional = ExportOptions()
+        positional.wordLayout = .boxes
+        try save(.docx,"positioned.docx",Array(pages.prefix(2)),positional)
+        try WordConverter.convert(file("positioned.docx"),to:file("positioned.pdf"))
+        try save(.xlsx, "table.xlsx", pages)
+        opts.numericCells = true
+        try save(.xlsx, "numbers.xlsx", pages, opts)
+        let holes = try TestFiles()
+        defer { holes.clean() }
+        try save(.xlsx, "holes.xlsx", [TableTests.sample(holes)], opts)
+        var collect = ExportOptions()
+        collect.numericCells = true
+        collect.worksheets.combine = true
+        collect.worksheets.skipRepeatedHeader = true
+        try save(.xlsx,"combined.xlsx",WorksheetTests.sample(holes),collect)
+        try TableVisionTests.sample(file("grid.png"))
+        try save(.pptx, "slides.pptx", pages)
+        opts.editableSlides = true
+        var rotated = pages[1]
+        rotated.rotateClockwise()
+        try save(.pptx, "editable.pptx", [pages[0], rotated], opts)
+        try WordConverter.convert(file("editable.pptx"), to: file("editable.pdf"))
+        let photo = try ScanTests.photo(file("scan-test.png"))
+        opts.scan.searchable = true
+        try save(.scan, "scan.pdf", [photo], opts)
+        opts.scan.searchable = false
+        opts.scan.style = .mono
+        try save(.scan, "mono.pdf", [photo], opts)
+        let drawing = try CutoutTests.sample(file("object.png"))
+        try save(.cutout, "object-alpha.png", [drawing], opts)
+        opts.cards.template = .inch
+        opts.cards.stock = .fourBySix
+        opts.cards.replaceBackground = .blue
+        try save(.cards, "prints.pdf", [drawing], opts)
+        opts.photo.limitKB = 22
+        try save(.resize, "compressed.jpg", [try PictureTests.sample(file("color.png"))], opts)
+        try directory.path.write(to: build.appendingPathComponent("current-qa"), atomically: true, encoding: .utf8)
+        print("OK  generated samples \(directory.lastPathComponent)")
+    }
+}

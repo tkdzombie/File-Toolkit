@@ -1,0 +1,731 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Imported {
+    var pages = [Sheet]()
+    var originals = [URL: URL]()
+    static func expand(_ entries: [URL], as target: Tool?) throws -> [URL] {
+        let types = Set(target?.inputTypes ?? Tool.allExtensions)
+        var result = [URL]()
+        for item in entries {
+            try Task.checkCancellation()
+            guard item.isFileURL else { throw DeskError("请拖入本机文件。") }
+            if try FileStamp(item)?.directory == true {
+                let items = try FileManager.default.contentsOfDirectory(at: item, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+                let supported = try items.filter { url in
+                    try Task.checkCancellation()
+                    guard types.contains(url.pathExtension.lowercased()), !url.lastPathComponent.hasPrefix("~$") else { return false }
+                    return try FileStamp(url)?.regular == true
+                }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                guard !supported.isEmpty else { throw DeskError("“\(item.lastPathComponent)”中没有可用文件。只读取当前层，不包含子文件夹。") }
+                result.append(contentsOf: supported)
+            } else {
+                guard types.contains(item.pathExtension.lowercased()) else {
+                    throw DeskError("当前工具不支持“\(item.lastPathComponent)”。请检查文件类型。")
+                }
+                result.append(item)
+            }
+        }
+        return result
+    }
+    static func read(_ files: [URL], in temp: URL, update: (String) -> Void) throws -> Imported {
+        var result = Imported()
+        let fm = FileManager.default
+        var staged = [Int: URL]()
+        var prepared: [Int: FileStamp] = [:]
+        var completed = false
+        defer { if !completed { for file in staged.values { try? fm.removeItem(at: file) } } }
+        for (n, file) in files.enumerated() {
+            try Task.checkCancellation()
+            guard file.isFileURL, Tool.allExtensions.contains(file.pathExtension.lowercased()),
+                  try FileStamp(file)?.regular == true else {
+                throw DeskError("无法导入“\(file.lastPathComponent)”。请选择 PDF、Office 文档或图片。")
+            }
+            let ext = file.pathExtension.lowercased()
+            let word = Tool.documents.contains(ext)
+            let label = word ? "正在转换" : "正在读取文件"
+            if staged[n] == nil { update("\(label)  \(n+1) / \(files.count)\n\(file.lastPathComponent)") }
+            var source = file
+            var table: [[String]]?
+            if word {
+                try fm.createDirectory(at: temp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                if Tool.office.contains(ext) && staged[n] == nil {
+                    var jobs = [WordConverter.Conversion]()
+                    for index in n..<min(n + 12, files.count) {
+                        let document = files[index]
+                        guard Tool.office.contains(document.pathExtension.lowercased()) else { break }
+                        let target = temp.appendingPathComponent(UUID().uuidString + ".pdf")
+                        jobs.append(.init(source: document, target: target))
+                        staged[index] = target
+                        prepared[index] = try FileStamp(document)
+                    }
+                    if jobs.count > 1 { update("正在批量转换  \(n+1)–\(n+jobs.count) / \(files.count)") }
+                    try WordConverter.convert(jobs)
+                }
+                source = staged[n] ?? temp.appendingPathComponent(UUID().uuidString + ".pdf")
+                staged[n] = source
+                if prepared[n] == nil { prepared[n] = try FileStamp(file) }
+                if TextInput.types.contains(ext) { try TextInput.convert(file, to: source) }
+                else if TextInput.delimited.contains(ext) {
+                    let cells = try TextInput.table(file)
+                    let preview = temp.appendingPathComponent(UUID().uuidString + ".xlsx")
+                    defer { try? fm.removeItem(at: preview) }
+                    try OfficeWriter.workbook([cells], to: preview)
+                    try WordConverter.convert(preview, to: source)
+                    table = cells
+                }
+            }
+            result.originals[source] = file
+            let revision = try FileStamp(source)
+            var loaded = try autoreleasepool { try PDFEngine.load(source) }
+            guard let revision, try revision.sameContents(as: FileStamp(source)) else { throw DeskError("读取时文件发生变化，请重新导入。") }
+            if let original = prepared[n], try !original.sameContents(as: FileStamp(file)) {
+                throw DeskError("原件在转换时发生变化，请重新导入。")
+            }
+            for i in loaded.indices {
+                loaded[i].revision = revision
+                loaded[i].sourcePageCount = loaded.count
+                if let stamp = prepared[n] { loaded[i].convertedFrom = (file, stamp) }
+            }
+            guard !loaded.isEmpty else { throw DeskError("“\(file.lastPathComponent)”没有可用的页面。") }
+            loaded[0].table = table
+            result.pages += loaded
+        }
+        completed = true
+        return result
+    }
+}
+
+@MainActor
+final class Desk: ObservableObject {
+    private let presetStore:UserDefaults
+    @Published private(set) var presets: [Tool:DragPreset]
+    init(presetStore: UserDefaults = .standard) {
+        self.presetStore = presetStore
+        presets = DragPreset.fetch(from:presetStore)
+    }
+    func savePreset() {
+        guard let tool, let value = DragPreset.capture(tool,options),
+              let data = try? JSONEncoder().encode(value) else { return }
+        presetStore.set(data,forKey:DragPreset.key(tool))
+        presets[tool] = value
+        toast("已记住「\(tool.title)」的拖入设置")
+    }
+    func clearPreset(_ tool: Tool) {
+        presetStore.removeObject(forKey:DragPreset.key(tool))
+        presets[tool] = nil
+        toast("已清除拖入设置")
+    }
+    @Published var searchPresented = false
+    @Published var find = PageSearch()
+    @Published var focusSearch = UUID()
+    @Published var proof: Proof?
+    var pendingProof: UUID?
+    @Published var compressed: CompressionPreview?
+    @Published var showOriginal = false
+    @Published var review: TextComparison?
+    @Published var form: FormDraft?
+    @Published var content: ContentSession?
+    @Published var editText: TextDraft?
+    @Published var showEditableBounds = false
+    @Published var formProblem: String?
+    @Published var codeMaker = false
+    var formFilled: Bool { pages.first?.parentSource == nil && pages.first?.convertedFrom?.0.pathExtension.lowercased() == "pdf" }
+    var chosenTool: Tool?
+    @Published var group: ToolGroup = .common
+    @Published var brush = NoteBrush()
+    @Published var activeNote: UUID?
+    @Published var adjustingScan = false
+    @Published var maskBrush = MaskBrush()
+    @Published private(set) var pinned = (UserDefaults.standard.stringArray(forKey: "pinned") ?? []).compactMap(Tool.init(rawValue:))
+    func togglePin(_ item: Tool) {
+        if pinned.contains(item) { pinned.removeAll { $0 == item } }
+        else {
+            pinned.insert(item, at: 0)
+            pinned = Array(pinned.prefix(14))
+            toast("已固定到常用")
+        }
+        UserDefaults.standard.set(pinned.map(\.rawValue), forKey: "pinned")
+    }
+    @Published var automatic = UserDefaults.standard.object(forKey: "automatic") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(automatic, forKey: "automatic") }
+    }
+    @Published var folderPath = UserDefaults.standard.string(forKey: "folderPath") ?? "" {
+        didSet { UserDefaults.standard.set(folderPath, forKey: "folderPath") }
+    }
+    @Published var quickResult = false
+    struct Request {
+        enum Input { case files([URL]), providers(Task<[URL],Error>) }
+        let input:Input
+        let mode: Tool?
+    }
+    @Published private(set) var pending: [Request] = []
+    @Published private(set) var recent: [URL] = []
+    var canReceive: Bool {
+        proof == nil && pendingProof == nil && editText == nil && review == nil && form == nil && !codeMaker && !searchPresented && !help && !confirmReset
+            && error == nil && (busy == nil || (directPending && automatic))
+    }
+    private var stopGeneration = 0
+    func clearRecent() { recent = [] }
+    func cancelAll() {
+        for request in pending {
+            if case let .providers(task) = request.input { task.cancel() }
+        }
+        pending.removeAll()
+        stopGeneration &+= 1
+        cancel()
+    }
+    func resumeQueue() {
+        guard busy == nil, home, error == nil, !pending.isEmpty else { return }
+        let request = pending.removeFirst()
+        accept(request)
+    }
+    @Published var resultDetail = ""
+    @Published var directPending = false
+    var home: Bool { tool == nil || quickResult || directPending }
+    @Published private(set) var canCancel = false
+    private var cancelWorker: (() -> Void)?
+    func cancel() {
+        guard canCancel else { return }
+        canCancel = false
+        busy = "正在停止…"
+        cancelWorker?()
+    }
+    func background<T>(publishes: Bool = false, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        let worker = Task.detached(priority: .userInitiated) { try await operation() }
+        canCancel = true
+        cancelWorker = { worker.cancel() }
+        defer { canCancel = false; cancelWorker = nil }
+        let outcome = await worker.result
+        // An uncooperative reader may finish between the last button press and
+        // this actor resuming. For a real export, the point of no return is the
+        // atomic rename, so report a successful publication even in that race.
+        if !canCancel && !publishes { throw CancellationError() }
+        return try outcome.get()
+    }
+    var directory: URL {
+        if !folderPath.isEmpty { return URL(fileURLWithPath: folderPath, isDirectory: true) }
+        if let chainParent { return chainParent }
+        if let first = pages.first {
+            let file = original(first)
+            if !file.path.hasPrefix(temp.path + "/") { return file.deletingLastPathComponent() }
+        }
+        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+    }
+    var directoryTitle: String {
+        if !folderPath.isEmpty { return directory.lastPathComponent }
+        if let first = pages.first, original(first).path.hasPrefix(temp.path + "/") { return "下载" }
+        return "原文件夹"
+    }
+    @Published var tool: Tool?
+    @Published var overview = false
+    @Published var proofIndex: Int?
+    @Published var pages = [Sheet]() {
+        didSet {
+            if compressed != nil { compressed = nil }
+            if find.searched { find.clear() }
+            if proofIndex != nil { proofIndex = nil }
+        }
+    }
+    @Published var selected: UUID? {
+        didSet { if proofIndex != nil { proofIndex = nil } }
+    }
+    @Published var options = ExportOptions() {
+        didSet {
+            if compressed != nil && options != oldValue { compressed = nil }
+            if proofIndex != nil && options != oldValue { proofIndex = nil }
+            if options != oldValue, result != nil { result = nil }
+            if options.range != oldValue.range, find.searched { find.clear() }
+        }
+    }
+    @Published var busy: String?
+    @Published var error: String?
+    private(set) var receipt: ExportReceipt?
+    private var chainParent: URL?
+    @Published var result: URL? { didSet { if result == nil { receipt = nil } } }
+    @Published var help = false
+    @Published var confirmReset = false
+    @Published var history = [Snapshot]()
+    @Published var future = [Snapshot]()
+    var rangeAnchor: UUID?
+    @Published var zoom: CGFloat = 1
+    @Published var hint: String?
+    private(set) var originals = [URL: URL]()
+    private var cropEdit: (id: UUID, time: Date)?
+    private(set) var temp = Desk.newTemp()
+    private var hintID = UUID()
+    weak var window: NSWindow?
+    struct Snapshot {
+        let pages: [Sheet]
+        let selected: UUID?
+        let range: String
+        let anchor: UUID?
+    }
+    private static func newTemp() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
+    }
+    func cleanup() { compressed = nil; try? FileManager.default.removeItem(at: temp) }
+    var index: Int { pages.firstIndex { $0.id == selected } ?? 0 }
+    var current: Sheet? { pages.isEmpty ? nil : pages[index] }
+    var hasImages: Bool { pages.contains(where: \.isPicture) }
+    var hasWord: Bool { pages.contains { Tool.documents.contains(original($0).pathExtension.lowercased()) } }
+    func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
+    var sourceCount: Int { Set(pages.map(\.fileGroup)).count }
+    var modes: [Tool] {
+        Tool.allCases.filter { $0 != (hasImages && !hasWord ? .word : .photo) }
+    }
+    func requestHome() {
+        guard busy == nil, tool != nil else { return }
+        if !history.isEmpty && result == nil { confirmReset = true }
+        else { reset(); resumeQueue() }
+    }
+    func reset() {
+        overview = false
+        cleanup()
+        temp = Desk.newTemp()
+        quickResult = false
+        chainParent = nil
+        resultDetail = ""
+        tool = nil
+        pendingProof = nil
+        proof = nil
+        review = nil
+        form = nil
+        content = nil
+        editText = nil
+        formProblem = nil
+        find = PageSearch()
+        brush = NoteBrush()
+        adjustingScan = false
+        activeNote = nil
+        options = ExportOptions()
+        pages = []
+        selected = nil
+        history = []
+        future = []
+        rangeAnchor = nil
+        cropEdit = nil
+        originals = [:]
+        result = nil
+        zoom = 1
+        hint = nil
+    }
+    func changeTool(_ value: Tool) {
+        overview = false
+        if value == tool { return }
+        content = nil
+        editText = nil
+        compressed = nil
+        proofIndex = nil
+        if tool == .find { find.clear() }
+        if tool == .protect { options.password = ""; options.confirmation = "" }
+        if value == .redact { brush.kind = .cover; activeNote = nil }
+        else if value == .annotate && brush.kind == .cover { brush.kind = .text; activeNote = nil }
+        tool = value
+        adjustingScan = false
+        maskBrush = MaskBrush()
+        result = nil
+        zoom = 1
+        cropEdit = nil
+        let separate = [.word, .docx, .xlsx, .pptx, .compress, .mark, .protect, .clean, .csv, .markdown, .html, .rtf].contains(value)
+        options.grouping = separate && !pages.allSatisfy(\.isPicture) ? .perSource : .together
+        if value == .longImage { options.pixels = 1800 }
+    }
+    func toast(_ text: String) {
+        hint = text
+        let id = UUID()
+        hintID = id
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if hintID == id { hint = nil }
+        }
+    }
+    func chooseFiles(for mode: Tool? = nil) {
+        guard busy == nil, let window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.title = mode?.title ?? "添加文档或图片"
+        panel.prompt = home ? "打开" : "添加"
+        let types = (mode ?? (home ? nil : tool))?.inputTypes ?? Tool.allExtensions
+        panel.allowedContentTypes = [.folder] + types.compactMap { UTType(filenameExtension: $0) }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            if response == .OK { self?.load(panel.urls, as: mode) }
+        }
+    }
+    func receive(_ files: [URL], as mode: Tool? = nil) {
+        guard !files.isEmpty, canReceive else { return }
+        accept(Request(input:.files(files),mode:mode))
+    }
+    func receiveProviders(_ providers:[NSItemProvider],as mode:Tool?) {
+        guard !providers.isEmpty,canReceive else { return }
+        accept(Request(input:.providers(FinderDrop.start(providers)),mode:mode))
+    }
+    private func accept(_ request:Request) {
+        if busy != nil { pending.append(request); return }
+        let run = automatic && home
+        switch request.input {
+        case .files(let files):
+            load(files,as:request.mode,direct:run)
+        case .providers(let loader):
+            directPending = run
+            busy = "正在接收文件…"
+            canCancel = true
+            cancelWorker = { loader.cancel() }
+            Task {
+                let outcome = await loader.result
+                let stopped = !canCancel || loader.isCancelled
+                cancelWorker = nil
+                canCancel = false
+                busy = nil
+                directPending = false
+                if stopped { toast("已停止"); resumeQueue(); return }
+                switch outcome {
+                case .success(let files): load(files,as:request.mode,direct:run)
+                case .failure(let problem): error = problem.localizedDescription
+                }
+            }
+        }
+    }
+
+    func load(_ urls: [URL], as mode: Tool? = nil, direct: Bool = false,
+              continuation:ExportReceipt? = nil, pasteRoot: URL? = nil) {
+        guard busy == nil, !urls.isEmpty else { return }
+        let replacing = quickResult || continuation != nil
+        let session = pasteRoot ?? (replacing ? Desk.newTemp() : temp)
+        let stage = session.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let starting = tool == nil || replacing
+        let target = starting ? mode : tool
+        let generation = stopGeneration
+        directPending = direct && starting
+        busy = "正在准备文件…"
+        let update: @Sendable (String) -> Void = { [weak self] text in
+            Task { @MainActor [weak self] in if self?.busy != nil && self?.canCancel == true { self?.busy = text } }
+        }
+        Task {
+            var adopted = false
+            defer {
+                if !adopted {
+                    try? FileManager.default.removeItem(at: replacing ? session : stage)
+                    if !replacing, pasteRoot != nil, let pasted = urls.first,
+                       pasted.deletingLastPathComponent().standardizedFileURL == session.standardizedFileURL {
+                        try? FileManager.default.removeItem(at:pasted)
+                    }
+                }
+                busy = nil
+                directPending = false
+                resumeQueue()
+            }
+            do {
+                guard generation == stopGeneration else { throw CancellationError() }
+                let (imported, files) = try await background {
+                    do {
+                        try continuation?.validate()
+                        let files = try Imported.expand(urls, as: target)
+                        let imported = try Imported.read(files, in:stage, update: update)
+                        try continuation?.validate()
+                        try Task.checkCancellation()
+                        return (imported, files)
+                    } catch {
+                        try? FileManager.default.removeItem(at:stage)
+                        throw error
+                    }
+                }
+                let requested = Tool.resolved(target, files: files)
+                guard generation == stopGeneration else { throw CancellationError() }
+                if replacing {
+                    reset()
+                    temp = session
+                    if let folder = continuation?.target, folder.hasDirectoryPath {
+                        chainParent = folder.deletingLastPathComponent()
+                    }
+                }
+                adopted = true
+                if !starting { checkpoint(); options.range = "" }
+                originals.merge(imported.originals) { _, new in new }
+                pages.append(contentsOf: imported.pages)
+                selected = imported.pages.first?.id
+                if starting {
+                    changeTool(requested)
+                    if let preset = presets[requested] { preset.apply(to:&options) }
+                }
+                zoom = 1
+                result = nil
+                let saved = presets[requested] != nil && !(requested == .organize && files.count == 1)
+                if direct && starting && (saved || Tool.shouldRun(target, files: files)) {
+                    let task = try job()
+                    let url = try task.automaticDestination(in: directory)
+                    try await run(task, to: url, replace: false)
+                    quickResult = true
+                }
+            } catch is CancellationError {
+                if direct && starting && adopted { reset() }
+                toast("已停止")
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    func checkpoint() {
+        if history.count >= 30 { history.removeFirst() }
+        history.append(snapshot)
+        future.removeAll()
+        cropEdit = nil
+        result = nil
+    }
+    private var snapshot: Snapshot {
+        Snapshot(pages: pages, selected: selected, range: options.range, anchor: rangeAnchor)
+    }
+    func undo() {
+        guard busy == nil, let state = history.popLast() else { return }
+        future.append(snapshot)
+        restore(state)
+    }
+    func redo() {
+        guard busy == nil, let state = future.popLast() else { return }
+        history.append(snapshot)
+        restore(state)
+    }
+    private func restore(_ state: Snapshot) {
+        pages = state.pages
+        selected = state.selected
+        options.range = state.range
+        rangeAnchor = state.anchor
+        if let tool, !modes.contains(tool) { changeTool(.organize) }
+        cropEdit = nil
+        result = nil
+    }
+    func select(_ i: Int) {
+        guard pages.indices.contains(i) else { return }
+        selected = pages[i].id
+        cropEdit = nil
+    }
+    func move(_ id: UUID, to target: Int) {
+        guard busy == nil, let i = pages.firstIndex(where: { $0.id == id }),
+              pages.indices.contains(target), i != target else { return }
+        checkpoint()
+        let page = pages.remove(at: i)
+        pages.insert(page, at: target)
+        selected = page.id
+        clearRange()
+    }
+    func moveSource(_ id: UUID, by direction: Int) {
+        guard busy == nil, let page = pages.first(where: { $0.id == id }) else { return }
+        var order = [URL](), seen = Set<URL>()
+        for item in pages where seen.insert(item.fileGroup).inserted { order.append(item.fileGroup) }
+        guard let start = order.firstIndex(of: page.fileGroup), order.indices.contains(start + direction) else { return }
+        checkpoint()
+        let groups = Dictionary(grouping: pages, by: \.fileGroup)
+        order.swapAt(start, start + direction)
+        pages = order.flatMap { groups[$0] ?? [] }
+        selected = id
+        clearRange()
+    }
+    func delete(_ id: UUID, wholeFile: Bool = false) {
+        guard busy == nil, let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        let source = pages[i].fileGroup
+        if pages.count == 1 || (wholeFile && sourceCount == 1) { requestHome(); return }
+        checkpoint()
+        pages.removeAll { wholeFile ? $0.fileGroup == source : $0.id == id }
+        select(min(i, pages.count - 1))
+        clearRange()
+        if let tool, !modes.contains(tool) { changeTool(.organize) }
+    }
+    func rotate(_ id: UUID, steps: Int = 1) {
+        guard busy == nil, let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        checkpoint()
+        for _ in 0..<steps { pages[i].rotateClockwise() }
+        selected = id
+    }
+    func setCrop(_ box: CGRect, for id: UUID) {
+        guard let i = pages.firstIndex(where: { $0.id == id }), pages[i].crop != box else { return }
+        if let edit = cropEdit, edit.id == id, Date().timeIntervalSince(edit.time) <= 0.45 {
+            result = nil
+        } else { checkpoint() }
+        cropEdit = (id, Date())
+        pages[i].crop = box
+    }
+    enum CropGroup { case all, selection, alternating, parity }
+    func cropAll(_ group:CropGroup = .all) {
+        guard busy == nil, let box = current?.crop else { return }
+        let currentIndex = index
+        let chosen = explicitRange
+        let mirrored = CGRect(x:max(0,1-box.maxX),y:box.minY,width:box.width,height:box.height)
+        var updated = pages
+        var count = 0
+        for i in updated.indices {
+            let same = (i-currentIndex).isMultiple(of:2)
+            if group == .selection && !chosen.contains(i) || group == .parity && !same { continue }
+            let value = group == .alternating && !same ? mirrored : box
+            if updated[i].crop != value { updated[i].crop = value; count += 1 }
+        }
+        guard count > 0 else { toast("选框已一致"); return }
+        checkpoint()
+        pages = updated
+        toast("已同步 \(count) 页")
+    }
+    func job() throws -> ExportJob {
+        if tool == .protect, let problem = options.passwordIssue { throw DeskError(problem) }
+        if tool == .compress && !options.compressionValid { throw DeskError("文件上限应为 1 到 1000000 KB。") }
+        if tool == .slice && !options.slice.valid { throw DeskError("请分成至少两格。") }
+        if tool == .resize && !options.photo.valid { throw DeskError("请检查图片尺寸和体积上限。") }
+        let indices = try PageSelection.parse(options.range, count: pages.count)
+        if tool == .redact && !indices.contains(where: { pages[$0].hasVisibleCover }) {
+            throw DeskError("请先框选要遮盖的区域，并确保所在页已包含在导出范围内。")
+        }
+        var job = ExportJob(pages: indices.map { pages[$0] }, tool: tool ?? .organize, options: options, originals: originals)
+        if job.tool == .compress { job.compressed = compressed }
+        if job.tool == .split { _ = try job.splitGroups() }
+        if job.tool == .officeFormat { try job.validateOffice() }
+        if job.tool == .outline { _ = try job.chapterEntries(job.pages) }
+        if job.tool == .form && !formFilled && !options.flatten {
+            throw DeskError("请先填写表单，或选择固定字段。")
+        }
+        if job.tool == .form && (!FormDraft.complete(job.pages) || pages.count != job.pages.count) {
+            throw DeskError("请先在完整的单份 PDF 上填表，再进行其他编辑。")
+        }
+        if job.tool.comparison && job.comparisonSides == nil { throw DeskError("请导入两份文件，或在同一份文件里选两页。") }
+        if job.tool == .mark && options.mark.skipCover && !job.groups.contains(where:{ $0.count > 1 }) {
+            throw DeskError("每份输出都只有一页，请关闭“跳过封面”。")
+        }
+        return job
+    }
+    func chooseOutput() {
+        guard busy == nil, !pages.isEmpty, let window else { return }
+        window.makeFirstResponder(nil)
+        do {
+            let job = try job()
+            let groups = job.groups
+            if job.producesFolder {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.canCreateDirectories = true
+                panel.message = job.tool == .extract ? "将在所选位置新建文件夹保存图片。" : "将在所选位置新建文件夹，保存 \(groups.count) 个文件。"
+                panel.prompt = "导出到这里"
+                panel.beginSheetModal(for: window) { [weak self] response in
+                    if response == .OK, let url = panel.url { self?.save(job, to: url) }
+                }
+            } else if let batch = groups.first {
+                let panel = NSSavePanel()
+                panel.canCreateDirectories = true
+                panel.isExtensionHidden = false
+                panel.allowedContentTypes = [UTType(filenameExtension: job.suffix) ?? .pdf]
+                panel.nameFieldStringValue = job.name(batch, number: 0)
+                panel.prompt = "导出"
+                panel.beginSheetModal(for: window) { [weak self] response in
+                    if response == .OK, let url = panel.url { self?.save(job, to: url) }
+                }
+            }
+        } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+    }
+    func acceptForm(_ updated: [Sheet], original:URL) {
+        guard let first = updated.first, !pages.isEmpty else { return }
+        let position = min(index,updated.count-1)
+        checkpoint()
+        originals[first.source] = original
+        pages = updated
+        selected = pages[position].id
+        options.range = ""
+        rangeAnchor = nil
+    }
+    func selectFolder() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = directory
+        panel.prompt = "设为保存位置"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            if response == .OK, let folder = panel.url { self?.folderPath = folder.path }
+        }
+    }
+    func quickSave() {
+        guard busy == nil, !home else { return }
+        window?.makeFirstResponder(nil)
+        do {
+            let task = try job()
+            save(task, to: try task.automaticDestination(in: directory), replace: false)
+        } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+    }
+    func save(_ job: ExportJob, to url: URL, replace: Bool = true) {
+        result = nil
+        busy = "正在生成文件…"
+        Task {
+            defer { busy = nil }
+            do { try await run(job, to: url, replace: replace) }
+            catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+        }
+    }
+    private func run(_ job: ExportJob, to url: URL, replace: Bool) async throws {
+        busy = job.tool.title + "…"
+        let update: @Sendable (Int, Int) -> Void = { [weak self] i, count in
+            Task { @MainActor [weak self] in
+                if self?.busy != nil && self?.canCancel == true { self?.busy = job.tool.title + (count > 1 ? "  \(i) / \(count)" : "…") }
+            }
+        }
+        let (file, detail, next) = try await background(publishes:true) {
+            var names = [String]()
+            let prepared = try await job.preparingTables(progress:update)
+            let target = try prepared.execute(to: url, replace: replace, ordered:{ names = $0 }, progress: update)
+            let count = target.hasDirectoryPath ? names.count : 1
+            let bytes = ExportJob.bytes(target)
+            let format: (Int64) -> String = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+            var info = target.hasDirectoryPath ? "\(count) 个文件" : format(bytes)
+            if job.tool == .compress, count == 1 {
+                let old = job.inputBytes
+                info = old == bytes ? "已是较小版本" : "\(format(old)) → \(format(bytes))"
+            }
+            return (target, info, ExportReceipt(output:target,names:names,tool:job.tool))
+        }
+        if job.tool == .protect { options.password = ""; options.confirmation = "" }
+        resultDetail = detail
+        receipt = next
+        result = file
+        recent = [file] + recent.filter { $0 != file }.prefix(11)
+    }
+    func copyText() {
+        guard busy == nil, !pages.isEmpty else { return }
+        if let file = result, file.pathExtension == "txt", let value = try? String(contentsOf: file, encoding: .utf8), quickResult {
+            copy(value); return
+        }
+        busy = "识别文字…"
+        Task {
+            defer { busy = nil }
+            do {
+                let task = try job()
+                let value = try await background {
+                    let snapshot = try InputSnapshot(task.pages)
+                    let text = try TextEngine.text(task.pages, forceOCR: task.options.forceOCR)
+                    try snapshot.validate()
+                    return text
+                }
+                copy(value)
+            } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+        }
+    }
+    private func copy(_ value: String) {
+        guard !value.isEmpty else { error = "未识别到文字。"; return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(value, forType: .string)
+        toast("已复制 \(value.count) 个字符")
+    }
+    func pasteFiles() {
+        guard busy == nil else { return }
+        let board = NSPasteboard.general
+        if let items = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !items.isEmpty { receive(items); return }
+        guard let img = NSImage(pasteboard: board), let tiff = img.tiffRepresentation,
+              let bmp = NSBitmapImageRep(data: tiff), let png = bmp.representation(using: .png, properties: [:]) else {
+            toast("请先复制图片或文件"); return
+        }
+        let pasteRoot = quickResult ? Desk.newTemp() : temp
+        do {
+            try FileManager.default.createDirectory(at: pasteRoot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let target = ExportJob.available(in: pasteRoot, name: "剪贴板.png")
+            try png.write(to: target, options: .atomic)
+            load([target],direct:automatic && home,pasteRoot:pasteRoot)
+        } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+    }
+}

@@ -1,0 +1,217 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    let desk = Desk()
+    var window: NSWindow!
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menus()
+        let area = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1020, height: 740)
+        let rect = NSRect(x: 0, y: 0, width: min(1020, area.width - 40), height: min(674, area.height - 66))
+        window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "File Toolkit"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.backgroundColor = NSColor(Color.paperBG)
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 885, height: 575)
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: Root().environmentObject(desk))
+        desk.window = window
+        window.center()
+        #if DEBUG
+        if CommandLine.arguments.contains("--compact") { window.setContentSize(window.contentMinSize); window.center() }
+        #else
+        window.setFrameAutosaveName("FileToolkitWindow")
+        #endif
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        window?.makeKeyAndOrderFront(nil)
+        if !desk.canReceive { NSApp.reply(toOpenOrPrint: .failure); return }
+        desk.receive(urls)
+        NSApp.reply(toOpenOrPrint: .success)
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if desk.busy != nil { NSSound.beep(); return .terminateCancel }
+        return canClose() ? .terminateNow : .terminateCancel
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if desk.busy != nil { NSSound.beep(); return false }
+        if !canClose() { return false }
+        desk.reset()
+        return true
+    }
+    func canClose() -> Bool {
+        if desk.form != nil || desk.proof != nil || desk.editText != nil { NSSound.beep(); return false }
+        guard !desk.history.isEmpty, desk.result == nil else { return true }
+        let alert = NSAlert()
+        alert.messageText = "结束当前编辑？"
+        alert.informativeText = "未导出的页面调整会丢失，原文件不受影响。"
+        alert.addButton(withTitle: "继续编辑")
+        alert.addButton(withTitle: "退出 File Toolkit")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+    func applicationWillTerminate(_ notification: Notification) { desk.cleanup() }
+
+    @objc func openFile() { desk.chooseFiles() }
+    @objc func showTools() { desk.searchPresented = true }
+    @objc func findInDocument() { desk.openSearch() }
+    @objc func nextMatch() { desk.nextHit(1) }
+    @objc func previousMatch() { desk.nextHit(-1) }
+    @objc func runQuick() { desk.quickSave() }
+    @objc func printFile() { desk.printDocument() }
+    @objc func copyItem() {
+        if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
+            text.copy(nil)
+        } else if window.attachedSheet == nil { desk.copyResult() }
+    }
+    @objc func pasteItem() {
+        if let field = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
+            field.paste(nil)
+        } else { desk.pasteFiles() }
+    }
+    @objc func exportFile() { desk.chooseOutput() }
+    @objc func goHome() { desk.requestHome() }
+    @objc func undoPage() {
+        if let editor = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView,
+           let manager = editor.undoManager, manager.canUndo { manager.undo() }
+        else if window.attachedSheet != nil { return }
+        else { desk.undo() }
+    }
+    @objc func redoPage() {
+        if let field = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView,
+           let manager = field.undoManager, manager.canRedo { manager.redo() }
+        else if window.attachedSheet != nil { return }
+        else { desk.redo() }
+    }
+    @objc func duplicatePage() {
+        if desk.overview { desk.duplicateSelection() }
+        else if let id = desk.selected { desk.duplicate(id) }
+    }
+    @objc func rotatePage() {
+        if desk.overview { desk.rotateSelection() }
+        else if let id = desk.selected { desk.rotate(id) }
+    }
+    @objc func showBoard() { window.makeFirstResponder(nil); desk.overview = true }
+    @objc func showDetail() { window.makeFirstResponder(nil); desk.overview = false }
+    @objc func selectEverything() {
+        if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
+            text.selectAll(nil)
+        } else if desk.overview { desk.selectAllPages() }
+    }
+    @objc func showHelp() { desk.help = true }
+    @objc func makeCode() { desk.codeMaker = true }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let window, desk.busy == nil else { return false }
+        if item.action == #selector(copyItem) {
+            if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
+            return window.firstResponder is NSTextView || desk.result != nil
+        }
+        if item.action == #selector(pasteItem) { return window.attachedSheet == nil || window.attachedSheet?.firstResponder is NSTextView }
+        if item.action == #selector(selectEverything) {
+            if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
+            return desk.overview || window.firstResponder is NSTextView
+        }
+        if let editor = window.attachedSheet?.firstResponder as? NSTextView {
+            if item.action == #selector(undoPage) { return editor.undoManager?.canUndo == true }
+            if item.action == #selector(redoPage) { return editor.undoManager?.canRedo == true }
+        }
+        guard window.attachedSheet == nil else { return false }
+        if item.action == #selector(undoPage) { return !desk.history.isEmpty || window.firstResponder is NSTextView }
+        if item.action == #selector(redoPage) { return !desk.future.isEmpty || window.firstResponder is NSTextView }
+        if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
+            || item.action == #selector(makeCode) { return true }
+        if item.action == #selector(printFile) { return !desk.home && desk.tool?.printable == true }
+        if item.action == #selector(nextMatch) || item.action == #selector(previousMatch) {
+            return !desk.home && desk.tool == .find && !desk.find.hits.isEmpty
+        }
+        return !desk.home
+    }
+    func menus() {
+        let bar = NSMenu()
+        func group(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            let result = NSMenu(title: title)
+            bar.addItem(item)
+            item.submenu = result
+            return result
+        }
+        func action(_ menu: NSMenu, _ title: String, _ selector: Selector, _ key: String = "", own: Bool = false) {
+            let item = menu.addItem(withTitle: title, action: selector, keyEquivalent: key)
+            if own { item.target = self }
+        }
+        let app = group("File Toolkit")
+        action(app, "关于 File Toolkit", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        app.addItem(.separator())
+        action(app, "隐藏 File Toolkit", #selector(NSApplication.hide(_:)), "h")
+        action(app, "全部显示", #selector(NSApplication.unhideAllApplications(_:)))
+        app.addItem(.separator())
+        action(app, "退出 File Toolkit", #selector(NSApplication.terminate(_:)), "q")
+        let file = group("文件")
+        action(file, "添加文件…", #selector(openFile), "o", own: true)
+        action(file, "搜索工具…", #selector(showTools), "k", own: true)
+        action(file, "生成二维码或条形码…", #selector(makeCode), own:true)
+        action(file, "快速导出", #selector(runQuick), "s", own: true)
+        action(file, "另存为…", #selector(exportFile), "s", own: true)
+        file.items.last?.keyEquivalentModifierMask = [.command, .shift]
+        action(file, "打印…", #selector(printFile), "p", own: true)
+        file.addItem(.separator())
+        action(file, "返回首页", #selector(goHome), "n", own: true)
+        action(file, "关闭窗口", #selector(NSWindow.performClose(_:)), "w")
+        let edit = group("编辑")
+        action(edit, "撤销", #selector(undoPage), "z", own: true)
+        action(edit, "重做", #selector(redoPage), "z", own: true)
+        edit.items.last?.keyEquivalentModifierMask = [.command, .shift]
+        action(edit, "复制当前页", #selector(duplicatePage), "d", own: true)
+        action(edit, "向右旋转页面", #selector(rotatePage), "r", own: true)
+        edit.addItem(.separator())
+        action(edit, "剪切", #selector(NSText.cut(_:)), "x")
+        action(edit, "拷贝", #selector(copyItem), "c", own:true)
+        action(edit, "粘贴", #selector(pasteItem), "v", own: true)
+        action(edit, "全选", #selector(selectEverything), "a", own:true)
+        edit.addItem(.separator())
+        action(edit, "查找文字…", #selector(findInDocument), "f", own:true)
+        action(edit, "查找下一个", #selector(nextMatch), "g", own:true)
+        action(edit, "查找上一个", #selector(previousMatch), "g", own:true)
+        edit.items.last?.keyEquivalentModifierMask = [.command,.shift]
+        let view = group("显示")
+        action(view, "单页预览", #selector(showDetail), "1", own:true)
+        action(view, "页面总览", #selector(showBoard), "2", own:true)
+        let windows = group("窗口")
+        action(windows, "最小化", #selector(NSWindow.performMiniaturize(_:)), "m")
+        action(windows, "缩放", #selector(NSWindow.performZoom(_:)))
+        NSApp.windowsMenu = windows
+        action(group("帮助"), "使用 File Toolkit", #selector(showHelp), "/", own: true)
+        NSApp.mainMenu = bar
+    }
+}
+
+#if !TESTING
+@main
+enum Main {
+    @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == "--self-check" {
+            do {
+                let bundled = CommandLine.arguments.contains("--require-bundled-office")
+                if bundled && !WordConverter.usesBundledOffice { throw DeskError("未找到内置 Office 组件。") }
+                try BundleCheck.run(requireOffice:bundled)
+                print("PASS  File Toolkit")
+            } catch {
+                FileHandle.standardError.write(Data("FAIL  \(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
+            return
+        }
+        let application = NSApplication.shared
+        let delegate = ToolkitApplication()
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
+#endif

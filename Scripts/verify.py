@@ -1,0 +1,187 @@
+"""Check the app's freshly generated samples using independent parsers and pixels."""
+from pathlib import Path
+import subprocess
+import sys
+if not __debug__:
+    sys.exit("Run without -O to enable verification.")
+from docx import Document
+from openpyxl import load_workbook
+from pptx import Presentation
+from pypdf import PdfReader
+import pypdfium2 as pdfium
+from PIL import Image, ImageChops, ImageStat
+
+base = Path(__file__).resolve().parents[1]
+qa = Path((base/".build/current-qa").read_text().strip())
+qpdf = base/".build/qpdf/bin/qpdf"
+assert qa.parent.resolve() == (base/".build").resolve() and qa.name.startswith("qa-")
+expected = {"材料": 4, "joined": 1, "notes": 1, "covered": 1, "rotated-cover": 1, "visual": 1, "search-cover": 1,
+            "form": 1, "filled": 1, "flattened": 1, "characters": 1, "chapters": 4, "positioned": 2,
+            "layout": 1, "divided": 8, "marked": 4, "booklet": 2, "scan": 1, "mono": 1, "prints": 1}
+for name, pages in expected.items():
+    path = qa / (name + ".pdf")
+    subprocess.run([qpdf, "--check", path], check=True, stdout=subprocess.DEVNULL)
+    pdf = PdfReader(path, strict=True)
+    assert len(pdf.pages) == pages, name
+    subprocess.run(["pdftoppm", "-singlefile", "-scale-to", "720", "-cropbox", "-png", path, qa / name], check=True)
+    if name in ("covered", "rotated-cover", "search-cover"):
+        page = pdf.pages[0]
+        assert not page.extract_text() and not page.get("/Annots")
+        assert len(page.images) == 1
+        xy = (0.83, 0.34) if name == "rotated-cover" else (0.34, 0.17)
+        for img in [page.images[0].image, Image.open(qa / (name + ".png"))]:
+            rgb = img.convert("RGB")
+            assert max(rgb.getpixel((int(xy[0]*img.width), int(xy[1]*img.height)))) < 5, name
+        assert b"PRIVATE-" not in path.read_bytes()
+    elif name == "chapters":
+        assert [(entry.title, pdf.get_destination_page_number(entry)) for entry in pdf.outline] == [
+            ("说明 A", 0), ("第二部分 🗂", 2)]
+    elif name == "positioned":
+        doc = Document(qa / "positioned.docx")
+        assert len(doc.sections) == 2 and len(doc._element.xpath("//w:txbxContent")) >= 20
+        assert all(s.page_height.pt == 640 and s.page_width.pt == 480 for s in doc.sections)
+        for i, page in enumerate(pdf.pages):
+            txt = "".join(page.extract_text().split())
+            assert "材料清单" in txt and f"PRIVATE-{i+1}82" in txt and "经办人" in txt, txt
+    elif name == "booklet":
+        for index, pair in enumerate([("482", "182"), ("282", "382")]):
+            text = pdf.pages[index].extract_text()
+            assert text.index(pair[0]) < text.index(pair[1])
+    elif name == "filled":
+        fields = {k: v.get("/V") for k,v in pdf.get_fields().items()}
+        assert fields == dict(Name="测试中文 Sample", City="Shanghai", Room="/B", Copy="/Yes",
+                              Locked="READ ONLY", Password=None, Signature=None)
+        appearances = [ref.get_object()["/AS"] for ref in pdf.pages[0]["/Annots"] if "/AS" in ref.get_object()]
+        assert appearances == ["/Yes", "/Off", "/B"]
+    elif name == "flattened":
+        assert not pdf.get_fields() and not pdf.pages[0].get("/Annots")
+        text = pdf.pages[0].extract_text()
+        assert "测试中文 Sample" in text and "Shanghai" in text and "READ ONLY" in text
+    elif name == "characters":
+        assert ''.join(pdf.pages[0].extract_text().split()) == "第1页文件夹牛皮纸袋日期经办人"
+    elif name == "visual":
+        assert "页面比对" in pdf.pages[0].extract_text()
+    elif name == "layout":
+        text = pdf.pages[0].extract_text()
+        assert all(f"PRIVATE-{i}82" in text for i in range(1,5))
+    elif name == "notes":
+        text = pdf.pages[0].extract_text()
+        assert "样本签注" in text and "PRIVATE-182" in text
+    elif name == "scan":
+        scan = pdf.pages[0].extract_text().replace(" ", "").replace("\n", "")
+        assert all(str(511+i) in scan for i in range(10)), scan
+    elif name == "prints":
+        page = pdf.pages[0]
+        cells = [a for a, op in page.get_contents().operations if op == b"re" and float(a[2]) < 300]
+        assert (page.mediabox.width,page.mediabox.height) == (432,288) and len(cells) == 8
+        assert all(abs(float(a[2])*25.4/72 - 25)<0.01 and abs(float(a[3])*25.4/72 - 35)<0.01 for a in cells)
+    elif name == "mono":
+        image = Image.open(qa / "mono.png").convert("L")
+        for x in (0, 1, image.width-2, image.width-1):
+            assert min(image.getpixel((x, y)) for y in range(160, image.height - 60)) >= 240
+print("PASS  independent PDF parsing, syntax, rendered cover & embedded image, reading order")
+source, result = (Image.open(qa / f"{stem}.png").convert("RGB") for stem in ["材料","positioned"])
+assert abs(source.width-result.width) <= 1 and source.height == result.height
+assert max(ImageStat.Stat(ImageChops.difference(source,result)).mean) < 6
+print("PASS  positioned DOCX vs original rendered page, custom paper and Chinese text boxes")
+report = (qa/"comparison.html").read_text()
+assert report.count('<tr class="diff">') == report.count("<del>") == report.count("<ins>") == 6
+assert "PRIVATE-<del>1</del>82" in report and "PRIVATE-<ins>3</ins>82" in report
+image = Image.open(qa/"visual.png").convert("RGB")
+red = [(x,y) for y in range(100,image.height-30) for x in range(20,image.width//2)
+       if (lambda r,g,b: r > g+20 and g < 232)(*image.getpixel((x,y)))]
+assert len(red) > 60
+print("PASS  visual highlights & escaped character comparison")
+with Image.open(qa / "object-alpha.png") as im:
+    assert im.mode == "RGBA" and im.getpixel((0,0))[-1] == 0 and im.getpixel((400,340))[-1] > 220
+assert (qa/"compressed.jpg").stat().st_size <= 22000
+print("PASS  scan, physical photo dimensions, alpha and output budget")
+doc = Document(qa / "table.docx")
+assert len(doc.tables) == 4 and "102" in doc.tables[0].cell(2, 1).text
+book = load_workbook(qa / "table.xlsx", data_only=False)
+assert len(book.worksheets) == 4
+assert str(book.active["B4"].value) == "102" and str(book.worksheets[3]["B4"].value) == "402"
+assert book.active["B4"].data_type == "s"
+holes = load_workbook(qa / "holes.xlsx", data_only=False).active
+assert holes["B2"].value is None and holes["C2"].value == 12.5 and holes["C2"].number_format == "0.00"
+assert holes["C3"].value == -7.2 and holes["C3"].data_type == "n" and holes["B4"].value == 0
+summary = load_workbook(qa / "combined.xlsx", data_only=False)
+assert summary.sheetnames == ["汇总"]
+tab = summary.active
+assert tab.freeze_panes == "A2" and tab.auto_filter.ref == "A1:C7"
+assert tab.max_row == 7 and tab["C6"].value == "总价" and tab["A2"].value == "001"
+assert tab["B3"].value is None and tab["C3"].value == 18.5 and tab["A7"].value == "004"
+deck = Presentation(qa / "slides.pptx")
+assert len(deck.slides) == 4 and all(len(slide.shapes) >= 1 for slide in deck.slides)
+editable = Presentation(qa / "editable.pptx")
+assert len(editable.slides) == 2
+for i, slide in enumerate(editable.slides):
+    boxes = [s for s in slide.shapes if s.has_text_frame]
+    assert {"经办人", "日期", "PRIVATE-"+str(i+1)+"82", "材料清单"} <= {s.text for s in boxes}
+    assert all(s.rotation == i*90 for s in boxes)
+assert "PRIVATE-182" in PdfReader(qa / "editable.pdf").pages[0].extract_text()
+print("PASS  DOCX tables, XLSX worksheets, PPTX slide contents")
+assert "Report 516" in [p.text for p in Document(qa / "native.docx").paragraphs]
+xl = load_workbook(qa / "native.xlsx", data_only=False).active
+assert xl["A1"].value == "Report 517" and xl["B1"].value == "=1+2"
+slide = Presentation(qa / "native.pptx").slides[0]
+assert any(s.has_text_frame and "Report 518" in s.text for s in slide.shapes)
+print("PASS  native document text, active spreadsheet formula, editable slide")
+
+
+def render(stem):
+    path = qa / (stem + ".pdf")
+    subprocess.run([qpdf, "--check", path], check=True, stdout=subprocess.DEVNULL)
+    document = pdfium.PdfDocument(path)
+    try:
+        assert len(document) == 1
+        page = document[0]
+        return page.render(scale=2).to_pil().convert("RGB"), page.get_textpage().get_text_bounded()
+    finally:
+        document.close()
+
+
+for before, after in [("clip-vector", "clip-pixels"), ("nested", "nested-compressed")]:
+    image, text = render(before)
+    updated, actual = render(after)
+    assert image.size == updated.size and text
+    diff = ImageStat.Stat(ImageChops.difference(image, updated)).mean
+    assert max(diff) < 2, (after, diff)
+    if after == "clip-pixels":
+        assert image.size == (720, 800) and not actual and "102" in text
+        page = PdfReader(qa / "clip-pixels.pdf", strict=True).pages[0]
+        assert not page.extract_text() and len(page.images) == 1
+        assert abs(page.images[0].image.width / page.images[0].image.height - 0.9) < .001
+    else:
+        assert actual == text and text.count("FileToolkit") == 4
+        assert 0 < (qa / "nested-compressed.pdf").stat().st_size <= 125000
+print("PASS  PDFium pixels, visible-only crop, nested image compression and text fidelity")
+
+# The new text should still be in the same position in reading order, not
+# merely drawn at the same place. Use the PDFium reader and the pypdf parser.
+import unicodedata
+source = pdfium.PdfDocument(qa / "材料.pdf")
+first = source[0]
+original = first.render(scale=2).to_pil().convert("RGB")
+reading = "".join(first.get_textpage().get_text_bounded().split())
+source.close()
+for name, previous, replacement, bound in [
+    ("native-title", "材料清单", "采购明细", (60, 48, 252, 100)),
+    ("native-cell", "文件夹", "档案袋", (80, 406, 178, 445)),
+]:
+    current, mapped = render(name)
+    assert "".join(mapped.split()) == reading.replace(previous, replacement), (name, mapped)
+    text = PdfReader(qa / (name+".pdf"),strict=True).pages[0].extract_text()
+    words = unicodedata.normalize("NFKC", "".join(text.split()))
+    assert replacement in words and previous not in words and words.index(replacement) < words.index("102")
+    box = ImageChops.difference(original, current).getbbox()
+    assert box and all(box[i] >= bound[i] for i in (0, 1)) and all(box[i] <= bound[i] for i in (2, 3)), box
+    assert original.getpixel((40, 40)) == current.getpixel((40, 40))
+unmoved = pdfium.PdfDocument(qa / "native-picture.pdf")
+before = unmoved[0].render(scale=2).to_pil().convert("RGB")
+unmoved.close()
+moved, caption = render("native-moved")
+assert "Keep156" in "".join(caption.split())
+assert before.getpixel((800, 460)) == moved.getpixel((620, 460)) == (255, 0, 0)
+assert before.getpixel((620, 460)) == moved.getpixel((800, 460)) != (255, 0, 0)
+print("PASS  native PDF edits, order of substituted text, original colors and isolated movement of images")

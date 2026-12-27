@@ -22,9 +22,26 @@ struct ContentSession {
 }
 
 struct TextDraft:Identifiable {
+    struct Portion {
+        let span:TextSpan
+        let range:NSRange
+    }
     let id = UUID()
     let layer:EditableContent
     let item:EditableContent.Item
+    var part:Portion?
+    var value:String { part?.span.text ?? item.text ?? "" }
+    var partial:Bool { value != item.text }
+    func merged(_ input:String) -> String? {
+        let fresh = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !fresh.isEmpty, fresh.utf16.count <= 1024,
+              !fresh.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) else { return nil }
+        guard let part else { return fresh }
+        guard let original = item.text, let range = Range(part.range,in:original),
+              original[range] == part.span.text else { return nil }
+        let merged = original.replacingCharacters(in:range,with:fresh)
+        return merged.utf16.count <= 1024 ? merged:nil
+    }
 }
 
 extension Sheet {
@@ -47,6 +64,32 @@ extension Sheet {
 }
 
 extension Desk {
+    var canEditSelection:Bool {
+        guard let span = selectedText, span.boxes.count == 1, span.text.utf16.count <= 1024,
+              !span.text.contains(where:\.isNewline), current?.notes.isEmpty == true else { return false }
+        return editText == nil
+    }
+    func editSelection() {
+        guard canEditSelection, let span = selectedText, let page = current else { return }
+        busy = "正在定位原文…"
+        Task {
+            defer { busy = nil }
+            do {
+                let draft = try await background { try PageSearch.draft(for:span,on:page) }
+                guard current?.id == page.id, selection == span else { return }
+                editText = draft
+            } catch is CancellationError { toast("已停止") }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+    func submitDraft(_ draft:TextDraft,text:String,ink:EditableContent.Ink) {
+        guard editText?.id == draft.id, let merged = draft.merged(text), busy == nil else { return }
+        editText = nil
+        let color:EditableContent.Ink = draft.partial ? .original : ink
+        guard merged != draft.item.text || color != .original else { return }
+        applyObject(draft.item,layer:draft.layer,origin:draft.part?.span) { .text(merged,color) }
+    }
+
     func inspectContent(_ page:Sheet) async {
         let key = ContentSession.Key(page)
         guard tool == .edit, current.map(ContentSession.Key.init) == key else { return }
@@ -103,9 +146,12 @@ extension Desk {
     func changeContent(_ change:EditableContent.Change,item:EditableContent.Item,layer:EditableContent) {
         applyObject(item,layer:layer) { change }
     }
-    private func applyObject(_ object:EditableContent.Item,layer:EditableContent,
+    private func applyObject(_ object:EditableContent.Item,layer:EditableContent,origin:TextSpan? = nil,
                              prepare:@escaping @Sendable () throws -> EditableContent.Change) {
-        guard accepts(object,layer:layer), let page = current else { return }
+        guard let page = current, let mode = tool else { return }
+        if let origin {
+            guard canEditSelection, origin == selectedText else { return }
+        } else if !accepts(object,layer:layer) { return }
         let key = ContentSession.Key(page)
         let file = temp.appendingPathComponent(UUID().uuidString+".pdf")
         busy = "正在检查修改结果…"
@@ -134,11 +180,11 @@ extension Desk {
                     }
                     return (next,session)
                 }
-                guard tool == .edit, current.map(ContentSession.Key.init) == key else { return }
+                guard tool == mode, current.map(ContentSession.Key.init) == key else { return }
                 checkpoint()
                 pages[index] = next
                 selected = next.id
-                content = session
+                content = mode == .edit ? session : nil
                 adopted = true
             } catch is CancellationError { toast("已停止") }
             catch { self.error = error.localizedDescription }

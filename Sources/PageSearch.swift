@@ -23,7 +23,7 @@ struct PageSearch {
 
     // Store only geometry and ephemeral page IDs. The query and matches never
     // go to UserDefaults, logs, or the exported PDF.
-    func locate(in pages: [Sheet], progress: (Int) -> Void) throws -> [Hit] {
+    func locate(in pages: [Sheet], nativeOnly:Bool = false, progress: (Int) -> Void) throws -> [Hit] {
         guard !needle.isEmpty else { return [] }
         let snapshot = try InputSnapshot(pages)
         var result = [Hit]()
@@ -48,7 +48,7 @@ struct PageSearch {
                     let frame = page.bounds(for:.cropBox).applying(transform)
                     guard !frame.isEmpty else { throw DeskError("页面尺寸无效。") }
                     let text = ChineseText.readable(page.string ?? "") as NSString
-                    needsOCR = text.length == 0 || (text.length < 500 && PDFImages.hasScan(page.pageRef))
+                    needsOCR = !nativeOnly && (text.length == 0 || (text.length < 500 && PDFImages.hasScan(page.pageRef)))
                     var start = 0
                     while start < text.length {
                         try Task.checkCancellation()
@@ -66,7 +66,7 @@ struct PageSearch {
                         result.append(Hit(page:sheet.id,box:box,turns:sheet.turns,ocr:false))
                     }
                 }
-                if needsOCR {
+                if needsOCR && !nativeOnly {
                     let crop = sheet.crop
                     for rect in try TextEngine.matchingLines(sheet,needle:needle,options:flags) {
                         let box = CGRect(x:crop.minX + rect.minX*crop.width, y:crop.minY + rect.minY*crop.height,

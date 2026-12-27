@@ -84,17 +84,27 @@ struct EditTextSheet:View {
     @LocalState private var ink = EditableContent.Ink.original
     @FocusState private var focused:Bool
     private var valid:Bool {
-        let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        return !value.isEmpty && value.utf16.count <= 1024 && (value != draft.item.text || ink != .original)
+        guard let value = draft.merged(text) else { return false }
+        return value != draft.item.text || (!draft.partial && ink != .original)
     }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
-            Text("修改文字").font(.title2.bold())
+            Text(draft.partial ? "修改所选文字" : "修改文字").font(.title2.bold())
             TextField("单行文字",text:$text).controlSize(.large).font(.system(size:17))
                 .textFieldStyle(.roundedBorder).focused($focused).onSubmit { if valid { submit() } }
-            Picker("颜色",selection:$ink) {
-                ForEach(EditableContent.Ink.allCases,id:\.self) { shade in Text(shade.rawValue).tag(shade) }
-            }.pickerStyle(.segmented)
+            if draft.partial {
+                if let full = draft.merged(text) {
+                    Text(full).lineLimit(3).truncationMode(.middle)
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(10)
+                        .background(Color.pale,in:RoundedRectangle(cornerRadius:8))
+                } else {
+                    Text("请输入单行文字，整段不超过 1024 字。").foregroundStyle(Color.dim)
+                }
+            } else {
+                Picker("颜色",selection:$ink) {
+                    ForEach(EditableContent.Ink.allCases,id:\.self) { shade in Text(shade.rawValue).tag(shade) }
+                }.pickerStyle(.segmented)
+            }
             Text("新文字适配原框。缺少原字体时使用系统字体。")
                 .font(.callout).foregroundStyle(Color.dim)
             HStack {
@@ -103,11 +113,10 @@ struct EditTextSheet:View {
                 Button("应用") { submit() }.disabled(!valid).keyboardShortcut(.defaultAction)
             }.controlSize(.large)
         }.padding(22).frame(width:460)
-            .onAppear { text = draft.item.text ?? ""; focused = true }
+            .onAppear { text = draft.value; focused = true }
     }
     private func submit() {
-        desk.editText = nil
-        desk.changeContent(.text(text,ink),item:draft.item,layer:draft.layer)
+        desk.submitDraft(draft,text:text,ink:ink)
     }
 }
 

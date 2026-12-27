@@ -127,6 +127,7 @@ final class SelectionView:NSView {
         }
         if desk.selectedText != nil {
             item("拷贝文字",#selector(copyWords),"doc.on.doc")
+            if desk.canEditSelection { item("修改所选文字…",#selector(rewrite),"pencil") }
             item("高亮",#selector(highlight),"highlighter")
             item("遮盖（保存时转为图像 PDF）",#selector(cover),"rectangle.fill")
             if desk.selectedQuery != nil { item("查找所选文字",#selector(search),"magnifyingglass") }
@@ -136,6 +137,7 @@ final class SelectionView:NSView {
         return menu
     }
     @objc private func copyWords() { desk?.copySelection() }
+    @objc private func rewrite() { desk?.editSelection() }
     @objc private func highlight() { desk?.markSelection(.highlight) }
     @objc private func cover() { desk?.markSelection(.cover) }
     @objc private func search() { desk?.openSearch() }
@@ -145,14 +147,32 @@ final class SelectionView:NSView {
 struct SelectionActions:View {
     @EnvironmentObject var desk:Desk
     var body:some View {
-        HStack(spacing:0) {
-            IconButton("doc.on.doc","拷贝所选文字 ⌘C") { desk.copySelection() }
-            IconButton("highlighter","高亮所选文字") { desk.markSelection(.highlight) }
-            IconButton("rectangle.fill","遮盖所选文字，导出整份图像 PDF") { desk.markSelection(.cover) }
-            if desk.selectedQuery != nil {
-                IconButton("magnifyingglass","查找所选文字 ⌘F") { desk.openSearch() }
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:0) {
+                copy
+                if desk.canEditSelection {
+                    IconButton("pencil","修改所选文字…") { desk.editSelection() }
+                }
+                IconButton("highlighter","高亮所选文字") { desk.markSelection(.highlight) }
+                IconButton("rectangle.fill","遮盖所选文字，导出整份图像 PDF") { desk.markSelection(.cover) }
+                if desk.selectedQuery != nil {
+                    IconButton("magnifyingglass","查找所选文字 ⌘F") { desk.openSearch() }
+                }
+            }.fixedSize()
+            HStack(spacing:0) {
+                copy
+                Menu {
+                    if desk.canEditSelection { Button("修改所选文字…") { desk.editSelection() } }
+                    Button("高亮") { desk.markSelection(.highlight) }
+                    Button("遮盖（保存时转为图像 PDF）") { desk.markSelection(.cover) }
+                    if desk.selectedQuery != nil { Button("查找所选文字") { desk.openSearch() } }
+                } label: { Image(systemName:"ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize()
             }
         }
         .background(Color.paperBG,in:RoundedRectangle(cornerRadius:8))
+    }
+    private var copy:some View {
+        IconButton("doc.on.doc","拷贝所选文字 ⌘C") { desk.copySelection() }
     }
 }

@@ -18,14 +18,10 @@ extension PageSearch {
         }
     }
 
-    func substitutions(in layer:EditableContent, crop:CGRect, pageHits:[Hit], wanted:Set<UUID>) throws -> [Int:String] {
+    private func matched(in layer:EditableContent,crop:CGRect,pageHits:[Hit],wanted:Set<UUID>) throws -> [(Candidate,[NSRange])] {
         let mismatch = DeskError("无法准确匹配原文。可改用“白底替换”并核对结果。")
         let needle = self.needle
-        let fresh = replacement.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !needle.isEmpty, !fresh.isEmpty, fresh.utf16.count <= 1024, !wanted.isEmpty,
-              !fresh.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) else {
-            throw DeskError("请输入单行替换文字。")
-        }
+        guard !needle.isEmpty, !wanted.isEmpty else { throw mismatch }
         var candidates = [Candidate]()
         for item in layer.items {
             guard let text = item.text, item.horizontal else { continue }
@@ -53,23 +49,55 @@ extension PageSearch {
                 grouped[owner,default:[]].append(hit)
             } else if wanted.contains(hit.id) { throw mismatch }
         }
-        var changes = [Int:String]()
-        var handled = 0
+        var changes = [(Candidate,[NSRange])]()
         for (key,found) in grouped where found.contains(where:{wanted.contains($0.id)}) {
             let match = candidates[key]
             guard found.count == match.occurrences.count else { throw mismatch }
+            let parts = zip(found,match.occurrences).compactMap { hit,range in wanted.contains(hit.id) ? range:nil }
+            changes.append((match,parts))
+        }
+        guard changes.reduce(0,{ $0 + $1.1.count }) == wanted.count else { throw mismatch }
+        return changes
+    }
+
+    func substitutions(in layer:EditableContent, crop:CGRect, pageHits:[Hit], wanted:Set<UUID>) throws -> [Int:String] {
+        let fresh = replacement.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !fresh.isEmpty, fresh.utf16.count <= 1024,
+              !fresh.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) else {
+            throw DeskError("请输入单行替换文字。")
+        }
+        var changes = [Int:String]()
+        for (match,ranges) in try matched(in:layer,crop:crop,pageHits:pageHits,wanted:wanted) {
             let result = NSMutableString(string:match.text)
-            for (hit,range) in zip(found,match.occurrences).reversed() where wanted.contains(hit.id) {
+            for range in ranges.reversed() {
                 if result.length - range.length + fresh.utf16.count > 1024 {
                     throw DeskError("替换后文字过长，请缩短替换内容。")
                 }
                 result.replaceCharacters(in:range,with:fresh)
-                handled += 1
             }
             changes[match.item.id] = result as String
         }
-        guard handled == wanted.count else { throw mismatch }
         return changes
+    }
+
+    static func draft(for span:TextSpan,on page:Sheet) throws -> TextDraft {
+        let mismatch = DeskError("无法定位所选原文，请缩小选区或使用“编辑图文”。")
+        guard span.page == page.id, span.boxes.count == 1, let box = span.boxes.first, page.notes.isEmpty else { throw mismatch }
+        var query = PageSearch()
+        query.term = span.text
+        query.exact = true
+        let hits = try query.locate(in:[page],nativeOnly:true) { _ in }
+        let targets = hits.filter {
+            let overlap = $0.box.intersection(box), union = $0.box.union(box)
+            return !overlap.isEmpty && overlap.width*overlap.height >= union.width*union.height*0.87
+        }
+        guard targets.count == 1, let target = targets.first else { throw mismatch }
+        try Task.checkCancellation()
+        let layer = try EditableContent(page)
+        guard let matched = try? query.matched(in:layer,crop:page.crop,pageHits:hits,wanted:[target.id]),
+              let (candidate,parts) = matched.first, let range = parts.first,
+              (candidate.text as NSString).substring(with:range) == span.text else { throw mismatch }
+        return TextDraft(layer:layer,item:candidate.item,part:.init(span:span,range:range))
     }
 
     func revised(_ pages:[Sheet],chosen:[Hit],in folder:URL,progress:(Int,Int) -> Void) throws -> [Sheet] {

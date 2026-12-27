@@ -39,6 +39,6 @@ case "$variant" in
     *) echo "请指定 full 或 lite" >&2; exit 2 ;;
 esac
 printf '%s\n' "$check"
-for feature in '文字批注' '文档瘦身'; do
+for feature in '文字批注' '文档瘦身' '混合提图' '组合导出' '原格式合并、拆分'; do
     grep -Fq "$feature" <<< "$check" || { echo "缺少自检项目 $feature" >&2; exit 1; }
 done

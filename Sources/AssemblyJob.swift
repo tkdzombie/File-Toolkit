@@ -38,6 +38,7 @@ struct AssemblyInfo {
     let details:[URL:String]
     let layout:AssemblyOptions
     let parts:[Part]
+    let checks:[Int:BookCheck]
     var selected:Set<Int>
     private let input:InputSnapshot
 
@@ -56,7 +57,7 @@ struct AssemblyInfo {
         let layout=job.options.assembly.layout
         self.layout=layout
         let kind=job.suffix
-        var names=[Part](),details=[URL:String]()
+        var names=[Part](),details=[URL:String](),checks=[Int:BookCheck]()
         for file in files {
             try Task.checkCancellation()
             try autoreleasepool {
@@ -64,6 +65,7 @@ struct AssemblyInfo {
                     let plan=try OfficeAssembly.plan(file,by:layout.rule(kind))
                     guard plan.labels.count+names.count<=1000 else { throw DeskError("每批最多拆成 1,000 份。") }
                     for (i,label) in plan.labels.enumerated() {
+                        if let inspect=plan.inspect { checks[names.count]=try inspect(i) }
                         names.append(Self.makePart(file,title:label,position:names.count,index:i,many:files.count>1))
                     }
                     details[file]="\(plan.labels.count) 份"
@@ -86,8 +88,30 @@ struct AssemblyInfo {
         }
         try input.validate()
         self.details=details
+        self.checks=checks
         parts=names
         selected=Set(names.indices)
+    }
+
+    var valueCount:Int { checks.reduce(0) { $0+(selected.contains($1.key) ? $1.value.values:0) } }
+    var firstBlocked:Int? { checks.keys.filter { selected.contains($0) && checks[$0]?.blocked==true }.min() }
+    func unavailable(freeze:Bool) -> Set<Int> {
+        Set(checks.keys.filter { selected.contains($0) && (!freeze || checks[$0]?.blocked==true) })
+    }
+    func issue(freeze:Bool) -> String? {
+        if let id=firstBlocked,let c=checks[id] { return c.message }
+        if !freeze,valueCount>0 { return "\(valueCount) 处公式引用了分开的表。请调整范围或勾选「跨表公式转为值」。" }
+        return nil
+    }
+
+    mutating func restore(from prior:Self) {
+        var rule=layout,oldRule=prior.layout
+        rule.action = .split
+        oldRule.action = .split
+        guard !parts.isEmpty,rule==oldRule else { return }
+        let ignored=Dictionary(grouping:prior.parts.filter { !prior.selected.contains($0.id) },by:\.source)
+            .mapValues { Set($0.map(\.index)) }
+        for part in parts where ignored[part.source]?.contains(part.index)==true { selected.remove(part.id) }
     }
 
     enum Choice { case all,none,invert }

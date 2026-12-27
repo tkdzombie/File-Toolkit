@@ -77,17 +77,8 @@ final class BookAssembly {
                 if !tab.visible { attrs["state"]=tab.state }
                 else if active==nil { active=n-1 }
                 sheets.children.append(PartXML("sheet",attrs))
-                let xml=try source.input.xml(tab.path,expect:"worksheet")
-                guard xml["xmlns"]==BookParts.ns,xml.first("sheetData") != nil else {
-                    throw DeskError("无法读取工作表“\(tab.name)”。")
-                }
-                guard xml.first("sheetProtection")==nil,xml.first("protectedRanges")==nil else {
-                    throw DeskError("工作表“\(tab.name)”有编辑保护。")
-                }
-                guard xml.first("oleObjects")==nil,xml.first("controls")==nil else {
-                    throw DeskError("工作表“\(tab.name)”含特殊控件或嵌入对象。")
-                }
-                try formulas(xml,refs:refs,index:index,title:tab.name,freeze:freeze)
+                let xml=try source.worksheet(index)
+                _=try Self.formulas(xml,refs:refs,index:index,title:tab.name,freeze:freeze)
                 try style.applyColors(xml)
                 try xml.visit { node in
                     try style.update(node)
@@ -122,7 +113,7 @@ final class BookAssembly {
         let mapped=seen[data] ?? shared.children.count
         if mapped==shared.children.count {
             stringsSize+=data.count
-            guard stringsSize<=48*1024*1024 else { throw DeskError("合并后的文字过多，请分批处理。") }
+            guard stringsSize<=PartXML.byteLimit else { throw DeskError("合并后的文字过多，请分批处理。") }
             seen[data]=mapped
             shared.children.append(node)
         }
@@ -130,14 +121,16 @@ final class BookAssembly {
         value.text=String(mapped)
     }
 
-    private func formulas(_ sheet:PartXML,refs:BookReferences,index:Int,title:String,freeze:Bool) throws {
+    static func formulas(_ sheet:PartXML,refs:BookReferences,index:Int,title:String,freeze:Bool) throws -> BookCheck {
         let cells=sheet.first("sheetData")?.elements("row").flatMap { $0.elements("c") } ?? []
-        var frozen=Set<String>()
-        for cell in cells {
+        var frozen=Set<String>(),notice=BookCheck()
+        for (n,cell) in cells.enumerated() {
+            if n & 511 == 0 { try Task.checkCancellation() }
             guard let formula=cell.first("f"),!formula.text.isEmpty else { continue }
             do { formula.text=try refs.formula(formula.text,sheet:index) }
             catch let error as OmittedTab {
                 let label="“\(title)”\(cell["r"] ?? "")"
+                if notice.message.isEmpty { notice.message="\(label) 引用“\(error.name)”" }
                 guard freeze else {
                     throw DeskError("\(label) 引用了未选的“\(error.name)”。请一起导出，或选择「跨表公式转为值」。")
                 }
@@ -145,7 +138,9 @@ final class BookAssembly {
                 case "shared":
                     guard let key=formula["si"] else { throw DeskError("缺失共享公式编号。") }
                     frozen.insert(key)
-                case "normal": try useValue(cell,title:title)
+                case "normal":
+                    try useValue(cell,title:title)
+                    notice.values+=1
                 default: throw DeskError("\(label) 是跨表数组公式。请将引用到的工作表一起导出。")
                 }
             }
@@ -154,6 +149,7 @@ final class BookAssembly {
             for cell in cells {
                 if let formula=cell.first("f"),formula["t"]=="shared",let key=formula["si"],frozen.contains(key) {
                     try useValue(cell,title:title)
+                    notice.values+=1
                 }
             }
         }
@@ -176,11 +172,12 @@ final class BookAssembly {
             default: break
             }
         }
+        return notice
     }
 
     /// Use only an explicitly requested, stored result. A missing <v> or
     /// an empty numeric <v/> cannot be inferred or converted to a zero.
-    private func useValue(_ cell:PartXML,title:String) throws {
+    private static func useValue(_ cell:PartXML,title:String) throws {
         let invalid=DeskError("“\(title)”\(cell["r"] ?? "") 没有可靠的上次计算值。请在表格软件中重算并保存，或把相关工作表一起导出。")
         guard let value=cell.first("v") else { throw invalid }
         switch cell["t"] ?? "n" {

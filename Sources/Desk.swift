@@ -150,6 +150,7 @@ final class Desk: ObservableObject {
     }
     @Published var assemblyIssue:String?
     @Published var assemblyProof:AssemblyProof?
+    var previousAssembly:AssemblyInfo?
     var previousMedia:MediaSelection.Saved?
     @Published var showOriginal = false
     @Published var review: TextComparison?
@@ -261,7 +262,7 @@ final class Desk: ObservableObject {
             if tool != oldValue { clearSelection(); excerptFocus=nil }
             if oldValue == .highlights && tool != oldValue { reviewIndex=nil }
             if oldValue == .extract && tool != oldValue { clearMedia() }
-            if oldValue == .officeAssembly && tool != oldValue { clearAssembly() }
+            if oldValue == .officeAssembly && tool != oldValue { clearAssembly(); previousAssembly=nil }
         }
     }
     @Published var overview = false { didSet { if overview { clearSelection() } } }
@@ -692,6 +693,7 @@ final class Desk: ObservableObject {
             if job.splitsOffice {
                 guard let info=assemblyInfo else { throw DeskError(assemblyIssue ?? "正在读取拆分列表，请稍候。") }
                 guard !info.selected.isEmpty else { throw DeskError("请至少勾选一份文件。") }
+                if let message=info.issue(freeze:options.assembly.freeze) { throw DeskError(message) }
                 job.assembly=info
             }
         }

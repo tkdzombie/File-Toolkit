@@ -140,7 +140,9 @@ struct AssemblyParts:View {
     }
 
     private func part(_ item:AssemblyInfo.Part,selected:Bool) -> some View {
-        HStack(spacing:10) {
+        let check=desk.assemblyInfo?.checks[item.id]
+        let needsChoice=check?.blocked==true || check != nil && !desk.options.assembly.freeze
+        return HStack(spacing:10) {
             Button { desk.toggleAssembly(item.id) } label: {
                 HStack(spacing:14) {
                     Image(systemName:selected ? "checkmark.square.fill":"square")
@@ -153,13 +155,22 @@ struct AssemblyParts:View {
                             Text(item.source.lastPathComponent).lineLimit(1).truncationMode(.middle)
                                 .font(.caption).foregroundStyle(Color.dim)
                         }
+                        if let check {
+                            let text=check.blocked ? check.message : "\(check.values) 处跨表公式 · "+check.message
+                            Label(text,systemImage:check.blocked ? "exclamationmark.octagon":needsChoice ? "exclamationmark.triangle":"checkmark.circle")
+                                .font(.caption).lineLimit(check.blocked ? 2:1)
+                                .foregroundStyle(needsChoice && selected ? Color.paper(0x9F500B,0xF5B36A):Color.dim)
+                                .help(text)
+                        }
                     }
                     Spacer(minLength:0)
                 }.padding(.vertical,13).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(item.name)
                 .accessibilityValue(selected ? "已选中":"未选中")
-                .accessibilityAddTraits(selected ? [.isSelected]:[]).help(item.name)
+                .accessibilityAddTraits(selected ? [.isSelected]:[]).help(item.name+(check.map { "\n"+$0.message } ?? ""))
+                .accessibilityHint(check?.message ?? "")
             IconButton("eye","预览第 \(item.id+1) 份") { Task { await desk.proofAssembly(item.id) } }
+                .disabled(needsChoice)
         }.padding(.horizontal,14).frame(minHeight:54)
         .background(Color.paperBG,in:RoundedRectangle(cornerRadius:10))
         .overlay {

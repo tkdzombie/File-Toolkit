@@ -108,13 +108,25 @@ struct AssemblyEditor:View {
                     Stepper("每份数量",value:$desk.options.assembly.step,in:1...9999).labelsHidden()
                 }
             }
-            if sheets {
+            if sheets,let info=desk.assemblyInfo,!info.checks.isEmpty {
+                let blocked=info.unavailable(freeze:options.freeze).count
                 Divider().padding(.vertical,3)
-                Toggle("跨表公式转为值",isOn:$desk.options.assembly.freeze)
-                    .help("仅在公式引用的表未一起导出时，使用文件中上次保存的计算结果。")
-                if options.freeze {
-                    Text("只转换引用未导出表的公式。上次保存的值可能已过期。")
-                        .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+                if info.firstBlocked != nil {
+                    Text("所选文件中有工作表无法单独导出。请调整范围或取消勾选。")
+                        .font(.callout).foregroundStyle(Color.paper(0x9F500B,0xF5B36A))
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+                if info.checks.values.contains(where:{ $0.values>0 }) {
+                    Toggle("跨表公式转为值",isOn:$desk.options.assembly.freeze)
+                        .help("仅在公式引用的表未一起导出时，使用文件中上次保存的计算结果。")
+                    if info.valueCount>0 {
+                        Text(options.freeze ? "\(info.valueCount) 处将使用上次保存的值，可能已过期。" :
+                                "\(info.valueCount) 处公式引用了分开的表。一起导出可保留公式。")
+                            .font(.callout).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+                if blocked>0,blocked<info.selected.count {
+                    Button("跳过这 \(blocked) 份") { desk.omitBlockedParts() }.buttonStyle(.link)
                 }
             }
         }

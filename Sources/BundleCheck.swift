@@ -66,12 +66,13 @@ enum BundleCheck {
             throw DeskError("组合导出自检未通过。")
         }
         print("OK  组合导出 · 图片质量 · 清理属性 · 页码 · 打开密码")
-        if !WordConverter.hasOffice && !requireOffice { print("SKIP  Office 组件未安装"); return }
         let docs = [work.url("样例.docx"),work.url("样例.xlsx"),work.url("样例.pptx")]
         let sample = [[["文档测试","2026"]]]
         try TextEngine.writeWord(sample,to:docs[0])
         try OfficeWriter.workbook(sample,to:docs[1])
         try OfficeWriter.slides([page],to:docs[2],editable:true)
+        try assembly(docs,in:work)
+        if !WordConverter.hasOffice && !requireOffice { print("SKIP  Office 组件未安装"); return }
         let imported = try Imported.read(docs,in:work.url("预览"),update:{ _ in })
         guard imported.pages.count == 3 else { throw DeskError("Office 批量转换页数不符。") }
         for (index, output) in imported.pages.enumerated() {
@@ -81,6 +82,32 @@ enum BundleCheck {
             }
         }
         print("OK  \(WordConverter.engineName) · Word · Excel · PPT · 中文")
+    }
+
+    static func assembly(_ files:[URL],in work:Scratch) throws {
+        for file in files {
+            let ext=file.pathExtension
+            let more=work.url("第二份."+ext)
+            try FileManager.default.copyItem(at:file,to:more)
+            let target=work.url("合并件."+ext)
+            try OfficeAssembly.merge([file,more],to:target)
+            let parts=try OfficeAssembly.split(target,by:ext=="docx" ? .sections:.every(1),
+                                               into:work.url("拆分-"+ext))
+            let invalid=DeskError("\(ext) 拆合自检未通过。")
+            guard parts.count==2 else { throw invalid }
+            for piece in parts {
+                let source=try OfficeSource(piece)
+                let node=try source.xml(source.main)
+                switch ext {
+                case "docx": guard node.descendants("w:t").map(\.text).joined().contains("2026") else { throw invalid }
+                case "pptx": guard node.descendants("p:sldId").count==1 else { throw invalid }
+                default:
+                    let split=try BookParts(piece)
+                    guard split.tabs.count==1,try split.worksheet(0).descendants("c").count==2 else { throw invalid }
+                }
+            }
+        }
+        print("OK  DOCX · XLSX · PPTX 原格式合并、拆分及重新打开")
     }
 
     private static func review(_ input:Sheet,_ work:Scratch) throws {

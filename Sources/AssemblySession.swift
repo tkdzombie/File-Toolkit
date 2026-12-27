@@ -4,6 +4,7 @@ extension Desk {
     var splittingOffice:Bool { tool == .officeAssembly && options.assembly.splits(sourceCount) }
 
     func clearAssembly() {
+        if let current=assemblyInfo,!current.parts.isEmpty { previousAssembly=current }
         if assemblyInfo != nil { assemblyInfo=nil }
         if assemblyIssue != nil { assemblyIssue=nil }
         assemblyRequest=UUID()
@@ -18,9 +19,10 @@ extension Desk {
             // see the result of an earlier set of inputs.
             if batch.options.assembly.custom { try await Task.sleep(for:.milliseconds(150)) }
             let worker=Task.detached(priority:.userInitiated) { try AssemblyInfo(batch) }
-            let info=try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            var info=try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
             guard token==assemblyRequest,tool == .officeAssembly,!Task.isCancelled else { return }
             assemblyIssue=nil
+            if let prior=previousAssembly,!info.parts.isEmpty { info.restore(from:prior); previousAssembly=nil }
             assemblyInfo=info
         } catch is CancellationError { return }
         catch {
@@ -32,6 +34,12 @@ extension Desk {
     func chooseAssembly(_ choice:AssemblyInfo.Choice) {
         guard busy==nil else { return }
         assemblyInfo?.choose(choice)
+    }
+
+    func omitBlockedParts() {
+        guard busy==nil,var info=assemblyInfo else { return }
+        info.selected.subtract(info.unavailable(freeze:options.assembly.freeze))
+        assemblyInfo=info
     }
 
     func toggleAssembly(_ id:Int) {

@@ -87,6 +87,21 @@ final class BookParts {
         uses1904=["1","true","on"].contains(data.first("workbookPr")?["date1904"] ?? "0")
     }
 
+    func worksheet(_ index:Int) throws -> PartXML {
+        let tab=tabs[index]
+        let xml=try input.xml(tab.path,expect:"worksheet")
+        guard xml["xmlns"]==BookParts.ns,xml.first("sheetData") != nil else {
+            throw DeskError("无法读取工作表“\(tab.name)”。")
+        }
+        guard xml.first("sheetProtection")==nil,xml.first("protectedRanges")==nil else {
+            throw DeskError("工作表“\(tab.name)”有编辑保护。")
+        }
+        guard xml.first("oleObjects")==nil,xml.first("controls")==nil else {
+            throw DeskError("工作表“\(tab.name)”含特殊控件或嵌入对象。")
+        }
+        return xml
+    }
+
     func groups(_ mode:OfficeAssembly.Division) throws -> [[Int]] {
         try mode.groups(visible.count).map { $0.map { visible[$0] } }
     }

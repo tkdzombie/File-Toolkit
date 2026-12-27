@@ -36,6 +36,7 @@ enum OfficeAssembly {
 
     struct Plan {
         let labels:[String]
+        var inspect:((Int)throws -> BookCheck?)? = nil
         let write:(Int,URL) throws -> Void
     }
 
@@ -124,7 +125,9 @@ enum OfficeAssembly {
         case "xlsx":
             let doc=try BookParts(file)
             let groups=try doc.groups(division)
-            return Plan(labels:groups.map(doc.label)) { index,target in
+            return Plan(labels:groups.map(doc.label),inspect:{ index in
+                try BookCheck.inspect(doc,indices:groups[index])
+            }) { index,target in
                 let book=BookAssembly()
                 try book.append(doc,indices:groups[index],freeze:freeze)
                 try book.save(to:target)

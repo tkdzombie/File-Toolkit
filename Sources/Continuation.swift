@@ -28,6 +28,8 @@ struct ExportReceipt {
             next = [.photo,.resize,.cutout,.cards,.scan,.text,.docx,.longImage,.crop,.searchable]
         } else if TextInput.delimited.contains(ext) {
             next = [.xlsx,.word,.mark,.protect]
+        } else if files.allSatisfy({ OfficeParts.extensions.contains($0.pathExtension.lowercased()) }) {
+            next = [.word,.officeSlim,.officeFormat,.organize,.raster,.mark,.protect,.text]
         } else {
             next = [.word,.organize,.raster,.mark,.protect,.text]
         }

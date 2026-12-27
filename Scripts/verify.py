@@ -466,3 +466,48 @@ for version in ("reader","revised","removed"):
     else:
         assert body==[page.get_contents().get_data() for page in reader.pages]
 print("PASS  edited and removed an imported note in a copy, preserving source, page streams, links and hidden comments")
+
+for kind,nimages in [("docx",2),("xlsx",1),("pptx",1)]:
+    source=qa/("slim."+kind)
+    result=qa/("small."+kind)
+    assert result.stat().st_size < source.stat().st_size
+    with ZipFile(source) as src,ZipFile(result) as dst:
+        assert src.namelist()==dst.namelist() and dst.testzip() is None
+        altered=[n for n in dst.namelist() if src.read(n)!=dst.read(n)]
+        assert len(altered)==nimages and all("/media/" in n for n in altered)
+        for name in altered:
+            a=Image.open(BytesIO(src.read(name)))
+            b=Image.open(BytesIO(dst.read(name)))
+            assert a.format==b.format and a.width>b.width and b.width==1800
+            assert abs(b.height-1200)<=1
+            if name.endswith("transparent.png"):
+                assert b.convert("RGBA").getpixel((10,10))[3]==0
+            aa=a.convert("RGBA").resize((90,60))
+            bb=b.convert("RGBA").resize((90,60))
+            avg=ImageStat.Stat(ImageChops.difference(aa,bb)).mean
+            assert max(avg)<6, (name,avg)
+    before=pdfium.PdfDocument(qa/("slim-"+kind+".pdf"))
+    after=pdfium.PdfDocument(qa/("small-"+kind+".pdf"))
+    assert len(before)==len(after)>0
+    for name in ("slim","small"):
+        printed=PdfReader(qa/(name+"-"+kind+".pdf"),strict=True)
+        assert sum(len(page.images) for page in printed.pages)>=nimages,(kind,name,"missing printed image")
+    for one,two in zip(before,after):
+        assert one.get_size()==two.get_size()
+        assert one.get_textpage().get_text_bounded()==two.get_textpage().get_text_bounded()
+        aa=one.render(scale=1.3).to_pil().convert("RGB")
+        bb=two.render(scale=1.3).to_pil().convert("RGB")
+        assert aa.size==bb.size
+        region=lambda im: ImageChops.difference(im,Image.new('RGB',im.size,'white')).convert('L').point(lambda v:255 if v>48 else 0).getbbox()
+        l,r=region(aa),region(bb)
+        assert l and r and max(abs(a-b) for a,b in zip(l,r))<=3,(kind,l,r)
+    print("PASS  ",kind,source.stat().st_size,"→",result.stat().st_size,"bytes, media only, original text and print extent")
+doc=Document(qa/"small.docx")
+assert len(doc.inline_shapes)==2 and doc.paragraphs[0].text=="批量压缩 · 保留原文"
+book=load_workbook(qa/"small.xlsx")
+assert book.sheetnames==["库存"] and len(book.active._images)==1
+assert book.active["A4"].value=="=SUM(A2:A3)" and book.active["B1"].value=="000523"
+assert load_workbook(qa/"small.xlsx",data_only=True).active["A4"].value==52
+ppt=Presentation(qa/"small.pptx")
+assert len(ppt.slides)==1 and len(ppt.slides[0].shapes)==1 and ppt.slides[0].shapes[0].image.size[0]==1800
+print("PASS  editable paragraphs, formula, cached value, leading zeros, images and slides in compressed Office documents")

@@ -9,8 +9,8 @@ struct OfficeSlimOptions:Equatable,Codable {
         var quality:Double { self == .print ? 0.89 : self == .standard ? 0.77 : 0.64 }
     }
     var quality=Quality.standard
-    var limitKB=0
-    var valid:Bool { (0...1_000_000).contains(limitKB) }
+    var limitKB:Int?
+    var valid:Bool { limitKB.map { (1...1_000_000).contains($0) } ?? true }
 }
 
 enum OfficeSlim {
@@ -37,14 +37,14 @@ enum OfficeSlim {
         }
         let doc=try OfficeParts(source)
         let before=Int64(stamp.size)
-        let budget=Int64(options.limitKB)*1000
+        let budget=Int64(options.limitKB ?? 0)*1000
         let names=Set(doc.images)
         let scratch=try Scratch()
         defer { scratch.clean() }
         let fits=budget>0 && before<=budget
         let levels=budget>0 && !fits ? automatic : [Level(options.quality)]
         let minimum=before-doc.images.reduce(0) { $0 + Int64(doc.package.storedBytes($1) ?? 0) }
-        let limitError=DeskError("“\(source.lastPathComponent)”无法压到 \(options.limitKB) KB，请提高上限。")
+        let limitError=DeskError("“\(source.lastPathComponent)”无法压到 \(budget/1000) KB，请提高上限。")
         if budget>0 && minimum>budget { throw limitError }
         for (step,level) in levels.enumerated() {
             try Task.checkCancellation()

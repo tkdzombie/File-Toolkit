@@ -455,6 +455,7 @@ final class Desk: ObservableObject {
         let stage = session.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let starting = tool == nil || replacing
         let target = starting ? mode : tool
+        let canUseOriginals = direct && starting
         let generation = stopGeneration
         directPending = direct && starting
         busy = "正在准备文件…"
@@ -481,7 +482,8 @@ final class Desk: ObservableObject {
                     do {
                         try continuation?.validate()
                         let files = try Imported.expand(urls, as: target)
-                        let imported = try Imported.read(files, in:stage, update: update)
+                        let fastOffice = canUseOriginals && Tool.resolved(target,files:files) == .officeSlim
+                        let imported = try fastOffice ? Imported.officeOriginals(files) : Imported.read(files, in:stage, update: update)
                         try continuation?.validate()
                         try Task.checkCancellation()
                         return (imported, files)
@@ -524,7 +526,10 @@ final class Desk: ObservableObject {
             } catch is CancellationError {
                 if direct && starting && adopted { reset() }
                 toast("已停止")
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                if canUseOriginals && adopted && tool == .officeSlim && pages.first?.isPDF==false { reset() }
+                self.error = error.localizedDescription
+            }
         }
     }
     func checkpoint() {
@@ -637,9 +642,10 @@ final class Desk: ObservableObject {
         }
         var job = ExportJob(pages: indices.map { pages[$0] }, tool: tool ?? .organize, options: options, originals: originals)
         if !editingDelivery, let problem = job.deliveryIssue { throw DeskError(problem) }
-        if job.tool == .compress { job.compressed = compressed }
+        if job.tool == .compress || job.tool == .officeSlim { job.compressed = compressed }
         if job.tool == .split { _ = try job.splitGroups() }
         if job.tool == .officeFormat { try job.validateOffice() }
+        if job.tool == .officeSlim { try job.validateSlim() }
         if job.tool == .outline { _ = try job.chapterEntries(job.pages) }
         if job.tool == .form && !formFilled && !options.flatten {
             throw DeskError("请先填写表单，或选择固定字段。")
@@ -745,6 +751,12 @@ final class Desk: ObservableObject {
             if job.tool == .compress, count == 1 {
                 let old = job.inputBytes
                 info = old == bytes ? "已是较小版本" : "\(format(old)) → \(format(bytes))"
+            }
+            if job.tool == .officeSlim {
+                let old=job.bySource.compactMap(\.first).reduce(Int64(0)) { $0+ExportJob.bytes(job.original($1)) }
+                let new=target.hasDirectoryPath ? names.reduce(Int64(0)) { $0+ExportJob.bytes(target.appendingPathComponent($1)) } : bytes
+                let sizes=old == new ? "已是较小版本" : "\(format(old)) → \(format(new))"
+                info=count>1 ? "\(count) 份 · "+sizes : sizes
             }
             let next = job.protectsOutput ? nil : ExportReceipt(output:target,names:names,tool:job.tool)
             return (target, info, next)

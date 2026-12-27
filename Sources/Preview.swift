@@ -175,7 +175,7 @@ struct PreviewArea: View {
     }
     private var request: RenderRequest {
         if desk.area != nil { return RenderRequest(pages:[page],pixels:2600) }
-        if tool == .compress && !desk.showOriginal, let preview = desk.compressed?.pages[page.id] {
+        if (tool == .compress || tool == .officeSlim) && !desk.showOriginal, let preview = desk.compressed?.pages[page.id] {
             return RenderRequest(pages:[preview],pixels:2400)
         }
         if tool == .crop { return RenderRequest(pages: [page.fullPage], pixels: 2100) }

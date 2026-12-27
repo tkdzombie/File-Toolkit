@@ -26,6 +26,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case codes
     case outline
     case officeFormat
+    case officeSlim
     var id: Self { self }
 
     static let grid: [[Tool]] = [
@@ -74,7 +75,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .split: return Info("拆分", "scissors", .orange, "按体积、页数、范围、书签或奇偶页拆成多份 PDF")
         case .crop: return Info("裁剪", "crop", .red, "框选或自动裁去白边", direct: false)
         case .join: return Info("拼接", "rectangle.split.2x1", .teal, "将多页拼成一页 PDF")
-        case .compress: return Info("压缩", "arrow.down.right.and.arrow.up.left", .green, "减小 PDF 体积，保留可选择的正文")
+        case .compress: return Info("压缩", "arrow.down.right.and.arrow.up.left", .green, "压缩 PDF。只拖入 DOCX、XLSX、PPTX 时保留 Office 格式")
         case .mark: return Info("水印页码", "drop", .blue, "文字或图片水印、页眉页脚、连续页码", direct: false)
         case .searchable: return Info("可搜索 PDF", "doc.text.magnifyingglass", .purple, "OCR 识别扫描件，添加可搜索文字层")
         case .protect: return Info("设置密码", "lock.doc", .green, "设置 PDF 打开密码，另存加密副本", direct: false)
@@ -101,6 +102,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .codes: return Info("识别条码", "qrcode.viewfinder", .indigo, "读取二维码与条形码，可复制或批量导出 CSV", direct: false)
         case .outline: return Info("书签目录", "bookmark", .orange, "按文件名或自定义标题生成 PDF 一级书签", direct: false)
         case .officeFormat: return Info("格式互转", "arrow.triangle.2.circlepath", .blue, "按文件批量转换新版、旧版 Office 和 OpenDocument，保留可编辑内容", direct: false)
+        case .officeSlim: return Info("文档瘦身","doc.zipper",.green,"压缩 Word、Excel、PPT 中的照片和插图，保留原格式")
         }
     }
     var title: String { info.title }
@@ -122,10 +124,11 @@ enum Tool: String, CaseIterable, Identifiable {
     var imageOutput: Bool { self == .raster || self == .longImage }
     var perPageOnly: Bool { self == .raster || self == .resize || self == .cutout }
     var printable: Bool { pdfOutput && self != .protect }
-    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .highlights].contains(self) }
+    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .officeSlim, .highlights].contains(self) }
     var inputTypes: [String] {
         if self == .edit { return ["pdf"] + Self.documents }
         if self == .officeFormat { return Self.office }
+        if self == .officeSlim { return OfficeParts.extensions }
         return self == .extract || self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
     static let pictures = ["jpg","jpeg","png","heic","heif","tiff","tif","bmp","webp"]
@@ -138,6 +141,9 @@ enum Tool: String, CaseIterable, Identifiable {
         return .organize
     }
     static func resolved(_ request: Tool?, files: [URL]) -> Tool {
+        if request == .compress,!files.isEmpty,files.allSatisfy({ OfficeParts.extensions.contains($0.pathExtension.lowercased()) }) {
+            return .officeSlim
+        }
         let detected = detect(files)
         if request == .word && detected != .word { return detected }
         return request ?? detected

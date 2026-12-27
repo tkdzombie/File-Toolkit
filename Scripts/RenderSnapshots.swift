@@ -118,6 +118,14 @@ import SwiftUI
         guard let imported=desk.importedDraft else { throw DeskError("批注编辑窗口未打开") }
         try await capture(ImportedCommentEditor(draft:imported),"review-edit",dark:true,w:414,h:318)
         desk.importedDraft=nil
+        let full=try await load(.officeSlim,files:["slim.docx","slim.xlsx","slim.pptx"].map { samples.appendingPathComponent($0) })
+        desk.previewSize()
+        let deadline=Date().addingTimeInterval(75)
+        while desk.busy != nil && Date()<deadline { try await Task.sleep(for:.milliseconds(35)) }
+        guard desk.compressed != nil,desk.error==nil else { throw DeskError(desk.error ?? "文档瘦身预览失败") }
+        try await capture(Editor(tool:.officeSlim,page:full),"office-preview")
+        desk.options.slim.limitKB=5000
+        try await capture(Editor(tool:.officeSlim,page:full),"office-budget",dark:true)
         let prose = try await load(.organize,files:[samples.appendingPathComponent("paragraph.pdf")])
         let para = try PageText(prose)
         guard let span = para?.drag(from:.init(x:0.11,y:0.19),to:.init(x:0.666,y:0.294)) else {
@@ -153,6 +161,7 @@ import SwiftUI
             let files:[String]
             switch tool {
             case .officeFormat,.word: files = ["native.docx"]
+            case .officeSlim: files = ["slim.docx"]
             case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
             case .form: files = ["filled.pdf"]
             case .highlights: files = ["review.pdf"]

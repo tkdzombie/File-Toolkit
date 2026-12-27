@@ -18,6 +18,7 @@ private enum DragSetting: Codable, Equatable {
     case compress(Int,Int,Grouping)
     case split(SplitMode,Int)
     case office(OfficeFamily)
+    case slim(OfficeSlimOptions)
     case word(WordLayout,Grouping,Bool,Bool)
     case excel(WorksheetOptions,Grouping,Bool,Bool,Bool)
     case csv(Grouping,Bool,Bool)
@@ -60,6 +61,7 @@ private enum DragSetting: Codable, Equatable {
             let n = o.splitMode == .size ? o.splitSize : o.splitMode == .equal ? o.partsCount : 1
             return (1...100_000).contains(n) ? .split(o.splitMode,n) : nil
         case .officeFormat: return .office(o.officeFamily)
+        case .officeSlim: return o.slim.valid ? .slim(o.slim) : nil
         case .docx: return .word(o.wordLayout,o.grouping,o.forceOCR,o.preserveOffice)
         case .xlsx: return .excel(o.worksheets,o.grouping,o.forceOCR,o.numericCells,o.preserveOffice)
         case .csv: return .csv(o.grouping,o.forceOCR,o.worksheets.tablesOnly)
@@ -94,6 +96,7 @@ private enum DragSetting: Codable, Equatable {
             if mode == .bytes { options.splitLimitKB=n }
             if mode == .equal { options.partsCount=n }
         case let .office(value): options.officeFamily=value
+        case let .slim(value): options.slim=value
         case let .word(mode,g,ocr,preserve):
             options.wordLayout=mode; options.grouping=g; options.forceOCR=ocr; options.preserveOffice=preserve
         case let .excel(sheets,g,ocr,numeric,preserve):

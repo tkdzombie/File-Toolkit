@@ -38,7 +38,7 @@ struct Editor: View {
                             .foregroundStyle(option == tool ? Color.linkInk : Color.ink)
                             .background(option == tool ? Color.linkInk.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(option.detail)
+                    }.buttonStyle(.plain).help(option == .compress ? "压缩为 PDF" : option.detail)
                 }
                 Spacer()
                 IconButton("arrow.uturn.backward", "撤销 ⌘Z") { desk.undo() }.disabled(desk.history.isEmpty)
@@ -74,7 +74,7 @@ struct Inspector: View {
     let page: Sheet
     private var selection: [Int]? { try? PageSelection.parse(desk.options.range, count: desk.pages.count) }
     private var suffix: String {
-        if tool == .officeFormat {
+        if tool == .officeFormat || tool == .officeSlim {
             guard let job = try? desk.job(), job.bySource.count == 1 else { return "Office" }
             return job.suffix.uppercased()
         }
@@ -84,7 +84,7 @@ struct Inspector: View {
         (!tool.supportsDelivery || !desk.options.delivery.active || (try? desk.job()) != nil) &&
         (tool != .protect || desk.options.validPassword) && (tool != .slice || desk.options.slice.valid) &&
         (tool != .compress || desk.options.compressionValid) && (tool != .layout || desk.options.layout.problem == nil) &&
-        (![.redact, .compare, .visual, .form, .split, .outline, .mark, .officeFormat].contains(tool) || (try? desk.job()) != nil) }
+        (![.redact, .compare, .visual, .form, .split, .outline, .mark, .officeFormat, .officeSlim].contains(tool) || (try? desk.job()) != nil) }
     var body: some View {
         let matched = officeMatches
         let flowing = tool != .docx || desk.options.wordLayout == .flow
@@ -103,6 +103,7 @@ struct Inspector: View {
                     if tool == .find { FindControls() }
                     if tool == .form { FormControls() }
                     if tool == .officeFormat { OfficeControls() }
+                    if tool == .officeSlim { OfficeSlimControls() }
                     if tool == .outline { OutlineControls(page:page) }
                     if tool == .codes { CodeReaderControls(page:page) }
                     if tool == .highlights { ExcerptControls(page:page) }
@@ -235,7 +236,7 @@ struct Inspector: View {
                             }.pickerStyle(.segmented).labelsHidden()
                         }
                     }
-                    if !tool.composite && !tool.perPageOnly && ![.split,.extract,.form,.codes,.outline,.officeFormat,.highlights].contains(tool) && !tool.comparison && desk.pages.count > 1 {
+                    if !tool.composite && !tool.perPageOnly && ![.split,.extract,.form,.codes,.outline,.officeFormat,.officeSlim,.highlights].contains(tool) && !tool.comparison && desk.pages.count > 1 {
                         field("输出") {
                             Picker("输出", selection: $desk.options.grouping) {
                                 ForEach(Grouping.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
@@ -246,7 +247,7 @@ struct Inspector: View {
                        desk.sourceCount > 1 && !desk.pages.contains(where:\.covered) {
                         Toggle("用文件名创建书签",isOn:$desk.options.bookmarkSources)
                     }
-                    if desk.pages.count > 1 && ![.form,.officeFormat].contains(tool) && (tool != .split || desk.options.splitMode != .ranges || !desk.options.range.isEmpty) { rangeField }
+                    if desk.pages.count > 1 && ![.form,.officeFormat,.officeSlim].contains(tool) && (tool != .split || desk.options.splitMode != .ranges || !desk.options.range.isEmpty) { rangeField }
                     if tool == .form && !desk.options.range.isEmpty {
                         Button("使用全部页面填表") { desk.options.range = "" }
                     }
@@ -281,7 +282,7 @@ struct Inspector: View {
                     }
                     Spacer(minLength:0)
                     if let selection {
-                        if (tool.composite || tool == .split || tool == .officeFormat), let job = try? desk.job(editingDelivery:true) {
+                        if (tool.composite || tool == .split || tool == .officeFormat || tool == .officeSlim), let job = try? desk.job(editingDelivery:true) {
                             Text(job.sizedParts ? "\(selection.count) 页" : "\(job.groups.count) 份").font(.callout).foregroundStyle(Color.dim)
                         } else if (tool.paged || tool == .slice), let job = try? desk.job(editingDelivery:true) {
                             Text("\(job.groups.reduce(0) { $0 + job.outputCount($1) }) 页").font(.callout).foregroundStyle(Color.dim)
@@ -291,7 +292,7 @@ struct Inspector: View {
                 }
                 HStack(spacing: 6) {
                     Button { desk.quickSave() } label: {
-                        Text("导出 \(suffix)").frame(maxWidth: .infinity)
+                        Text(tool == .officeSlim ? "导出瘦身副本" : "导出 \(suffix)").frame(maxWidth: .infinity)
                     }.buttonStyle(FilledButton()).help("快速导出 ⌘S")
                     if tool.printable { IconButton("printer", "打印… ⌘P") { desk.printDocument() } }
                     IconButton("square.and.arrow.up", "另存为 ⇧⌘S") { desk.chooseOutput() }

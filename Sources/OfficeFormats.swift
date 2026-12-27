@@ -49,6 +49,12 @@ enum OfficeFamily: String, CaseIterable, Codable {
 
 extension ExportJob {
     func officeOutput(_ page:Sheet) -> OfficeFile? {
+        if tool == .officeSlim {
+            let input=original(page)
+            let ext=input.pathExtension.lowercased()
+            guard OfficeParts.extensions.contains(ext),page.source==input || page.convertedFrom?.0==input else { return nil }
+            return OfficeFile(rawValue:ext)
+        }
         guard let (url,_) = page.convertedFrom, original(page) == url,
               let file = OfficeFile(rawValue:url.pathExtension.lowercased()), file != .pdf else { return nil }
         if tool == .officeFormat { return options.officeFamily.output(for:file) }
@@ -61,7 +67,7 @@ extension ExportJob {
     func nativeOffice(_ batch:[Sheet]) -> OfficeFile? {
         guard let page = batch.first, let output = officeOutput(page), page.sourcePageCount == batch.count,
               batch.enumerated().allSatisfy({ i,item in
-                  item.index == i && item.source == page.source && item.turns == 0 && !item.hasCrop &&
+                  item.index == i && item.source == page.source && item.turns == 0 && !item.hasCrop && item.parentSource==nil &&
                   item.notes.isEmpty && item.correction == nil && item.tableCorrection == nil && !item.chapterEdited
               }) else { return nil }
         return output

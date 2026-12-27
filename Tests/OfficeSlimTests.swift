@@ -21,19 +21,20 @@ enum OfficeSlimTests {
     }
     static func fixture(_ file:URL,jpg:Data,png:Data,extra:String?=nil) throws {
         try OfficeWriter.package(file,main:"word/document.xml") { pkg in
+            let drawing=OfficeWriter.base+"/drawingml/2006"
             pkg.overrides += #"<Default Extension="jpg" ContentType="image/jpeg"/>"#
             try pkg.links("word/_rels/document.xml.rels",[("image","media/portrait.jpg"),("image","media/transparent.png")])
             let body="""
             <w:document xmlns:w="\(OfficeWriter.base)/wordprocessingml/2006/main" xmlns:r="\(OfficeWriter.rel)"
-              xmlns:wp="\(OfficeWriter.drawing)/wordprocessingDrawing" xmlns:a="\(OfficeWriter.drawing)/main"
-              xmlns:pic="\(OfficeWriter.drawing)/picture"><w:body>
+              xmlns:wp="\(drawing)/wordprocessingDrawing" xmlns:a="\(OfficeWriter.drawing)"
+              xmlns:pic="\(drawing)/picture"><w:body>
             <w:p><w:r><w:t>批量压缩 · 保留原文</w:t></w:r></w:p>
             """
             var items=""
             for i in 1...2 {
                 items += """
                 <w:p><w:r><w:drawing><wp:inline><wp:extent cx="4114800" cy="2743200"/>
-                <wp:docPr id="\(i)" name="图 \(i)"/><a:graphic><a:graphicData uri="\(OfficeWriter.drawing)/picture">
+                <wp:docPr id="\(i)" name="图 \(i)"/><a:graphic><a:graphicData uri="\(drawing)/picture">
                 <pic:pic><pic:nvPicPr><pic:cNvPr id="\(i)" name="图 \(i)"/><pic:cNvPicPr/></pic:nvPicPr>
                 <pic:blipFill><a:blip r:embed="rId\(i)"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
                 <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4114800" cy="2743200"/></a:xfrm>
@@ -100,5 +101,66 @@ enum OfficeSlimTests {
             try FileManager.default.removeItem(at:input)
         }
         print("OK  JPEG and transparent PNG in Word, all non-media parts byte-identical, no-op, limits and protected packages")
+    }
+}
+
+extension OfficeSlimTests {
+    static func workbook(_ file:URL,jpg:Data) throws {
+        let s=OfficeWriter.base+"/spreadsheetml/2006/main"
+        let r=OfficeWriter.rel
+        let a=OfficeWriter.base+"/drawingml/2006"
+        try OfficeWriter.package(file,main:"xl/workbook.xml") { pkg in
+            pkg.overrides += #"<Default Extension="jpg" ContentType="image/jpeg"/>"#
+            try pkg.xml("xl/workbook.xml","""
+            <workbook xmlns="\(s)" xmlns:r="\(r)"><sheets>
+              <sheet name="库存" sheetId="1" r:id="rId1"/>
+            </sheets></workbook>
+            """,type:"spreadsheetml.sheet.main")
+            try pkg.links("xl/_rels/workbook.xml.rels",[("worksheet","worksheets/sheet1.xml")])
+            try pkg.xml("xl/worksheets/sheet1.xml","""
+            <worksheet xmlns="\(s)" xmlns:r="\(r)">
+              <sheetData>
+                <row r="1"><c r="A1" t="inlineStr"><is><t>入库量</t></is></c><c r="B1" t="inlineStr"><is><t>000523</t></is></c></row>
+                <row r="2"><c r="A2"><v>30</v></c></row><row r="3"><c r="A3"><v>22</v></c></row>
+                <row r="4"><c r="A4"><f>SUM(A2:A3)</f><v>52</v></c></row>
+              </sheetData>
+              <drawing r:id="rId1"/>
+            </worksheet>
+            """,type:"spreadsheetml.worksheet")
+            try pkg.links("xl/worksheets/_rels/sheet1.xml.rels",[("drawing","../drawings/drawing1.xml")])
+            try pkg.xml("xl/drawings/drawing1.xml","""
+            <xdr:wsDr xmlns:xdr="\(a)/spreadsheetDrawing" xmlns:a="\(a)/main" xmlns:r="\(r)">
+                <xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+                <xdr:ext cx="3429000" cy="2286000"/>
+                <xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="库存照片"/><xdr:cNvPicPr/></xdr:nvPicPr>
+                <xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
+                <xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/>
+                </xdr:oneCellAnchor>
+            </xdr:wsDr>
+            """,type:"drawing")
+            try pkg.links("xl/drawings/_rels/drawing1.xml.rels",[("image","../media/image1.jpg")])
+            try jpg.write(to:pkg.file("xl/media/image1.jpg"))
+        }
+    }
+
+    static func exportProofs(in folder:URL) throws {
+        let files=try TestFiles()
+        defer { files.clean() }
+        let art=try artwork()
+        let png=files("shape.png")
+        try art.png.write(to:png)
+        func file(_ name:String) -> URL { folder.appendingPathComponent(name) }
+        try fixture(file("slim.docx"),jpg:art.jpg,png:art.png)
+        try workbook(file("slim.xlsx"),jpg:art.jpg)
+        try OfficeWriter.slides([Sheet(source:png)],to:file("slim.pptx"))
+        var printJobs=[WordConverter.Conversion]()
+        for ext in ["docx","xlsx","pptx"] {
+            let doc=file("slim."+ext),out=file("small."+ext)
+            let summary=try OfficeSlim.write(doc,to:out,options:.init())
+            try expect(summary.changed>0 && summary.after<summary.before,"\(ext) 未压缩 \(summary.before) / \(summary.after)")
+            printJobs.append(.init(source:doc,target:file("slim-"+ext+".pdf")))
+            printJobs.append(.init(source:out,target:file("small-"+ext+".pdf")))
+        }
+        try WordConverter.convert(printJobs)
     }
 }

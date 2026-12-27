@@ -60,6 +60,7 @@ struct ExportOptions: Equatable {
     var excerpts = ExcerptOptions()
     var delivery = PDFDelivery()
     var officeFamily: OfficeFamily = .modern
+    var slim=OfficeSlimOptions()
     var preserveOffice = true
     var wordLayout = WordLayout.flow
     var flatten = false
@@ -123,7 +124,7 @@ struct ExportJob {
     var suffix: String {
         switch tool {
         case .docx, .xlsx, .pptx, .csv, .html, .rtf: return tool.rawValue
-        case .officeFormat:
+        case .officeFormat,.officeSlim:
             return pages.first.flatMap { officeOutput($0)?.rawValue } ?? "Office"
         case .markdown: return "md"
         case .text: return "txt"
@@ -154,7 +155,7 @@ struct ExportJob {
         if tool.composite { return options.grouping == .perSource ? bySource : [pages] }
         if tool.comparison || tool == .highlights { return [pages] }
         if tool == .split { return (try? splitGroups()) ?? [] }
-        if tool == .officeFormat { return bySource }
+        if tool == .officeFormat || tool == .officeSlim { return bySource }
         if tool.perPageOnly || options.grouping == .perPage { return pages.map { [$0] } }
         if options.grouping == .perSource { return bySource }
         return [pages]
@@ -176,9 +177,10 @@ struct ExportJob {
             label = stem + (pages.count > 1 ? "-" + page : "-调整")
         } else if tool == .split && options.splitMode == .bookmarks {
             label = stem + "-" + page + Chapters.filename(first.exportTitle(visibleOnly:options.clipToPixels))
-        } else if tool == .raster || tool == .split || (options.grouping == .perPage && !tool.composite) {
+        } else if tool == .raster || tool == .split || (options.grouping == .perPage && !tool.composite && tool != .officeSlim && tool != .officeFormat) {
             label = stem + "-" + page
         } else if tool == .join { label = stem + "-拼接" }
+        else if tool == .officeSlim { label=stem+"-瘦身" }
         else if tool == .layout { label = stem + "-" + options.layout.pattern.rawValue.replacingOccurrences(of: " ", with: "") }
         else if tool == .slice { label = stem + "-分割" }
         else if tool == .scan { label = stem + "-扫描" }
@@ -200,9 +202,9 @@ struct ExportJob {
         else if batch.contains(where: { $0.hasCrop }) { label = stem + "-裁剪" }
         else if original(first).pathExtension.lowercased() == "pdf" { label = stem + "-整理" }
         else { label = stem }
-        let ext = tool == .officeFormat ? (officeOutput(first)?.rawValue ?? suffix) : suffix
+        let ext = (tool == .officeFormat || tool == .officeSlim) ? (officeOutput(first)?.rawValue ?? suffix) : suffix
         // Repeated edits use “稿件-签注 (2)”. Preserve other operation names.
-        if ext=="pdf", tool != .split, options.grouping != .perPage, label.hasPrefix(stem+"-") {
+        if ext=="pdf" || tool == .officeSlim, tool != .split, options.grouping != .perPage, label.hasPrefix(stem+"-") {
             let operation=String(label.dropFirst(stem.count))
             let base=stem.replacingOccurrences(of:#" \([0-9]+\)$"#,with:"",options:.regularExpression)
             if base.hasSuffix(operation) { return Self.fittedName(base+"."+ext) }
@@ -225,6 +227,7 @@ struct ExportJob {
     func execute(to destination: URL, replace: Bool = false, ordered: ([String]) -> Void = { _ in },
                  progress: (Int, Int) -> Void) throws -> URL {
         let batches = tool == .split ? try splitGroups() : groups
+        if tool == .officeSlim { try validateSlim() }
         guard !batches.isEmpty, !pages.isEmpty else { throw DeskError("请先添加要导出的页面。") }
         if let deliveryIssue { throw DeskError(deliveryIssue) }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
@@ -238,7 +241,7 @@ struct ExportJob {
         }
         let location = try ExportDestination(destination, folder: folder, replace: replace, inputs: inputs)
         let snapshot = try InputSnapshot(pages)
-        try compressed?.validate()
+        try compressed?.validate(self)
         let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("results", isDirectory: true)
@@ -281,7 +284,15 @@ struct ExportJob {
                     parts[source] = number + 1
                 }
                 let path = Self.available(in: output, name: name(batch, number: number))
-                if tool == .highlights {
+                if tool == .officeSlim,let page=batch.first {
+                    if let sample=compressed?.officeFiles[page.id] {
+                        try fm.copyItem(at:sample,to:path)
+                    } else {
+                        try OfficeSlim.write(original(page),to:path,options:options.slim) { item,count in
+                            if batches.count==1 { progress(item,count) }
+                        }
+                    }
+                } else if tool == .highlights {
                     try exportExcerpts(to:path,progress:progress)
                 } else if tool == .compress, let compressed, let page = batch.first,
                    let sample = compressed.pages[page.id] {
@@ -313,7 +324,7 @@ struct ExportJob {
         try snapshot.validate()
         if folder { ordered(names) }
         let folderName = tool == .officeFormat ? tool.title + "-" + options.officeFamily.name :
-            (tool.pdfOutput ? tool.title : tool.title + "-" + suffix.uppercased())
+            (tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased())
         return try location.publish(folder ? output : file, folderName: folderName)
     }
     private func prepareParts(in space: Scratch) throws -> [UUID:URL] {

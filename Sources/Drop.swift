@@ -127,7 +127,7 @@ struct ResultBar: View {
             }
             Text(desk.resultDetail).foregroundStyle(Color.dim).font(.callout).fixedSize()
             Spacer()
-            if desk.quickResult { Button("调整") { desk.quickResult = false } }
+            if desk.quickResult { Button("调整") { desk.adjustResult() } }
             if !desk.followups.isEmpty {
                 Menu {
                     ForEach(desk.followups) { option in

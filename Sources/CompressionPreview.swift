@@ -6,6 +6,11 @@ final class CompressionPreview {
     private let snapshot: InputSnapshot
     private let originals: InputSnapshot
     let pages:[UUID:Sheet]
+    let officeFiles:[UUID:URL]
+    private let mode:Tool
+    private let settings:ExportOptions
+    private let requests:[[UUID]]
+    let before:Int64
     let bytes:Int64
     let count:Int
 
@@ -15,15 +20,35 @@ final class CompressionPreview {
         defer { if !keep { scratch.clean() } }
         let inputs = try InputSnapshot(job.pages)
         let parts = job.groups
-        let whereTo = parts.count == 1 ? scratch.url("preview.pdf") : scratch.root
+        let whereTo = parts.count == 1 ? scratch.url("preview."+job.suffix) : scratch.root
         var names = [String]()
         let result = try job.execute(to:whereTo,ordered:{ names = $0 }) { _,_ in }
         let outputs = parts.count == 1 ? [result] : names.map { result.appendingPathComponent($0) }
         guard outputs.count == parts.count else { throw DeskError("预览文件数量异常。") }
-        var mapped = [UUID:Sheet]()
-        for (path,batch) in zip(outputs,parts) {
+        mode=job.tool
+        settings=job.options
+        requests=parts.map { $0.map(\.id) }
+        var mapped = [UUID:Sheet](),office=[UUID:URL]()
+        var proofs=outputs
+        if job.tool == .officeSlim {
+            var jobs=[WordConverter.Conversion]()
+            for (index,output) in outputs.enumerated() {
+                let pdf=scratch.url("proof\(index).pdf")
+                jobs.append(.init(source:output,target:pdf))
+                proofs[index]=pdf
+                for page in parts[index] { office[page.id]=output }
+            }
+            for i in stride(from:0,to:jobs.count,by:12) {
+                try WordConverter.convert(Array(jobs[i..<min(i+12,jobs.count)]))
+            }
+            before=parts.compactMap(\.first).reduce(Int64(0)) { $0+ExportJob.bytes(job.original($1)) }
+        } else { before=job.inputBytes }
+        for (path,batch) in zip(proofs,parts) {
             try Task.checkCancellation()
             guard let stamp = try FileStamp(path), stamp.regular else { throw DeskError("预览不可用。") }
+            if job.tool == .officeSlim,try PDFEngine.openPDF(path).pageCount != batch.count {
+                throw DeskError("瘦身后分页发生变化，请用较高画质重试。")
+            }
             for (i,page) in batch.enumerated() {
                 var reference = Sheet(source:path,index:i)
                 reference.revision = stamp
@@ -32,21 +57,28 @@ final class CompressionPreview {
         }
         self.scratch = scratch
         self.pages = mapped
+        officeFiles=office
         count = outputs.count
         bytes = outputs.reduce(0) { $0 + ExportJob.bytes($1) }
-        snapshot = try InputSnapshot(Array(mapped.values))
+        snapshot = try InputSnapshot(Array(mapped.values)+outputs.map { Sheet(source:$0) })
         originals = inputs
         try inputs.validate()
         keep = true
     }
 
     func validate() throws { try originals.validate(); try snapshot.validate() }
+    func validate(_ job:ExportJob) throws {
+        guard mode==job.tool,settings==job.options,requests==job.groups.map({ $0.map(\.id) }) else {
+            throw DeskError("预览设置已变化，请重新试算。")
+        }
+        try validate()
+    }
     deinit { scratch.clean() }
 }
 
 extension Desk {
     func previewSize() {
-        guard tool == .compress, busy == nil else { return }
+        guard (tool == .compress || tool == .officeSlim), busy == nil,!home else { return }
         window?.makeFirstResponder(nil)
         do {
             compressed = nil
@@ -68,6 +100,9 @@ struct CompressionControls: View {
     @EnvironmentObject var desk:Desk
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
+            if desk.hasWord && desk.pages.allSatisfy({ OfficeParts.extensions.contains(desk.original($0).pathExtension.lowercased()) }) {
+                Button("保留 Office 格式") { desk.changeTool(.officeSlim) }.buttonStyle(.link)
+            }
             Text("压缩方式").fontWeight(.semibold)
             Picker("压缩方式",selection:$desk.options.compression) {
                 Text("无损").tag(-1)

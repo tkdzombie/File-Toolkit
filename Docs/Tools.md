@@ -18,6 +18,7 @@
 | 转 PDF | 导入 DOC、DOCX、XLS、XLSX、PPT、PPTX、RTF、ODT、ODS、ODP、TXT、Markdown、CSV、TSV 和图片。Office 排版取决于本机字体和 LibreOffice 的兼容性。 |
 | 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整顺序。长截图可选「长图分页」，按 A4 或 Letter 分页。 |
 | 格式互转 | 批量在 Office 新版、97–2003、OpenDocument 中转换同类文档、表格和演示稿。宏、特殊字体、复杂图表和动画可能变化。 |
+| 文档瘦身 | 拖入 DOCX、XLSX、PPTX，按原格式逐份另存。可试算实际大小，对照原稿与压缩后的排版，或指定每个文件的 KB 上限。 |
 | 转 Word | 选「正文表格」继续写作，选「文本框」保留文字位置，选「原页图」保留外观。扫描件需校对 OCR。 |
 | 转 Excel | 按页分表或合为一张，可去重复表头、识别数字。默认保留文字。编号和前导零按文字处理。表格识别依赖版面和系统版本。 |
 | 转 PPT | 每页一张幻灯片，可保留整页外观或提取可编辑文字。不会重建原稿的动画和母版。 |
@@ -28,6 +29,17 @@
 | 转 Markdown | 输出段落和简单表格，便于复制到笔记。 |
 | 转 RTF | 输出可在「文本编辑」中继续编辑的富文本。 |
 | 转网页 | 输出包含文字和表格的离线 HTML。 |
+
+### 保留 Office 格式压缩
+
+把一份或多份 DOCX、XLSX、PPTX 拖到「压缩」或「文档瘦身」。直接拖入时在本机处理原件中的图片，无需启动 LibreOffice。点「调整」才会读取排版预览。若混入 PDF、旧版 Office 或其他格式，请分别拖入，通用「压缩」会按 PDF 输出。
+
+- 高清、标准、小文件三档的图片长边上限分别是 2880、1800、1200 像素。小图、动图、矢量和不适合缩小的图片保留原样。部分 JPEG 会重新编码，透明 PNG 保留透明通道。画质、细小字迹及图片附带的信息可能变化。
+- 点「试算大小」后可切换原稿与瘦身后的预览。预览取决于 LibreOffice 和本机字体。开启「限制每份大小」会按上限自动选择画质，文件已经达标时保留原数据。降至可用档位仍超限会停止整批输出。
+- 只处理原件中的标准 JPEG 和 PNG 图片部件。正文、公式、工作表、幻灯片和其他部件原样保留。不会清除裁切框以外的原图、批注、修订或文件属性。请勿用于脱敏。
+- 适用于未加密、未数字签署、无宏的标准 Office 新版文档。单份输入上限 1 GB，单个内部部件上限 128 MiB，展开总量上限 2 GB。ZIP64、部分非标准目录、特殊编码及旧格式不支持。遇到选页、裁剪或页面调整，须先撤销这些改动再处理原稿。
+
+参考 [WPS 表格批量压缩](https://www.wps.cn/learning/course/detail/id/330404.html)、[Word 与 PPT 图片压缩](https://www.wps.cn/learning/room/d/326496)、[Microsoft 的 Open XML 包结构](https://learn.microsoft.com/en-us/office/open-xml/general/how-to-get-the-contents-of-a-document-part-from-a-package)和 [ZIP 格式规范](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT)。
 
 ## PDF 页面与体积
 

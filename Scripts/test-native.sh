@@ -17,10 +17,12 @@ flags=(-std=c++20 -g -O1 -Wall -Wextra -Werror -mmacosx-version-min=15.0
        .build/qpdf/lib/libqpdf.30.dylib "-Wl,-rpath,@loader_path/../qpdf/lib")
 clang++ "${flags[@]}" Native/PageComposer.cpp -o "$work/compose"
 clang++ "${flags[@]}" Native/ContentEditor.cpp .build/qpdf/lib/libpdfium.dylib -o "$work/edit"
+clang++ "${flags[@]}" -INative Tests/StreamLimits.cpp -o "$work/streams"
 export ASAN_OPTIONS='halt_on_error=1'
 export UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1'
 q="$PWD/.build/qpdf/bin/qpdf"
 cd "$work"
+./streams
 "$q" --empty --pages "$qa/材料.pdf" 1 -- input.pdf
 ./edit list input.pdf > objects.json
 ./edit ink "$qa/review.pdf" 1 0 > ink

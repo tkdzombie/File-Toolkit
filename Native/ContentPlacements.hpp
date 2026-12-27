@@ -72,9 +72,11 @@ struct Located {
 
 class Placements {
     std::set<QPDFObjGen> ancestors;
+    std::set<QPDFObjGen> unsupported;
     size_t count{},bytes{};
     std::unique_ptr<Invocation> descend(Invocation& parent,Part const& part,Object form) {
-        if (part.hidden || part.clip.complex || !form.isStream() || !form.isIndirect() || ancestors.contains(form.getObjGen()))
+        if (part.hidden || part.clip.complex || !form.isStream() || !form.isIndirect() ||
+            ancestors.contains(form.getObjGen()) || unsupported.contains(form.getObjGen()))
             return nullptr;
         auto dict=form.getDict();
         if (!dict.getKey("/Subtype").isNameAndEquals("/Form") ||
@@ -98,6 +100,7 @@ class Placements {
             return std::make_unique<Invocation>(Page(form),part.ctm,matrix,box);
         } catch (std::runtime_error const&) {
             // E.g. inline images or an unsupported local operation.
+            unsupported.insert(form.getObjGen());
             return nullptr;
         }
     }

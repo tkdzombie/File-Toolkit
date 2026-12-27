@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+#include "BoundedStream.hpp"
 #include "ContentClip.hpp"
 
 // Retain original operators, fonts, paths, color profiles and marked content
@@ -48,17 +49,17 @@ struct Drawing {
 inline std::string data(Page& page) {
     auto object = page.getObjectHandle();
     if (object.isStream()) {
-        auto bytes=object.getStreamData();
-        require(bytes->getSize()<16000000);
-        return {reinterpret_cast<char const*>(bytes->getBuffer()),bytes->getSize()};
+        auto decoded=streams::read(object,15999999);
+        require(decoded.has_value());
+        return std::move(*decoded);
     }
     page.coalesceContentStreams();
     auto streams = page.getPageContents();
     if (streams.empty()) return "";
     require(streams.size() == 1);
-    auto bytes = streams[0].getStreamData();
-    require(bytes->getSize() < 64000000);
-    return std::string(reinterpret_cast<char const*>(bytes->getBuffer()),bytes->getSize());
+    auto decoded=streams::read(streams[0],63999999);
+    require(decoded.has_value());
+    return std::move(*decoded);
 }
 
 class Parts: public Object::ParserCallbacks {

@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "BoundedStream.hpp"
 
 namespace quartz {
 using Map = std::unordered_map<unsigned,unsigned>;
@@ -53,9 +54,9 @@ inline void normalize(QPDF& pdf, Map const& mapping) {
         if (!obj.isDictionary() || !obj.getKey("/Type").isNameAndEquals("/Font")) continue;
         auto table = obj.getKey("/ToUnicode");
         if (!table.isStream()) continue;
-        auto bytes = table.getStreamData();
-        if (bytes->getSize() > (8u<<20)) continue;
-        std::istringstream input(std::string(reinterpret_cast<char const*>(bytes->getBuffer()),bytes->getSize()));
+        auto bytes=streams::read(table,8u<<20);
+        if (!bytes) continue;
+        std::istringstream input(std::move(*bytes));
         std::ostringstream output;
         std::string line;
         bool changed = false, valid = true;

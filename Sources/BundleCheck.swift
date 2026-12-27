@@ -48,6 +48,21 @@ enum BundleCheck {
               let cover = pdf.page(at:0), abs(PDFEngine.visibleSize(cover).height-240) < 0.5,
               cover.string?.contains("2026") == true else { throw DeskError("裁剪或合并自检未通过。") }
         print("OK  PDF · 裁剪 · 合并 · 书签 · qpdf")
+        var settings = ExportOptions()
+        settings.delivery = PDFDelivery(style:PDFStyle(quality:.compact,clearProperties:true),marked:true,secure:true)
+        settings.mark.numbered = true
+        settings.mark.prefix = "Check-"
+        settings.password = UUID().uuidString
+        settings.confirmation = settings.password
+        let delivery = ExportJob(pages:try PDFEngine.load(book),tool:.organize,options:settings,originals:[:])
+        let privateFile = try delivery.execute(to:work.url("组合导出.pdf")) { _,_ in }
+        guard let verified = PDFDocument(url:privateFile), verified.isEncrypted, verified.isLocked,
+              verified.unlock(withPassword:settings.password), verified.pageCount == 2,
+              verified.page(at:1)?.string?.contains("Check-2") == true,
+              verified.documentAttributes?[PDFDocumentAttribute.modificationDateAttribute] == nil else {
+            throw DeskError("组合导出自检未通过。")
+        }
+        print("OK  组合导出 · 图片质量 · 清理属性 · 页码 · 打开密码")
         if !WordConverter.hasOffice && !requireOffice { print("SKIP  Office 组件未安装"); return }
         let docs = [work.url("样例.docx"),work.url("样例.xlsx"),work.url("样例.pptx")]
         let sample = [[["文档测试","2026"]]]

@@ -41,7 +41,7 @@ extension Desk {
             do {
                 let value = try await background {
                     let input = try InputSnapshot([clip])
-                    let rows = table ? try await TableVision.read(clip) : try TextEngine.rows(clip,forceOCR:forceOCR)
+                    let rows = table ? try await TableVision.read(clip,forceOCR:forceOCR) : try TextEngine.rows(clip,forceOCR:forceOCR)
                     try input.validate()
                     let value = rows.map { $0.joined(separator:"\t") }.joined(separator:"\n")
                     guard !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {

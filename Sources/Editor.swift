@@ -174,11 +174,10 @@ struct Inspector: View {
                                 Text("全部内容").tag(false)
                                 Text("仅表格").tag(true)
                             }.pickerStyle(.segmented).labelsHidden()
-                            if tables { Text("按图片识别，建议先校对。").font(.caption).foregroundStyle(Color.dim) }
                         }
                     }
                     if !directOffice && (tool != .docx || desk.options.wordLayout != .image) && (tool.usesCorrections || tool == .searchable || (tool == .pptx && desk.options.editableSlides)) {
-                        if !tables {
+                        if !tables || !page.isPicture {
                         Toggle("重新识别整页", isOn: $desk.options.forceOCR)
                             .help("忽略 PDF 文字层，用本机 OCR 重新识别。导出可搜索 PDF 时会生成图片副本。")
                         }

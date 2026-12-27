@@ -27,7 +27,7 @@ struct AreaInspector:View {
                             .help("文字层乱码或扫描不完整时，按选区图像重新识别")
                     }
                     if TableVision.available {
-                        Button { desk.recognizeArea(table:true) } label: {
+                        Button { desk.recognizeArea(table:true,forceOCR:force) } label: {
                             Label("提取表格…",systemImage:"tablecells").frame(maxWidth:.infinity)
                         }
                     }

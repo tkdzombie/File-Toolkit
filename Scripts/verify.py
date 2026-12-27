@@ -351,3 +351,13 @@ with TemporaryDirectory(dir=qa) as directory:
     annot = result.pages[0]["/Annots"][0].get_object()
     assert annot["/Subtype"]=="/Link" and annot["/A"]["/URI"]=="https://example.com/"
 print("PASS  clean XMP and original dates while preserving links and PieceInfo with a fresh modification time")
+
+if (qa / "table-area.png").is_file():
+    typed = load_workbook(qa / "table-area.xlsx",data_only=False)
+    assert len(typed.worksheets)==2
+    for sheet in typed.worksheets:
+        assert list(sheet.values)==[
+            ("材料名称","数量","单位"),("文件夹","102","个"),("牛皮纸袋","105","只"),
+            ("标签纸","108","张"),("资料盒","111","个")
+        ], list(sheet.values)
+    print("PASS  PDF area and pure raster OCR in one workbook, all 30 cells and four single-character counter instances")

@@ -46,7 +46,7 @@ struct Proof: Identifiable {
                     let stamp = try InputSnapshot([page])
                     var original = page
                     original.correction = nil
-                    let rows = tables ? try await TableVision.read(original) : try TextEngine.rows(original, forceOCR: force)
+                    let rows = tables ? try await TableVision.read(original,forceOCR:force) : try TextEngine.rows(original, forceOCR: force)
                     try stamp.validate()
                     return rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
                 }

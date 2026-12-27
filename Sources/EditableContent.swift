@@ -303,6 +303,31 @@ final class EditableContent {
         try Task.checkCancellation()
         try FileManager.default.moveItem(at:path,to:output)
     }
+
+    /// A temporary, pixel-only comparison of the *same* cropped sheet before
+    /// and after omitting selected text. No edited PDF leaves the private folder.
+    func proofOmitting(_ proposed:[Item]) throws -> (CGImage,CGImage) {
+        let ids = Set(proposed.flatMap(\.indices)).sorted()
+        guard !ids.isEmpty, ids.count <= 512, proposed.allSatisfy({$0.text != nil}),
+              let doc = PDFDocument(url:isolated), let page = doc.page(at:0), page.annotations.isEmpty else { throw Self.unsupported }
+        defer { withExtendedLifetime(doc) {} }
+        try snapshot.validate()
+        let temp = try Scratch()
+        defer { temp.clean() }
+        let proof = temp.url("omitted.pdf")
+        try LocalPDF.run(["erase",isolated.path,ids.map(String.init).joined(separator:","),proof.path],helper:.editor,strict:true)
+        let factor = 2048 / max(size.width,size.height)
+        let pixels = CGSize(width:max(1,(size.width*factor).rounded()),height:max(1,(size.height*factor).rounded()))
+        func draw(_ url:URL) throws -> CGImage {
+            try Task.checkCancellation()
+            var page = Sheet(source:url)
+            page.crop = crop
+            return try PDFEngine.raster(page,size:pixels,fill:false,alpha:false)
+        }
+        let pair = try (draw(isolated),draw(proof))
+        try snapshot.validate()
+        return pair
+    }
 }
 
 private extension EditableContent {

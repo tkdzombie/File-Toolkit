@@ -4,7 +4,7 @@ import PDFKit
 
 /// Fresh, synthetic acceptance samples for independent readers and manual UI runs.
 enum Samples {
-    static func run() throws {
+    static func run() async throws {
         guard ProcessInfo.processInfo.environment["TOOLKIT_SAMPLES"] == "1" else { return }
         let fm = FileManager.default
         let build = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(".build", isDirectory: true)
@@ -53,47 +53,7 @@ enum Samples {
             try fm.copyItem(at:sourceFiles("测试." + ext),to:file("input." + ext))
         }
         let input = file("材料.pdf")
-        var box = CGRect(x: 0, y: 0, width: 480, height: 640)
-        let ctx = CGContext(input as CFURL, mediaBox: &box, nil)!
-        let navy = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.27, alpha: 1)
-        let blue = NSColor(srgbRed: 0.24, green: 0.29, blue: 0.74, alpha: 1)
-        let soft = NSColor(srgbRed: 0.91, green: 0.93, blue: 0.96, alpha: 1)
-        func rect(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ color: NSColor) {
-            ctx.setFillColor(color.cgColor)
-            ctx.fill(CGRect(x:x,y:y,width:width,height:height))
-        }
-        func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor) {
-            ctx.textPosition = CGPoint(x:x,y:y)
-            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
-                .font: NSFont(name: "PingFangSC-Regular", size: size)!,
-                .foregroundColor: color
-            ])), ctx)
-        }
-        for i in 1...4 {
-            ctx.beginPDFPage(nil)
-            rect(0, 567, 480, 73, navy)
-            line("材料清单", 32, 595, 23, .white)
-            line("第 \(i) 页", 393, 595, 15, .white)
-            line("内部编号", 32, 526, 13, navy)
-            line("PRIVATE-\(i)82", 122, 526, 14, blue)
-            line("版本  03", 372, 526, 14, navy)
-            rect(32, 456, 416, 39, soft)
-            for (x, text) in [(CGFloat(42), "材料名称"),(210,"数量"),(355,"单位")] { line(text, x, 470, 14, navy) }
-            for (row, value) in ["文件夹", "牛皮纸袋", "标签纸", "资料盒"].enumerated() {
-                let y = 422 - CGFloat(row) * 46
-                line(value, 42, y, 15, navy)
-                line(String(i*100+row*3+2), 210, y, 15, navy)
-                line(["个","只","张","个"][row],355,y,15,navy)
-                rect(32, y-14, 416, 1, soft)
-            }
-            line("经办人", 32, 180, 13, navy)
-            rect(95, 175, 120, 1, soft)
-            line("日期", 255, 180, 13, navy)
-            rect(300, 175, 148, 1, soft)
-            line("FILE TOOLKIT    /    TEST", 32, 45, 10, blue)
-            ctx.endPDFPage()
-        }
-        ctx.closePDF()
+        materials(input)
         let pages = try PDFEngine.load(input)
         let editor = try EditableContent(pages[0])
         guard let title = editor.items.first(where:{$0.text == "材料清单"}),
@@ -193,6 +153,20 @@ enum Samples {
         try save(.docx,"positioned.docx",Array(pages.prefix(2)),positional)
         try WordConverter.convert(file("positioned.docx"),to:file("positioned.pdf"))
         try save(.xlsx, "table.xlsx", pages)
+        if TableVision.available {
+            var region = pages[0]
+            region.crop = CGRect(x:30.0/558,y:162.0/744,width:498.0/558,height:273.0/744)
+            var image = ExportOptions()
+            image.format = .png
+            image.pixels = 3600
+            try save(.raster,"table-area.png",[region],image)
+            var cells = ExportOptions()
+            cells.worksheets.tablesOnly = true
+            let batch = ExportJob(pages:[region,Sheet(source:file("table-area.png"))],
+                                  tool:.xlsx,options:cells,originals:[:])
+            let books = try await batch.preparingTables { _,_ in }
+            _ = try books.execute(to:file("table-area.xlsx")) { _,_ in }
+        }
         opts.numericCells = true
         try save(.xlsx, "numbers.xlsx", pages, opts)
         let holes = try TestFiles()
@@ -226,5 +200,48 @@ enum Samples {
         try save(.resize, "compressed.jpg", [try PictureTests.sample(file("color.png"))], opts)
         try directory.path.write(to: build.appendingPathComponent("current-qa"), atomically: true, encoding: .utf8)
         print("OK  generated samples \(directory.lastPathComponent)")
+    }
+    static func materials(_ input:URL) {
+        var box = CGRect(x: 0, y: 0, width: 480, height: 640)
+        let ctx = CGContext(input as CFURL, mediaBox: &box, nil)!
+        let navy = NSColor(srgbRed: 0.11, green: 0.15, blue: 0.27, alpha: 1)
+        let blue = NSColor(srgbRed: 0.24, green: 0.29, blue: 0.74, alpha: 1)
+        let soft = NSColor(srgbRed: 0.91, green: 0.93, blue: 0.96, alpha: 1)
+        func rect(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ color: NSColor) {
+            ctx.setFillColor(color.cgColor)
+            ctx.fill(CGRect(x:x,y:y,width:width,height:height))
+        }
+        func line(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor) {
+            ctx.textPosition = CGPoint(x:x,y:y)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                .font: NSFont(name: "PingFangSC-Regular", size: size)!,
+                .foregroundColor: color
+            ])), ctx)
+        }
+        for i in 1...4 {
+            ctx.beginPDFPage(nil)
+            rect(0, 567, 480, 73, navy)
+            line("材料清单", 32, 595, 23, .white)
+            line("第 \(i) 页", 393, 595, 15, .white)
+            line("内部编号", 32, 526, 13, navy)
+            line("PRIVATE-\(i)82", 122, 526, 14, blue)
+            line("版本  03", 372, 526, 14, navy)
+            rect(32, 456, 416, 39, soft)
+            for (x, text) in [(CGFloat(42), "材料名称"),(210,"数量"),(355,"单位")] { line(text, x, 470, 14, navy) }
+            for (row, value) in ["文件夹", "牛皮纸袋", "标签纸", "资料盒"].enumerated() {
+                let y = 422 - CGFloat(row) * 46
+                line(value, 42, y, 15, navy)
+                line(String(i*100+row*3+2), 210, y, 15, navy)
+                line(["个","只","张","个"][row],355,y,15,navy)
+                rect(32, y-14, 416, 1, soft)
+            }
+            line("经办人", 32, 180, 13, navy)
+            rect(95, 175, 120, 1, soft)
+            line("日期", 255, 180, 13, navy)
+            rect(300, 175, 148, 1, soft)
+            line("FILE TOOLKIT    /    TEST", 32, 45, 10, blue)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
     }
 }

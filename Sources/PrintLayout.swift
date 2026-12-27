@@ -15,15 +15,24 @@ enum LayoutPattern: String, CaseIterable, Codable {
 }
 
 enum LayoutPaper: String, CaseIterable, Codable {
-    case a4 = "A4", a3 = "A3", letter = "Letter"
-    var size: CGSize {
+    case a4 = "A4", a3 = "A3", a5 = "A5", b5 = "B5", letter = "Letter", legal = "Legal"
+    var millimetres: CGSize {
         switch self {
-        case .a4: return CGSize(width: 210 * 72 / 25.4, height: 297 * 72 / 25.4)
-        case .a3: return CGSize(width: 297 * 72 / 25.4, height: 420 * 72 / 25.4)
-        case .letter: return CGSize(width: 612, height: 792)
+        case .a4: return CGSize(width:210,height:297)
+        case .a3: return CGSize(width:297,height:420)
+        case .a5: return CGSize(width:148,height:210)
+        case .b5: return CGSize(width:176,height:250)
+        case .letter: return CGSize(width:215.9,height:279.4)
+        case .legal: return CGSize(width:215.9,height:355.6)
         }
     }
+    var size: CGSize { Self.points(millimetres) }
+    static func points(_ mm:CGSize) -> CGSize {
+        CGSize(width:mm.width*72/25.4,height:mm.height*72/25.4)
+    }
 }
+
+enum SheetOrientation: String,Codable { case portrait,landscape }
 
 struct LayoutOptions: Equatable, Codable {
     var pattern: LayoutPattern = .two
@@ -32,6 +41,29 @@ struct LayoutOptions: Equatable, Codable {
     var gap: CGFloat = 10
     var border = false
     var rightToLeft = false
+    var orientation:SheetOrientation?
+    var customMM:CGSize?
+
+    func target(landscape:Bool) -> CGSize {
+        if let customMM { return LayoutPaper.points(customMM) }
+        let wide = orientation.map { $0 == .landscape } ?? landscape
+        let size = paper.size
+        return wide ? CGSize(width:size.height,height:size.width) : size
+    }
+
+    var problem:String? {
+        if let mm = customMM, ![mm.width,mm.height].allSatisfy({ (10...5080).contains($0) }) {
+            return "宽和高须在 10 到 5080 毫米之间。"
+        }
+        guard (0...72).contains(margin), (0...72).contains(gap) else { return "请检查边距和间距。" }
+        let grid = pattern.grid
+        let size = target(landscape:grid.x > grid.y)
+        guard size.width >= 2*margin + CGFloat(grid.x - 1)*gap + CGFloat(grid.x),
+              size.height >= 2*margin + CGFloat(grid.y - 1)*gap + CGFloat(grid.y) else {
+            return "纸张太小，请减小边距或间距。"
+        }
+        return nil
+    }
 
     /// Each row returned here is a physical side, in top-left reading order.
     func plan(_ count: Int) -> [[Int?]] {
@@ -57,6 +89,7 @@ struct LayoutOptions: Equatable, Codable {
     }
 
     func write(_ pages: [Sheet], to url: URL, only side: Int? = nil,visibleOnly:Bool = false) throws {
+        if let problem { throw DeskError(problem) }
         let scratch = try Scratch()
         defer { scratch.clean() }
         let source = scratch.url("source.pdf")
@@ -78,16 +111,15 @@ struct LayoutOptions: Equatable, Codable {
         guard let document = PDFDocument(url: source) else { throw DeskError("无法读取排版页面。") }
         var sides = [PhysicalSide]()
         let grid = pattern.grid
-        let outer = min(max(margin, 0), 72), inner = min(max(gap, 0), 72)
+        let outer = margin, inner = gap
         for indices in plan {
             try Task.checkCancellation()
-            var size = paper.size
             var landscape = grid.x > grid.y
-            if pattern == .fit, let id = indices[0] {
-                let native = try PDFEngine.dimensions(selection[id])
+            if pattern == .fit, let id = indices[0], let page = document.page(at:id) {
+                let native = PDFEngine.visibleSize(page)
                 landscape = native.width > native.height
             }
-            if landscape { size = CGSize(width: size.height, height: size.width) }
+            let size = target(landscape:landscape)
             var layout = PhysicalSide(size: size)
             let w = (size.width - 2*outer - CGFloat(grid.x - 1) * inner) / CGFloat(grid.x)
             let h = (size.height - 2*outer - CGFloat(grid.y - 1) * inner) / CGFloat(grid.y)

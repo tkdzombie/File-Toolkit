@@ -25,7 +25,8 @@ struct Editor: View {
                         }
                     }
                 } label: {
-                    Label(tool.title, systemImage: tool.symbol).font(.system(size: 15, weight: .semibold))
+                    Label(tool == .layout && desk.options.layout.pattern == .fit ? "调整纸张":tool.title,
+                          systemImage:tool.symbol).font(.system(size: 15, weight: .semibold))
                 }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize().help("切换工具")
                 Spacer()
                 ForEach([Tool.docx, .raster, .text, .compress, .crop, .split, .join]) { option in
@@ -81,7 +82,7 @@ struct Inspector: View {
     }
     private var ready: Bool { selection != nil && (tool != .resize || desk.options.photo.valid) && (tool != .mark || desk.options.mark.usable) &&
         (tool != .protect || desk.options.validPassword) && (tool != .slice || desk.options.slice.valid) &&
-        (tool != .compress || desk.options.compressionValid) &&
+        (tool != .compress || desk.options.compressionValid) && (tool != .layout || desk.options.layout.problem == nil) &&
         (![.redact, .compare, .visual, .form, .split, .outline, .mark, .officeFormat].contains(tool) || (try? desk.job()) != nil) }
     var body: some View {
         let matched = officeMatches
@@ -94,10 +95,8 @@ struct Inspector: View {
                 VStack(alignment: .leading, spacing: 19) {
                     if tool == .crop { CropSettings(page:page) }
                     if tool == .edit { ContentControls(page:page) }
-                    if tool == .organize && !page.isPicture {
-                        Button { desk.changeTool(.edit) } label: {
-                            Label("编辑图文",systemImage:Tool.edit.symbol).frame(maxWidth:.infinity)
-                        }.controlSize(.large).help(Tool.edit.detail)
+                    if ((tool == .organize || tool == .word) && !page.isPicture) || (tool == .photo && page.isPaginatedPhoto) {
+                        DocumentShortcuts(page:page,tool:tool)
                     }
                     if tool == .annotate || tool == .redact { NoteControls(page: page) }
                     if tool == .find { FindControls() }
@@ -364,9 +363,7 @@ struct Inspector: View {
             Picker("排版", selection: $desk.options.layout.pattern) {
                 ForEach(LayoutPattern.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden()
-            Picker("纸张", selection: $desk.options.layout.paper) {
-                ForEach(LayoutPaper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
+            PaperControls(layout:$desk.options.layout)
         }
         scale("页边距", $desk.options.layout.margin)
         if desk.options.layout.pattern != .fit { scale("间距", $desk.options.layout.gap) }

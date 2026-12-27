@@ -79,7 +79,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .protect: return Info("设置密码", "lock.doc", .green, "设置 PDF 打开密码，另存加密副本", direct: false)
         case .clean: return Info("清理属性", "eraser", .orange, "清除文档属性和 XMP。保留修改时间、正文及批注。")
         case .extract: return Info("提取图片", "photo.stack", .teal, "导出 PDF 内嵌的普通图片。包含完整图像，可能超出页面显示范围。", direct: false)
-        case .layout: return Info("多页合一", "square.grid.2x2", .indigo, "缩放到 A4、A3 或 Letter，支持拼版和小册子", direct: false)
+        case .layout: return Info("多页合一", "square.grid.2x2", .indigo, "单页缩放、自定义纸张、拼版和小册子", direct: false)
         case .slice: return Info("分割页面", "rectangle.split.2x2", .purple, "切开双页扫描件，或把整页分成多格", direct: false)
         case .annotate: return Info("填写签名", "signature", .blue, "填写文字、打勾、画线、手写签名或插入图片", direct: false)
         case .edit: return Info("编辑图文", "pencil.and.outline", .blue, "修改 PDF 原有文字、替换图片、移动或删除对象", direct:false)

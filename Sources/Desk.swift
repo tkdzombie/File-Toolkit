@@ -137,7 +137,7 @@ final class Desk: ObservableObject {
     @Published var formProblem: String?
     @Published var codeMaker = false
     var formFilled: Bool { pages.first?.parentSource == nil && pages.first?.convertedFrom?.0.pathExtension.lowercased() == "pdf" }
-    var chosenTool: Tool?
+    var chosenTool: (Tool,LayoutOptions?)?
     @Published var group: ToolGroup = .common
     @Published var brush = NoteBrush()
     @Published var activeNote: UUID?
@@ -345,6 +345,18 @@ final class Desk: ObservableObject {
         options.grouping = separate && !pages.allSatisfy(\.isPicture) ? .perSource : .together
         if value == .longImage { options.pixels = 1800 }
     }
+    func quickAction(_ action:Tool) {
+        guard !home, busy == nil, [.edit,.layout,.mark,.protect].contains(action) else { return }
+        let grouping = options.grouping
+        changeTool(action)
+        options.grouping = grouping
+    }
+    func sizePages(_ sizing:LayoutOptions? = nil) {
+        guard !home, busy == nil else { return }
+        quickAction(.layout)
+        if let sizing { options.layout = sizing }
+        else if options.layout.pattern != .fit { options.layout = LayoutOptions(pattern:.fit,margin:0) }
+    }
     func toast(_ text: String) {
         hint = text
         let id = UUID()
@@ -354,17 +366,17 @@ final class Desk: ObservableObject {
             if hintID == id { hint = nil }
         }
     }
-    func chooseFiles(for mode: Tool? = nil) {
+    func chooseFiles(for mode: Tool? = nil,sizing:LayoutOptions? = nil) {
         guard busy == nil, let window else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.title = mode?.title ?? "添加文档或图片"
+        panel.title = sizing != nil ? "调整纸张" : (mode?.title ?? "添加文档或图片")
         panel.prompt = home ? "打开" : "添加"
         let types = (mode ?? (home ? nil : tool))?.inputTypes ?? Tool.allExtensions
         panel.allowedContentTypes = [.folder] + types.compactMap { UTType(filenameExtension: $0) }
         panel.beginSheetModal(for: window) { [weak self] response in
-            if response == .OK { self?.load(panel.urls, as: mode) }
+            if response == .OK { self?.load(panel.urls, as: mode,sizing:sizing) }
         }
     }
     func receive(_ files: [URL], as mode: Tool? = nil) {
@@ -403,7 +415,7 @@ final class Desk: ObservableObject {
     }
 
     func load(_ urls: [URL], as mode: Tool? = nil, direct: Bool = false,
-              continuation:ExportReceipt? = nil, pasteRoot: URL? = nil) {
+              continuation:ExportReceipt? = nil, pasteRoot: URL? = nil,sizing:LayoutOptions? = nil) {
         guard busy == nil, !urls.isEmpty else { return }
         let replacing = quickResult || continuation != nil
         let session = pasteRoot ?? (replacing ? Desk.newTemp() : temp)
@@ -461,7 +473,8 @@ final class Desk: ObservableObject {
                 selected = imported.pages.first?.id
                 if starting {
                     changeTool(requested)
-                    if let preset = presets[requested] {
+                    if requested == .layout, let sizing { options.layout = sizing }
+                    else if let preset = presets[requested] {
                         preset.apply(to:&options)
                         if preset.paginates && hasImages { try await expandPhotos(automatic:true) }
                     }
@@ -583,6 +596,7 @@ final class Desk: ObservableObject {
         if tool == .protect, let problem = options.passwordIssue { throw DeskError(problem) }
         if tool == .compress && !options.compressionValid { throw DeskError("文件上限应为 1 到 1000000 KB。") }
         if tool == .slice && !options.slice.valid { throw DeskError("请分成至少两格。") }
+        if tool == .layout, let problem = options.layout.problem { throw DeskError(problem) }
         if tool == .resize && !options.photo.valid { throw DeskError("请检查图片尺寸和体积上限。") }
         let indices = try PageSelection.parse(options.range, count: pages.count)
         if tool == .redact && !indices.contains(where: { pages[$0].hasVisibleCover }) {

@@ -69,6 +69,13 @@ import SwiftUI
         desk.changeTool(.split)
         desk.options.splitMode = .bytes
         try await capture(Editor(tool:.split,page:p),"size-limit",dark:true)
+        desk.sizePages()
+        desk.options.layout.paper = .legal
+        try await capture(Editor(tool:.layout,page:p),"legal")
+        desk.options.layout.customMM = CGSize(width:135.2,height:93)
+        try await capture(Editor(tool:.layout,page:p),"paper",dark:true)
+        desk.options.layout.customMM = CGSize(width:0,height:27)
+        try await capture(Editor(tool:.layout,page:p),"bad-paper")
         desk.reset()
         for kind in ToolGroup.allCases {
             desk.group = kind

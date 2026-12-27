@@ -25,7 +25,8 @@ extension Tool {
         case .edit: return ["PDF编辑","编辑PDF","改字","编辑文字","修改文字","改图片","编辑图片","替换图片","换图","删除文字","删除图片","移动图片"]
         case .word: return ["office转pdf", "word转pdf", "docx转pdf", "ppt转pdf", "excel转pdf", "文档转pdf", "md转pdf", "txt转pdf", "markdown转pdf"]
         case .photo: return ["jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
-        case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字"]
+        case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字", "框选取字", "区域识别"]
+        case .layout: return Self.sizingNames + LayoutPaper.allCases.map(\.rawValue) + ["小册子","合版","拼版"]
         case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "交错合并", "双面扫描", "空白页", "重复页", "总览"]
         case .split: return ["分割", "分拆", "分页","按书签拆分","分章","按范围拆分","奇偶页","指定大小","按大小拆分","按体积拆分","KB","MB"]
         case .outline: return ["目录","书签","添加书签","章节","outline","bookmark"]
@@ -57,6 +58,16 @@ extension Tool {
         }
     }
 
+    private static let sizingNames = ["调整纸张","纸张","纸张大小","调整大小","页面大小","页面尺寸","统一尺寸","单页缩放","自定义纸张","自定义尺寸"]
+    static func sizing(_ query:String) -> LayoutOptions? {
+        var term = key(query)
+        if term.hasPrefix("pdf") { term.removeFirst(3) }
+        guard !term.isEmpty else { return nil }
+        let paper = LayoutPaper.allCases.first { key($0.rawValue) == term }
+        guard paper != nil || sizingNames.contains(term) else { return nil }
+        return LayoutOptions(pattern:.fit,paper:paper ?? .a4,margin:0,
+                             customMM:term.hasPrefix("自定义") ? LayoutPaper.a4.millimetres:nil)
+    }
     private static func key(_ string: String) -> String {
         let folded = string.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
                                     locale: Locale(identifier: "zh_Hans"))
@@ -80,7 +91,7 @@ extension Tool {
         var results = [(score: Int, order: Int, tool: Tool)]()
         for (order, entry) in index.enumerated() {
             let score: Int
-            if entry.name == term { score = 0 }
+            if entry.name == term || (entry.tool == .layout && sizing(term) != nil) { score = 0 }
             else if entry.names.contains(term) { score = 1 }
             else if entry.name.contains(term) { score = 2 }
             else if entry.names.contains(where: { $0.contains(term) }) { score = 3 }
@@ -106,7 +117,9 @@ struct ToolSearch: View {
     }
     func choose(_ tool: Tool) {
         desk.searchPresented = false
-        if desk.home { desk.chosenTool = tool }
+        let sizing = tool == .layout ? Tool.sizing(query):nil
+        if desk.home { desk.chosenTool = (tool,sizing) }
+        else if let sizing { desk.sizePages(sizing) }
         else { desk.changeTool(tool) }
     }
     var body: some View {
@@ -129,7 +142,8 @@ struct ToolSearch: View {
                                 Button { choose(option) } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: option.symbol).foregroundStyle(option.color).frame(width: 28)
-                                        Text(option.title).fontWeight(.medium).fixedSize()
+                                        Text(option == .layout && Tool.sizing(query) != nil ? "调整纸张":option.title)
+                                            .fontWeight(.medium).fixedSize()
                                         Text(option.detail).font(.callout).foregroundStyle(Color.dim).lineLimit(1)
                                         Spacer(minLength: 4)
                                         if i == cursor { Image(systemName: "return").foregroundStyle(Color.linkInk) }

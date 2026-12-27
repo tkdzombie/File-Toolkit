@@ -65,9 +65,9 @@ struct Root: View {
             .sheet(item:$desk.editText) { EditTextSheet(draft:$0).environmentObject(desk) }
             .sheet(isPresented:$desk.codeMaker) { CodeMaker().environmentObject(desk) }
             .sheet(isPresented: $desk.searchPresented, onDismiss: {
-                if let tool = desk.chosenTool {
+                if let (tool,sizing) = desk.chosenTool {
                     desk.chosenTool = nil
-                    desk.chooseFiles(for: tool)
+                    desk.chooseFiles(for:tool,sizing:sizing)
                 }
             }) { ToolSearch().environmentObject(desk) }
     }

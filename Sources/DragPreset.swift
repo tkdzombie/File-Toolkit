@@ -42,7 +42,7 @@ private enum DragSetting: Codable, Equatable {
         case .resize:
             return o.photo.valid && (0.18...1).contains(o.photo.quality) ? .resize(o.photo) : nil
         case .layout:
-            return space(o.layout.margin) && space(o.layout.gap) ? .layout(o.layout,o.grouping) : nil
+            return o.layout.problem == nil ? .layout(o.layout,o.grouping) : nil
         case .slice:
             return o.slice.valid && (0.05...0.95).contains(o.slice.cutX) && (0.05...0.95).contains(o.slice.cutY) ? .slice(o.slice,o.grouping) : nil
         case .cards:

@@ -109,6 +109,14 @@ enum OfficeWriter {
             .replacingOccurrences(of: "\r", with: "&#13;")
     }
 
+    // Use the Excel whitespace extension only for text whose edge
+    // whitespace would otherwise be lost by some spreadsheet readers.
+    static func inlineText(_ value:String) throws -> String {
+        func space(_ c:UInt8?) -> Bool { c==32 || c==9 || c==10 || c==13 }
+        let start=space(value.utf8.first) || space(value.utf8.last) ? "<t xml:space=\"preserve\">":"<t>"
+        return "<is>"+start+(try escaped(value))+"</t></is>"
+    }
+
     // Only opt in to plain decimals. Do not interpret formulas, dates, IDs with
     // leading zeroes, long account numbers or scientific notation.
     static func decimalPlaces(_ value: String) -> Int? {
@@ -168,7 +176,7 @@ enum OfficeWriter {
                         }
                         // inlineStr is always literal, including formulas, URLs, and leading zeroes.
                         data += """
-                        <c r="\(column(c))\(r + 1)" t="inlineStr"><is><t xml:space="preserve">\(try escaped(value))</t></is></c>
+                        <c r="\(column(c))\(r + 1)" t="inlineStr">\(try inlineText(value))</c>
                         """
                     }
                     data += "</row>"

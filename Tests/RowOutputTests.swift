@@ -18,6 +18,7 @@ enum RowOutputTests {
                    data[3]?.display=="25.00%" && data[4]?.raw=="10" && data[4]?.cached==false,"重新打开数值和显示格式")
         let parts=try BookParts(file)
         let sheet=try parts.worksheet(0)
+        try expect(sheet.descendants("t").allSatisfy { $0["xml:space"]==nil },"普通文字不写 xml:space")
         try expect(sheet.descendants("f").isEmpty && sheet.first("autoFilter")?["ref"]=="A1:E2" &&
                    sheet.descendants("pane").first?["state"]=="frozen" && parts.root.descendants("definedName").contains(where:{
                        $0["name"]=="_xlnm.Print_Titles" && $0.text.hasSuffix("!$1:$1")
@@ -39,6 +40,10 @@ enum RowOutputTests {
                    output.grids[1].lines[1].cells[2]?.raw=="@SUM(X)" &&
                    output.grids[2].lines[1].cells[2]?.raw=="_x005F_x000A_","分组原文与转义")
         try expect(try BookParts(sheets).worksheet(0).descendants("f").isEmpty,"不能从 CSV 注入公式")
+        let first=try BookParts(sheets).worksheet(0)
+        try expect(first.descendants("t").filter { $0["xml:space"]=="preserve" }.map(\.text)==["一\n二&<> "],"只保留有边界空白的属性")
+        try expect(first.descendants("c").filter { ["A2","A3"].contains($0["r"]) }.compactMap { $0["s"] }.count==2,
+                   "首列有独立数据样式")
         try RowOutput.write(groups,to:safe,index:1)
         try expect(try RowBook.read([safe]).grids.map(\.name)==["广州"],"单独分发时不包含别组")
         let bad=f("无效.xlsx")

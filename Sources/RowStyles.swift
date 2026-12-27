@@ -1,7 +1,7 @@
 import Foundation
 
 enum RowShade:Int {
-    case normal=0,header=2,green,red,amber,grey
+    case normal=0,header=2,green,red,amber,grey,stripe
 }
 extension RowReport.Sheet {
     func shade(_ row:Int,_ col:Int) -> RowShade {
@@ -23,6 +23,7 @@ struct RowStyles {
         let format:RowFormat
         let shade:RowShade
         let wrap:Bool
+        let right:Bool
     }
     private var ids=[Entry:Int]()
     private let formats=PartXML("numFmts")
@@ -30,13 +31,12 @@ struct RowStyles {
     private var custom=[String:Int]()
 
     init() throws {
-        _=try index(RowFormat(),shade:.normal,wrap:false)
+        styles.children.append(PartXML("xf",["numFmtId":"0","fontId":"0","fillId":"0","borderId":"0","xfId":"0"]))
         _=try index(RowFormat(),shade:.header,wrap:false)
     }
 
-    mutating func index(_ format:RowFormat,shade:RowShade,wrap:Bool) throws -> Int {
-        if format.id==0 && format.custom==nil && shade == .normal && !wrap && !styles.children.isEmpty { return 0 }
-        let entry=Entry(format:format,shade:shade,wrap:wrap)
+    mutating func index(_ format:RowFormat,shade:RowShade,wrap:Bool,right:Bool=false) throws -> Int {
+        let entry=Entry(format:format,shade:shade,wrap:wrap,right:right)
         if let id=ids[entry] { return id }
         var number=format.id
         if let code=format.custom {
@@ -52,9 +52,8 @@ struct RowStyles {
         var attrs=["numFmtId":String(number),"fontId":font,"fillId":String(shade.rawValue),"borderId":"0","xfId":"0",
                    "applyAlignment":"1","applyNumberFormat":"1"]
         if shade != .normal { attrs["applyFill"]="1";attrs["applyFont"]="1" }
-        var align=["vertical":"center"]
+        var align=["vertical":"center","horizontal":right ? "right":"left","indent":"1"]
         if wrap { align["wrapText"]="1" }
-        if shade == .header { align["horizontal"]="left" }
         let style=PartXML("xf",attrs,[PartXML("alignment",align)])
         let i=styles.children.count
         styles.children.append(style)
@@ -74,7 +73,7 @@ struct RowStyles {
         }
         root.children.append(list("fonts",[font("FF253449",bold:false),font("FFFFFFFF",bold:true)]))
         var fills=["none","gray125"].map { PartXML("fill",[:],[PartXML("patternFill",["patternType":$0])]) }
-        for rgb in ["FF146B5D","FFCCF2DF","FFFFDCDC","FFFFE7A8","FFEBEEF5"] {
+        for rgb in ["FF146B5D","FFCCF2DF","FFFFDCDC","FFFFE7A8","FFEBEEF5","FFF0F5F7"] {
             let colors=[PartXML("fgColor",["rgb":rgb]),PartXML("bgColor",["indexed":"64"])]
             fills.append(PartXML("fill",[:],[PartXML("patternFill",["patternType":"solid"],colors)]))
         }

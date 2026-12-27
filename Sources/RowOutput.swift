@@ -65,11 +65,12 @@ enum RowOutput {
             }
             return max(n,w)
         }
-        var widths=sheet.headers.map { max(12,width($0)+5) }
+        var widths=sheet.headers.map { max(12,width($0)+7) }
         for row in sheet.rows.prefix(300) {
             guard row.count==count else { throw invalid }
             for (i,value) in row.enumerated() {
-                widths[i]=max(widths[i],width(value.display)+3)
+                let padding=value.kind == .number ? 6:4
+                widths[i]=max(widths[i],width(value.display)+padding)
             }
         }
         for i in cols.indices {
@@ -77,7 +78,7 @@ enum RowOutput {
         }
         xml+="</cols><sheetData><row r=\"1\" ht=\"26\" customHeight=\"1\">"
         for (col,header) in zip(cols,sheet.headers) {
-            xml+="<c r=\"\(col)1\" s=\"1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(try OfficeWriter.escaped(header))</t></is></c>"
+            xml+="<c r=\"\(col)1\" s=\"1\" t=\"inlineStr\">\(try OfficeWriter.inlineText(header))</c>"
         }
         xml+="</row>"
         let limit=96*1024*1024
@@ -88,16 +89,22 @@ enum RowOutput {
             var lines=1,content=""
             for (c,value) in row.enumerated() {
                 let shade=sheet.shade(r,c)
-                if value.empty && shade == .normal { continue }
-                let wrap=value.kind == .text && (value.raw.utf8.contains(10) || value.raw.utf8.contains(13))
-                if wrap { lines=max(lines,1+min(10,value.raw.utf8.lazy.filter { $0==10 }.count)) }
-                let fmt=try styles.index(value.format,shade:shade,wrap:wrap)
+                if value.empty && shade == .normal && r.isMultiple(of:2) { continue }
+                let visible=max(8,min(52,widths[c])-3)
+                let long=value.kind == .text && value.raw.utf8.count>=visible && width(value.raw)>visible
+                let wrap=value.kind == .text && (long || value.raw.utf8.contains(10) || value.raw.utf8.contains(13))
+                if wrap {
+                    let logical=value.raw.utf8.lazy.filter { $0==10 }.count+1
+                    lines=max(lines,min(18,logical+(long ? width(value.raw)/visible:0)))
+                }
+                let alternate=shade == .normal && !r.isMultiple(of:2)
+                let fmt=try styles.index(value.format,shade:alternate ? .stripe:shade,wrap:wrap,right:value.kind == .number)
                 let attr=fmt==0 ? "":" s=\"\(fmt)\""
                 let prefix="<c r=\"\(cols[c])\(rn)\""+attr
                 switch value.kind {
                 case .blank:content+=prefix+"/>"
                 case .text:
-                    content+=prefix+" t=\"inlineStr\"><is><t xml:space=\"preserve\">"+(try OfficeWriter.escaped(value.raw))+"</t></is></c>"
+                    content+=prefix+" t=\"inlineStr\">"+(try OfficeWriter.inlineText(value.raw))+"</c>"
                 case .missing:throw DeskError("有公式尚未重算。")
                 case .number,.boolean,.date,.error:
                     let t:String

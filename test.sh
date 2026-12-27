@@ -15,7 +15,15 @@ case "${TOOLKIT_TEST_CONFIG:-debug}" in
     *) echo "TOOLKIT_TEST_CONFIG must be debug, release or asan" >&2; exit 2 ;;
 esac
 if [ ! -x "$out" ] || [ test.sh -nt "$out" ] || [ -n "$(find Sources Tests -name '*.swift' -newer "$out" -print -quit)" ]; then
+    # swiftc may emit a binary before reporting that a source file changed.
+    # Publish it to the shared cache only after a successful invocation.
+    scratch="$(mktemp -d .build/test.XXXXXX)"
+    trap 'rm -rf "$scratch"' EXIT
+    name="$(basename "$out")"
     swiftc -D TESTING -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -whole-module-optimization "${flags[@]}" \
-        Sources/*.swift Tests/*.swift -o "$out"
+        Sources/*.swift Tests/*.swift -o "$scratch/$name"
+    mv -f "$scratch/$name" "$out"
+    rm -rf "$scratch"
+    trap - EXIT
 fi
 exec "$out" "$@"

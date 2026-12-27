@@ -15,6 +15,7 @@
 #include <vector>
 #include "QuartzText.hpp"
 #include "ImageIndex.hpp"
+#include "SizeSplit.hpp"
 
 using Object = QPDFObjectHandle;
 using Page = QPDFPageObjectHelper;
@@ -233,6 +234,10 @@ int main(int argc, char** argv) {
             QPDF pdf;
             openSource(pdf,argv[2]);
             ImageIndex(std::cout).write(pdf);
+        } else if (argc == 5 && std::string(argv[1]) == "parts") {
+            QPDF source;
+            openSource(source,argv[2]);
+            SizeSplit::run(source,argv[2],argv[3],argv[4]);
         } else if (argc == 4) compose(argv[1], argv[2], argv[3]);
         else if (argc == 6 && std::string(argv[1]) == "form") fillForm(argv[2],argv[3],argv[4],argv[5]);
         else if (argc == 5 && std::string(argv[1]) == "boxes") cropBoxes(argv[2], argv[3], argv[4]);

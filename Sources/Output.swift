@@ -95,6 +95,7 @@ struct ExportOptions: Equatable {
     var pixels = 2400
     var range = ""
     var splitSize = 1
+    var splitLimitKB = 5_000
     var splitMode: SplitMode = .size
     var parts = ""
     var partsCount = 2
@@ -131,7 +132,8 @@ struct ExportJob {
         default: return "pdf"
         }
     }
-    var producesFolder: Bool { tool == .extract || groups.count > 1 }
+    var sizedParts:Bool { tool == .split && options.splitMode == .bytes }
+    var producesFolder: Bool { tool == .extract || sizedParts || groups.count > 1 }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
     var bySource: [[Sheet]] {
@@ -214,7 +216,7 @@ struct ExportJob {
         guard !batches.isEmpty, !pages.isEmpty else { throw DeskError("请先添加要导出的页面。") }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
         let fm = FileManager.default
-        let folder = tool == .extract || batches.count > 1
+        let folder = tool == .extract || sizedParts || batches.count > 1
         var inputs = Set(originals.values)
         for page in pages {
             inputs.insert(page.source)
@@ -228,6 +230,14 @@ struct ExportJob {
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("results", isDirectory: true)
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        if sizedParts {
+            let names = try splitByBytes(batches,in:staging,output:output,progress:progress)
+            try snapshot.validate()
+            try Task.checkCancellation()
+            let published = try location.publish(output,folderName:tool.title)
+            ordered(names)
+            return published
+        }
         if tool == .extract {
             try PDFImages.extract(pages, to: output, progress: progress)
             ordered(try fm.contentsOfDirectory(atPath:output.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
@@ -362,7 +372,7 @@ extension ExportJob {
         guard FileManager.default.isWritableFile(atPath: directory.path) else {
             throw DeskError("无法写入“\(directory.lastPathComponent)”。请改选保存位置。")
         }
-        if tool == .extract || batches.count > 1 { return directory }
+        if tool == .extract || sizedParts || batches.count > 1 { return directory }
         return Self.available(in: directory, name: name(first, number: 0))
     }
 
@@ -497,7 +507,7 @@ extension ExportJob {
         }
     }
 
-    private func render(_ batch: [Sheet], to path: URL) throws {
+    func render(_ batch: [Sheet], to path: URL) throws {
         try PDFEngine.export(batch, to: path, paper: options.paper, margin: options.margin,
                              join: tool.composite ? options.join : .separate, gap: options.gap,
                              visibleOnly:options.clipToPixels && tool.supportsClip)

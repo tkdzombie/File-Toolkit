@@ -234,3 +234,28 @@ with Image.open(qa / "scroll.png") as original:
         delta = ImageChops.difference(source,canvas)
         assert not delta.getbbox(), (rotation,delta.getbbox(),delta.getextrema())
 print("PASS  reassembled 16 paginated photo sections equal the four oriented originals in every pixel")
+
+parts = sorted((qa / "拆分").glob("*.pdf"))
+assert len(parts) == 5 and all(0 < p.stat().st_size <= 100_000 for p in parts)
+whole = pdfium.PdfDocument(qa / "capacity.pdf")
+original = PdfReader(qa / "capacity.pdf",strict=True)
+offset = 0
+for p in parts:
+    subprocess.run([qpdf, "--check", p], check=True, stdout=subprocess.DEVNULL)
+    part = pdfium.PdfDocument(p)
+    strict = PdfReader(p, strict=True)
+    assert len(part)==len(strict.pages)
+    for i,page in enumerate(strict.pages):
+        source = original.pages[offset]
+        assert source.extract_text() == page.extract_text()
+        assert len(source.images)==len(page.images)==1
+        assert not ImageChops.difference(source.images[0].image.convert("RGB"),
+                                         page.images[0].image.convert("RGB")).getbbox()
+        left = whole[offset].render(scale=2).to_pil().convert("RGB")
+        right = part[i].render(scale=2).to_pil().convert("RGB")
+        assert not ImageChops.difference(left,right).getbbox(), (offset,i)
+        offset += 1
+    part.close()
+assert offset==len(whole)==len(original.pages)==9
+whole.close()
+print("PASS  each part under 100 KB, page order, native text, original scan pixels and identical renders")

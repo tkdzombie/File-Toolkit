@@ -39,7 +39,24 @@ printf '0 第一章\n' > chapters
 ./compose outline input.pdf chapters book.pdf
 printf '1\n980 700 2\n0 5 5 475 680 1\n1 490 5 475 680 1\n' > plan
 ./compose "$qa/材料.pdf" plan joined.pdf
+./compose parts "$qa/capacity.pdf" 100000 sized > sized.log
+test "$(wc -l < sized.log)" -eq 5
+test "$(find sized -name '*.pdf' | wc -l)" -eq 5
+for f in sized/*.pdf; do
+    test "$(stat -f %z "$f")" -le 100000
+    "$q" --check "$f" >/dev/null
+done
+./compose parts "$qa/capacity.pdf" 1000 small > small.log
+grep -Eq '^large 0 [0-9]+$' small.log
+test ! -e small/0.pdf
+for invalid in 0 -1 1000000001 100a 18446744073709551616; do
+    if ./compose parts input.pdf "$invalid" invalid 2>/dev/null; then exit 1; fi
+    test ! -e invalid
+done
+if ./compose parts input.pdf 100000 sized 2>/dev/null; then exit 1; fi
+./compose parts "$qa/filled.pdf" 100000000 copied-form > form.log
+"$q" --check copied-form/0.pdf >/dev/null
 for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf; do
     "$q" --check "$path" >/dev/null
 done
-echo "PASS  ASan + UBSan on File Toolkit C++ helpers, object ranges, transforms, resource import, images, crop, outline and layout"
+echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits and forms"

@@ -13,6 +13,13 @@ enum Samples {
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
         let sourceFiles = try TestFiles()
         defer { sourceFiles.clean() }
+        let sizes = try SizeSplitTests.sample(sourceFiles,name:"capacity.pdf")
+        try fm.copyItem(at:sizes,to:file("capacity.pdf"))
+        var limited = ExportOptions()
+        limited.splitMode = .bytes
+        limited.splitLimitKB = 100
+        let cut = ExportJob(pages:try PDFEngine.load(file("capacity.pdf")),tool:.split,options:limited,originals:[:])
+        _ = try cut.execute(to:directory) { _,_ in }
         let strip = try ScrollPagesTests.specimen(file("scroll.png"))
         for angle in 0...3 {
             var photo = strip

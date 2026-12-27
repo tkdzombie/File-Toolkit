@@ -52,6 +52,9 @@ private enum DragSetting: Codable, Equatable {
         case .scan: return (0...1).contains(o.scan.strength) ? .scan(o.scan,o.grouping) : nil
         case .compress: return o.compressionValid ? .compress(o.compression,o.compression == 3 ? o.pdfLimitKB : 1000,o.grouping) : nil
         case .split:
+            if o.splitMode == .bytes {
+                return (1...1_000_000).contains(o.splitLimitKB) ? .split(.bytes,o.splitLimitKB):nil
+            }
             guard o.splitMode != .ranges else { return nil }
             let n = o.splitMode == .size ? o.splitSize : o.splitMode == .equal ? o.partsCount : 1
             return (1...100_000).contains(n) ? .split(o.splitMode,n) : nil
@@ -86,6 +89,7 @@ private enum DragSetting: Codable, Equatable {
         case let .split(mode,n):
             options.splitMode=mode
             if mode == .size { options.splitSize=n }
+            if mode == .bytes { options.splitLimitKB=n }
             if mode == .equal { options.partsCount=n }
         case let .office(value): options.officeFamily=value
         case let .word(mode,g,ocr,preserve):

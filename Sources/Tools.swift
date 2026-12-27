@@ -70,7 +70,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .longImage: return Info("转长图", "rectangle.portrait.on.rectangle.portrait", .purple, "多页合成一张图片")
         case .text: return Info("提取文字", "text.viewfinder", .indigo, "识别 PDF、扫描件和图片中的文字，保存 TXT")
         case .organize: return Info("合并整理", "square.stack.3d.up", .indigo, "合并、排序、旋转、提取页面")
-        case .split: return Info("拆分", "scissors", .orange, "按页数、范围、书签或奇偶页拆成多份 PDF")
+        case .split: return Info("拆分", "scissors", .orange, "按体积、页数、范围、书签或奇偶页拆成多份 PDF")
         case .crop: return Info("裁剪", "crop", .red, "框选或自动裁去白边", direct: false)
         case .join: return Info("拼接", "rectangle.split.2x1", .teal, "将多页拼成一页 PDF")
         case .compress: return Info("压缩", "arrow.down.right.and.arrow.up.left", .green, "减小 PDF 体积，保留可选择的正文")

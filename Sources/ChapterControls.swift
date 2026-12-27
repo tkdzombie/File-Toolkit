@@ -13,6 +13,19 @@ struct SplitControls: View {
                 ForEach(SplitMode.allCases,id:\.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden()
             switch desk.options.splitMode {
+            case .bytes:
+                HStack(spacing:6) {
+                    Text("每份 ≤")
+                    TextField("体积上限",value:$desk.options.splitLimitKB,format:.number.grouping(.never))
+                        .multilineTextAlignment(.center)
+                    Text("KB")
+                }
+                HStack(spacing:6) {
+                    ForEach([1,5,10,20],id:\.self) { mb in
+                        Button("\(mb) MB") { desk.options.splitLimitKB = mb * 1_000 }
+                    }
+                }.buttonStyle(.link).controlSize(.small)
+                Text("逐页分份，保留原画质。").font(.caption).foregroundStyle(Color.dim)
             case .size:
                 count("每份",$desk.options.splitSize,"页")
             case .equal:

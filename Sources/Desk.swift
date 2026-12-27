@@ -610,7 +610,8 @@ final class Desk: ObservableObject {
                 panel.canChooseDirectories = true
                 panel.canChooseFiles = false
                 panel.canCreateDirectories = true
-                panel.message = job.tool == .extract ? "将在所选位置新建文件夹保存图片。" : "将在所选位置新建文件夹，保存 \(groups.count) 个文件。"
+                if job.sizedParts { panel.message = "将新建文件夹，每份不超过 \(job.options.splitLimitKB) KB。" }
+                else { panel.message = job.tool == .extract ? "将在所选位置新建文件夹保存图片。" : "将在所选位置新建文件夹，保存 \(groups.count) 个文件。" }
                 panel.prompt = "导出到这里"
                 panel.beginSheetModal(for: window) { [weak self] response in
                     if response == .OK, let url = panel.url { self?.save(job, to: url) }

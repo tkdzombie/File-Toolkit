@@ -27,7 +27,7 @@ extension Tool {
         case .photo: return ["jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
         case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字"]
         case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "交错合并", "双面扫描", "空白页", "重复页", "总览"]
-        case .split: return ["分割", "分拆", "分页","按书签拆分","分章","按范围拆分","奇偶页"]
+        case .split: return ["分割", "分拆", "分页","按书签拆分","分章","按范围拆分","奇偶页","指定大小","按大小拆分","按体积拆分","KB","MB"]
         case .outline: return ["目录","书签","添加书签","章节","outline","bookmark"]
         case .crop: return ["剪裁", "去白边", "裁边", "切边"]
         case .scan: return ["扫描件", "去阴影", "转黑白", "透视", "校正", "矫正", "纠偏", "文档增强"]

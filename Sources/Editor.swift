@@ -280,7 +280,7 @@ struct Inspector: View {
                     Spacer(minLength:0)
                     if let selection {
                         if (tool.composite || tool == .split || tool == .officeFormat), let job = try? desk.job() {
-                            Text("\(job.groups.count) 份").font(.callout).foregroundStyle(Color.dim)
+                            Text(job.sizedParts ? "\(selection.count) 页" : "\(job.groups.count) 份").font(.callout).foregroundStyle(Color.dim)
                         } else if (tool.paged || tool == .slice), let job = try? desk.job() {
                             Text("\(job.groups.reduce(0) { $0 + job.outputCount($1) }) 页").font(.callout).foregroundStyle(Color.dim)
                         } else { Text("\(selection.count) 页").font(.callout).foregroundStyle(Color.dim) }

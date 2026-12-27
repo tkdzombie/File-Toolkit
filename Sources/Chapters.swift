@@ -1,7 +1,7 @@
 import Foundation
 
 enum SplitMode: String, CaseIterable, Codable {
-    case size = "固定页数", ranges = "自定范围", equal = "平均分成", parity = "分奇偶页", bookmarks = "按书签"
+    case size = "固定页数", bytes = "限制体积", ranges = "自定范围", equal = "平均分成", parity = "分奇偶页", bookmarks = "按书签"
 }
 
 enum Chapters {
@@ -65,6 +65,11 @@ extension ExportJob {
             let filename = original(head).lastPathComponent
             let n = file.count
             switch options.splitMode {
+            case .bytes:
+                // Final boundaries require rendering. Each source is one
+                // independent input group until the export actually runs.
+                guard (1...1_000_000).contains(options.splitLimitKB) else { throw DeskError("请输入 1 到 1000000 KB。") }
+                results.append(file)
             case .size:
                 guard options.splitSize > 0 else { throw DeskError("每份至少 1 页。") }
                 let size = min(n,options.splitSize)

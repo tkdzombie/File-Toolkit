@@ -35,14 +35,15 @@ final class WordAssembly {
         fragment.children.append(last)
         prepareHeaders(doc,fragment:fragment)
         let stories=try notes.select(doc,body:fragment)
+        let assets=OfficeResources(doc.input,output:output,ordinal:count)
         let map=try format.importFrom(doc,index:count,content:[fragment]+stories.map(\.tree))
         try map.adjust(fragment,includeDefaults:count>1)
         try remapIDs(fragment)
-        try rewrite(fragment,from:doc.input.main,to:Self.main,source:doc.input,format:map)
+        try rewrite(fragment,from:doc.input.main,to:Self.main,source:doc.input,format:map,assets:assets)
         for story in stories {
             try map.adjust(story.tree,includeDefaults:count>1)
             try remapIDs(story.tree)
-            try rewrite(story.tree,from:story.originalPath,to:story.path,source:doc.input,format:map)
+            try rewrite(story.tree,from:story.originalPath,to:story.path,source:doc.input,format:map,assets:assets)
         }
         let sections=fragment.descendants("w:sectPr")
         try scopeHeaders(sections)
@@ -86,10 +87,10 @@ final class WordAssembly {
     private func copySettings(_ doc:WordParts) throws {
         if let source=doc.settings {
             try settings.mergeNamespaces(source)
-            let retained:Set<String>=["w:defaultTabStop","w:compat","w:evenAndOddHeaders","w:themeFontLang",
-                                      "w:characterSpacingControl","w:decimalSymbol","w:listSeparator","w:mirrorMargins",
-                                      "w:clrSchemeMapping","w:doNotUseHTMLParagraphAutoSpacing","w:footnotePr","w:endnotePr"]
-            settings.children=source.children.filter { retained.contains($0.name) }.map { $0.copy() }
+            let retained=["w:mirrorMargins","w:defaultTabStop","w:evenAndOddHeaders","w:characterSpacingControl",
+                          "w:footnotePr","w:endnotePr","w:compat","w:themeFontLang","w:clrSchemeMapping",
+                          "w:decimalSymbol","w:listSeparator"]
+            settings.children=retained.compactMap { source.first($0)?.copy() }
             for kind in ["w:footnote","w:endnote"] { settings.first(kind+"Pr")?.remove([kind]) }
         }
         for (role,destination) in [("theme","word/theme/theme1.xml"),("fontTable","word/fontTable.xml")] {
@@ -198,15 +199,16 @@ final class WordAssembly {
         try WordFields.rewrite(tree,names:names)
     }
 
-    private func rewrite(_ root:PartXML,from old:String,to new:String,source:OfficeSource,format:WordFormatting.Map) throws {
+    private func rewrite(_ root:PartXML,from old:String,to new:String,source:OfficeSource,format:WordFormatting.Map,
+                         assets:OfficeResources) throws {
         let original=try source.links(old)
         let references=Dictionary(uniqueKeysWithValues:original.map { ($0.id,$0) })
         var replacements=[String:String]()
         var local=ancillaryLinks[new] ?? []
         let main=new==Self.main
         try root.visit { node in
-            for attr in ["r:id","r:embed","r:link","o:relid"] {
-                guard let id=node[attr] else { continue }
+            for attr in node.attrs.keys.sorted() where attr.hasPrefix("r:") || attr=="o:relid" {
+                guard let id=node[attr],!id.isEmpty else { continue }
                 if let previous=replacements[id] { node[attr]=previous; continue }
                 guard let link=references[id] else { throw DeskError("找不到图片、链接或页眉页脚对应的内容。") }
                 let next=main ? "rId\(links.count+1)" : "rId\(local.count+1)"
@@ -217,6 +219,8 @@ final class WordAssembly {
                     let target=try picture(source,path:path)
                     result=OfficeLink(next,"image",OfficeLink.relative(target,to:new))
                 case "hyperlink": result=try link.hyperlink(next)
+                case "chart","chartEx","diagramData","diagramLayout","diagramDrawing","diagramQuickStyle","diagramColors":
+                    result=try assets.redirect(link,from:old,to:new,id:next)
                 case "header","footer":
                     guard main else { throw DeskError("页眉或页脚包含不支持的嵌套引用。") }
                     let path=try link.path(in:old)
@@ -226,10 +230,10 @@ final class WordAssembly {
                     let target="word/\(link.role)\(stories).xml"
                     try format.adjust(section,includeDefaults:count>1)
                     try remapIDs(section)
-                    try rewrite(section,from:path,to:target,source:source,format:format)
+                    try rewrite(section,from:path,to:target,source:source,format:format,assets:assets)
                     try output.add(target,type:Self.mime+link.role+"+xml",xml:section)
                     result=OfficeLink(next,link.role,OfficeLink.relative(target,to:new))
-                default: throw DeskError("暂不支持文档中的图表、链接或嵌入对象。")
+                default: throw DeskError("暂不支持文档中的特殊链接或嵌入对象。")
                 }
                 if main { links.append(result) } else { local.append(result) }
                 node[attr]=next

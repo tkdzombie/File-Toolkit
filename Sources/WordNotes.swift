@@ -75,6 +75,8 @@ final class WordNotes {
                     }
                     if let paraID=threads[id] {
                         tree["xmlns:w14"]=Self.w14
+                        tree["xmlns:mc"]="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                        tree["mc:Ignorable"]=(tree["mc:Ignorable"] ?? "")+" w14"
                         copy.descendants("w:p").last?["w14:paraId"]=paraID
                     }
                 }

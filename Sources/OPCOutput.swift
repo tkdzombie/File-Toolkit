@@ -7,6 +7,8 @@ final class OPCOutput {
     typealias Reader=() throws -> Data
     private var names=Set<String>()
     private var entries=[(name:String,read:Reader)]()
+    private var staging:URL?
+    private var xmlBytes=0
     private let manifest=PartXML("Types",["xmlns":OfficeWriter.base+"/package/2006/content-types"],[
         PartXML("Default",["Extension":"rels","ContentType":"application/vnd.openxmlformats-package.relationships+xml"]),
         PartXML("Default",["Extension":"xml","ContentType":"application/xml"])
@@ -27,8 +29,26 @@ final class OPCOutput {
         entries.append((name,read))
     }
     func add(_ name:String,type:String,xml:PartXML) throws {
-        try add(name,type:type) { try xml.data() }
+        // Freeze one part at a time. Large decks and worksheets should
+        // not keep all parsed element trees alive until ZIP finalization.
+        let bytes=try xml.data()
+        xmlBytes+=bytes.count
+        guard xmlBytes<=1_000_000_000 else { throw DeskError("Office 文档的文本内容过大，请分组处理。") }
+        if xmlBytes<=24*1024*1024 {
+            try add(name,type:type) { bytes }
+        } else {
+            let fm=FileManager.default
+            let dir=staging ?? fm.temporaryDirectory.appendingPathComponent("FileToolkit-"+UUID().uuidString,isDirectory:true)
+            if staging==nil {
+                try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+                staging=dir
+            }
+            let file=dir.appendingPathComponent(String(entries.count))
+            try bytes.write(to:file,options:.withoutOverwriting)
+            try add(name,type:type) { try Data(contentsOf:file) }
+        }
     }
+    deinit { if let staging { try? FileManager.default.removeItem(at:staging) } }
     func relate(_ source:String,_ links:[OfficeLink]) throws {
         guard !links.isEmpty else { return }
         guard Set(links.map(\.id)).count==links.count else { throw DeskError("文档部件引用编号重复。") }

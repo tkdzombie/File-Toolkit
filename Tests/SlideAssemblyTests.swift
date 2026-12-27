@@ -25,6 +25,18 @@ enum SlideAssemblyTests {
     }
 
     static func run() throws {
+        let axes=try PartXML.parse(Data("""
+        <c:plotArea xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:barChart><c:axId val="-2068027336"/><c:axId val="-2113994440"/></c:barChart>
+          <c:catAx><c:axId val="-2068027336"/><c:crossAx val="-2113994440"/></c:catAx>
+          <c:valAx><c:axId val="-2113994440"/><c:crossAx val="-2068027336"/></c:valAx>
+          <c:valAx><c:axId val="1"/></c:valAx>
+        </c:plotArea>
+        """.utf8))
+        OfficeResources.normalizeAxes(axes)
+        try expect(axes.descendants("c:axId").compactMap { $0["val"] }==["2","3","2","3","1"] &&
+                   axes.descendants("c:crossAx").compactMap { $0["val"] }==["3","2"],
+                   "图表坐标轴引用使用不冲突的小正整数，避免多余网格线")
         let f=try TestFiles()
         defer { f.clean() }
         let pair=try sample(f.root)

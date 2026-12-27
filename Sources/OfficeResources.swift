@@ -71,6 +71,7 @@ final class OfficeResources {
         let dest=base+folder+"/"+key+number+".xml"
         copies[path]=(role,dest)
         let xml=try input.xml(path)
+        if role=="chart" { Self.normalizeAxes(xml) }
         var links=[OfficeLink]()
         for rel in related {
             if rel.role=="hyperlink" { links.append(try rel.hyperlink(rel.id)); continue }
@@ -82,6 +83,28 @@ final class OfficeResources {
         try output.add(dest,type:type,xml:xml)
         try output.relate(dest,links)
         return dest
+    }
+
+    /// Axis identifiers are unsigned in the schema. Some producers write
+    /// negative values and some readers treat keys above Int32.max as
+    /// identical. Allocate free low keys for both ends of a cross-reference.
+    static func normalizeAxes(_ chart:PartXML) {
+        var axes=[(PartXML,Int)](),used=Set<Int>()
+        chart.visit { item in
+            guard let key=item.name.split(separator:":").last,key=="axId" || key=="crossAx",
+                  let id=item["val"].flatMap(Int.init) else { return }
+            if id<0 { axes.append((item,id)) }
+            else { used.insert(id) }
+        }
+        var next=1,map=[Int:String]()
+        for (item,id) in axes {
+            if map[id]==nil {
+                while used.contains(next) { next+=1 }
+                map[id]=String(next)
+                next+=1
+            }
+            item["val"]=map[id]
+        }
     }
 
     /// Chart workbooks are data, not an arbitrary embedded OLE application.

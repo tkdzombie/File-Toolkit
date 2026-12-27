@@ -79,6 +79,7 @@ enum Runner {
             ("revisit", { try await RevisitTests.run() }),
             ("index", { try await ReviewIndexTests.run() }),
             ("package", { try PackageTests.run() }),
+            ("slim", { try OfficeSlimTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

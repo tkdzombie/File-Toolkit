@@ -34,7 +34,7 @@ extension RowReport {
         unmatched=left.lines.count-matched
         unused=right.lines.count-used.count
         if compare {
-            try diff(left,right,a:a,b:b,links:paired,used:used,all:options.keepSame)
+            try diff(left,right,a:a,b:b,links:paired,used:used,options:options)
         } else {
             try join(left,right,b:b,links:paired,extra:options.extra)
         }
@@ -83,47 +83,71 @@ extension RowReport {
     }
 
     private mutating func diff(_ left:RowTable,_ right:RowTable,a:Int,b:Int,
-                               links:[Int?],used:Set<Int>,all:Bool) throws {
-        let ai=left.keys.indices.filter { $0 != a }
+                               links:[Int?],used:Set<Int>,options:RowOptions) throws {
+        let original=left.keys.indices.filter { $0 != a }
         let map=Dictionary(uniqueKeysWithValues:right.keys.enumerated().filter { $0.offset != b }.map { ($0.element,$0.offset) })
+        let ai=original.filter { map[left.keys[$0]] != nil }
         let bi=ai.compactMap { map[left.keys[$0]] }
-        guard !ai.isEmpty,ai.count==bi.count,ai.count==map.count else {
-            throw DeskError("除编号列外，请选取列名一致的两块数据。")
+        guard !ai.isEmpty else { throw DeskError("除编号列外，两表没有同名列。请检查区域和表头。") }
+        if ai.count != original.count || ai.count != map.count {
+            guard options.common else {
+                throw DeskError("两表列名不同。请调整区域，或勾选「仅核对同名列」。")
+            }
+            let usedNames=Set(ai.map { left.keys[$0] })
+            omitted=original.filter { !usedNames.contains(left.keys[$0]) }.map { left.names[$0] }
+            omitted+=right.names.indices.filter { $0 != b && !usedNames.contains(right.keys[$0]) }.map { right.names[$0] }
         }
         var taken=Set<String>()
-        var names=["状态",left.names[a],"差异列"].map { Self.unique($0,taken:&taken) }
-        for i in ai {
+        let compact=options.compact
+        let captions=compact ? ["状态",left.names[a],"字段","原值","新值"]:["状态",left.names[a],"差异列"]
+        var names=captions.map { Self.unique($0,taken:&taken) }
+        for i in ai where !compact {
             names.append(Self.unique("原 · "+left.names[i],taken:&taken))
             names.append(Self.unique("新 · "+left.names[i],taken:&taken))
         }
         guard names.count*(left.lines.count+unused)<=2_000_000 else { throw RowTable.sizeIssue }
-        var sheet=Sheet(name:"核对",headers:names)
+        var sheet=Sheet(name:compact ? "差异明细":"核对",headers:names)
+        var bytes=0
         func inspect(_ old:RowGrid.Line?,_ new:RowGrid.Line?) throws {
-            var row=[RowValue.blank,old?.cells[left.columns[a]] ?? new?.cells[right.columns[b]] ?? .blank,.blank]
+            let id=old?.cells[left.columns[a]] ?? new?.cells[right.columns[b]] ?? .blank
+            var row=[RowValue.blank,id,.blank]
             var delta=IndexSet(),changedLabels=[String]()
+            var pairs=[(String,RowValue,RowValue)]()
             for (i,j) in zip(ai,bi) {
                 let lhs=old?.cells[left.columns[i]] ?? .blank,rhs=new?.cells[right.columns[j]] ?? .blank
-                if old != nil,new != nil,!Self.equal(lhs,rhs) {
-                    delta.insert(integersIn:row.count..<row.count+2)
-                    changedLabels.append(left.names[i])
+                if !Self.equal(lhs,rhs) {
+                    if compact { pairs.append((left.names[i],lhs,rhs)) }
+                    else {
+                        delta.insert(integersIn:row.count..<row.count+2)
+                        changedLabels.append(left.names[i])
+                    }
                 }
-                row.append(lhs)
-                row.append(rhs)
+                if !compact { row.append(lhs);row.append(rhs) }
             }
             let mark:Sheet.Mark
             if old==nil { added+=1;mark = .added }
             else if new==nil { removed+=1;mark = .removed }
-            else if delta.isEmpty { same+=1;mark = .same;if !all { return } }
-            else {
-                changed+=1
-                mark = .changed
-                let label=changedLabels.joined(separator:"、")
-                row[2] = .text(label.utf16.count<=32767 ? label:"\(changedLabels.count) 列")
-                sheet.changes[sheet.rows.count]=delta
+            else if delta.isEmpty && pairs.isEmpty { same+=1;mark = .same;if !options.keepSame { return } }
+            else { changed+=1;mark = .changed }
+            if compact {
+                if pairs.isEmpty { pairs.append(("",.blank,.blank)) }
+                for (title,lhs,rhs) in pairs {
+                    bytes+=id.raw.utf8.count+title.utf8.count+lhs.raw.utf8.count+rhs.raw.utf8.count
+                    guard bytes<=96*1024*1024,sheet.rows.count<249_999 else { throw RowTable.sizeIssue }
+                    sheet.marked[sheet.rows.count]=mark
+                    if mark == .changed { sheet.changes[sheet.rows.count]=IndexSet([3,4]) }
+                    sheet.rows.append([.text(mark.rawValue),id,.text(title),lhs,rhs])
+                }
+            } else {
+                if mark == .changed {
+                    let label=changedLabels.joined(separator:"、")
+                    row[2] = .text(label.utf16.count<=32767 ? label:"\(changedLabels.count) 列")
+                    sheet.changes[sheet.rows.count]=delta
+                }
+                row[0] = .text(mark.rawValue)
+                sheet.marked[sheet.rows.count]=mark
+                sheet.rows.append(row)
             }
-            row[0] = .text(mark.rawValue)
-            sheet.marked[sheet.rows.count]=mark
-            sheet.rows.append(row)
         }
         for (i,line) in left.lines.enumerated() {
             if i & 255==0 { try Task.checkCancellation() }

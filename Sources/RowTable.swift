@@ -49,6 +49,8 @@ struct RowOptions:Equatable {
     var extra:Set<String>?
     var relaxed=false
     var keepSame=false
+    var compact=false
+    var common=false
 }
 
 struct RowTable {

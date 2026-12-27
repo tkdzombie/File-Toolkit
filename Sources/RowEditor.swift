@@ -72,7 +72,7 @@ private struct RowPanel:View {
                 status
             }.frame(minWidth:300,maxWidth:.infinity,maxHeight:.infinity).background(Color.paperBG)
             Divider()
-            RowRules(work:work).frame(width:243)
+            RowRules(work:work,showIssue:raw).frame(width:243)
         }
         .onChange(of:work.report?.id) { _,_ in
             if let count=work.report?.sheets.count,group>=count { group=0 }

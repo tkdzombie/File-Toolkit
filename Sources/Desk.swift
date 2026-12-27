@@ -250,6 +250,9 @@ final class Desk: ObservableObject {
     var directory: URL {
         if !folderPath.isEmpty { return URL(fileURLWithPath: folderPath, isDirectory: true) }
         if let chainParent { return chainParent }
+        if tool == .sheetRows,let file=rowWork?.primary,!file.path.hasPrefix(temp.path+"/") {
+            return file.deletingLastPathComponent()
+        }
         if let first = pages.first {
             let file = original(first)
             if !file.path.hasPrefix(temp.path + "/") { return file.deletingLastPathComponent() }

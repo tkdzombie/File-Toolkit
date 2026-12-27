@@ -54,6 +54,18 @@ enum RowPairTests {
                    diff.changes[0]==IndexSet([3,4]),"核对报告并排展示变化位置")
         try reject("禁止按不唯一的旧键核对") { _=try build(0,4) }
         try reject("不能无提示忽略另一表多出的列") { _=try build(3,1) }
+        options.compact=true
+        let detailed=try build(3,4)
+        try expect(detailed.sheets[0].headers==["状态","ID","字段","原值","新值"] &&
+                   detailed.sheets[0].rows[0].map(\.raw)==["变化","0001","组别","华南","华东"] &&
+                   detailed.sheets[0].changes[0]==IndexSet([3,4]) && detailed.count==5 &&
+                   detailed.removed==1 && detailed.added==1,"按改动单元格生成紧凑报告")
+        options.common=true
+        let common=try build(3,1)
+        try expect(common.omitted==["姓名"] && common.changed==2 && common.removed==1 && common.added==1,
+                   "明确选择后按同名列核对，保留略过列名")
+        options.compact=false
+        options.common=false
         options.keepSame=true
         try expect(try build(3,4).sheets[0].rows[0][0].raw=="相同","保留相同项")
         options.keepSame=false

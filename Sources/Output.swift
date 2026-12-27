@@ -191,7 +191,9 @@ struct ExportJob {
         let page = String(format: "%03d", number + 1)
         let label: String
         if tool == .compare { label = stem + "-文字比对" }
-        else if tool == .sheetRows { label=stem+"-"+(rowExport?.mode.rawValue ?? "汇总") }
+        else if tool == .sheetRows {
+            label=(rowExport?.primary.deletingPathExtension().lastPathComponent ?? stem)+"-"+(rowExport?.mode.rawValue ?? "汇总")
+        }
         else if tool == .officeAssembly { label=stem+"-合并" }
         else if tool == .highlights { label = stem + "-重点" }
         else if tool == .visual { label = stem + "-页面比对" }
@@ -277,7 +279,7 @@ struct ExportJob {
             try snapshot.validate()
             try Task.checkCancellation()
             if separateRows {
-                let stem=original(pages[0]).deletingPathExtension().lastPathComponent
+                let stem=rowExport.primary.deletingPathExtension().lastPathComponent
                 let url=try location.publish(output,folderName:OfficeAssembly.safeName(stem)+"-"+rowExport.mode.rawValue)
                 ordered(names)
                 return url

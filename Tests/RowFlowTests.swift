@@ -51,6 +51,8 @@ enum RowFlowTests {
         desk.moveRows(from:2,to:0)
         await desk.prepareRows()
         try expect(desk.rowWork?.plan.picks.first?.id==2 && desk.rowWork?.report?.matched==2,"可靠交换两表方向")
+        let named=try desk.job()
+        try expect(named.name(named.pages,number:0)=="客户-匹配.xlsx","命名应跟随当前主表")
         desk.undo()
         try expect(view != nil && view==desk.rowWork?.identity,"只改顺序或范围时撤销不丢失源表预览")
         await desk.prepareRows()

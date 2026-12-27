@@ -89,6 +89,10 @@ struct RowWorkspace {
         guard let report,report.count>0 else { return false }
         return report.formulas==0 || plan.values
     }
+    var primary:URL? {
+        guard let pick=plan.picks.first(where:\.included),book.grids.indices.contains(pick.id) else { return nil }
+        return book.grids[pick.id].file
+    }
     var automatic:Bool {
         guard ready,let report,report.errors==0,!report.skipped,
               plan.options==RowOptions(),plan.picks==defaults,plan.picks.allSatisfy(\.included),
@@ -145,6 +149,7 @@ struct RowWorkspace {
 }
 
 struct RowExport {
+    let primary:URL
     let files:[URL]
     let input:InputSnapshot
     let report:RowReport
@@ -157,6 +162,8 @@ struct RowExport {
         guard let report=workspace.report else { throw DeskError("正在计算表格，请稍候。") }
         guard report.count>0 else { throw DeskError("两张表内容一致。勾选「保留相同项」即可一并导出。") }
         guard workspace.ready else { throw DeskError("请先确认使用已保存的计算结果。") }
+        guard let primary=workspace.primary else { throw DeskError("请选择来源表。") }
+        self.primary=primary
         files=workspace.files
         input=workspace.input
         self.report=report

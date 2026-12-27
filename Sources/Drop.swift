@@ -73,7 +73,8 @@ struct DestinationPicker: View {
         } label: {
             Label(desk.directoryTitle, systemImage: "folder").lineLimit(1).truncationMode(.middle)
         }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
-            .frame(width: 113).help(desk.folderPath.isEmpty ? "默认另存到首个文件所在位置" : desk.folderPath)
+            .frame(width: 113).help(desk.folderPath.isEmpty ?
+                (desk.tool == .sheetRows ? desk.directory.path:"默认另存到首个文件所在位置"):desk.folderPath)
     }
 }
 

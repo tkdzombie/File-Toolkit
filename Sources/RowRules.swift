@@ -4,6 +4,7 @@ struct RowRules:View {
     @EnvironmentObject private var desk:Desk
     @LocalState private var columnsOpen=false
     let work:RowWorkspace
+    let showIssue:Bool
     private var plan:RowPlan { work.plan }
     private var rules:RowOptions { plan.options }
     private var mode:RowOptions.Mode { rules.mode }
@@ -33,7 +34,7 @@ struct RowRules:View {
                     }
                     if let report=work.report {
                         notices(report)
-                    } else if let issue=work.issue {
+                    } else if showIssue,let issue=work.issue {
                         Label(issue,systemImage:"exclamationmark.circle").foregroundStyle(amber).font(.callout)
                             .fixedSize(horizontal:false,vertical:true)
                     }
@@ -94,7 +95,12 @@ struct RowRules:View {
             column(mode == .match ? "主表":"原表",fields:work.left,selection:setting(\.key))
             column(mode == .match ? "对照":"新表",fields:work.right,selection:setting(\.otherKey))
             if mode == .match { returnColumns }
-            else { Toggle("保留相同项",isOn:setting(\.keepSame)) }
+            else {
+                Toggle("逐项列出差异",isOn:setting(\.compact))
+                    .help("每项改动一行，新增和删除也按字段列出")
+                Toggle("仅核对同名列",isOn:setting(\.common))
+                Toggle("保留相同项",isOn:setting(\.keepSame))
+            }
             Toggle("忽略首尾空格和大小写",isOn:setting(\.relaxed))
                 .help("仅匹配列生效，含全半角差异")
             Toggle("略过重复表头",isOn:setting(\.skipTitles))
@@ -140,7 +146,7 @@ struct RowRules:View {
     }
 
     @ViewBuilder private func notices(_ report:RowReport) -> some View {
-        if report.skipped || report.formulas>0 || report.errors>0 {
+        if report.skipped || report.formulas>0 || report.errors>0 || !report.omitted.isEmpty {
             Divider()
             VStack(alignment:.leading,spacing:10) {
                 if report.formulas>0 {
@@ -148,6 +154,10 @@ struct RowRules:View {
                     Text("\(report.formulas) 个公式 · 不重算").font(.caption).foregroundStyle(amber)
                 }
                 if report.errors>0 { Text("\(report.errors) 个错误值").font(.caption).foregroundStyle(amber) }
+                if !report.omitted.isEmpty {
+                    Text("未核对 "+report.omitted.joined(separator:"、")).lineLimit(2).font(.caption).foregroundStyle(amber)
+                        .help(report.omitted.joined(separator:"、"))
+                }
                 let lines=notes(report)
                 if !lines.isEmpty {
                     Text(lines.joined(separator:"\n")).font(.caption).foregroundStyle(Color.dim).lineSpacing(4)

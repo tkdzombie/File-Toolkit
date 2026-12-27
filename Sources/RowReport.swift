@@ -14,6 +14,7 @@ struct RowReport {
     var formulas=0,errors=0,hiddenRows=0,hiddenColumns=0,hiddenSheets=0
     var outside=0,partial=0,repeated=0,duplicates=0
     var added=0,removed=0,changed=0,same=0,matched=0,unmatched=0,unused=0
+    var omitted=[String]()
     var count:Int { sheets.reduce(0) { $0+$1.rows.count } }
     var skipped:Bool { hiddenRows+hiddenColumns+hiddenSheets+outside+partial+repeated+duplicates>0 }
     private static let sheetLimit=200

@@ -599,3 +599,83 @@ for data,target in zip(distinct,filtered):
         assert max(high for low,high in delta.getextrema())<=8
     assert delta.getchannel("A").getbbox() is None
 print("PASS  lossless size and alpha, minimum-edge filter, content deduplication and conversion to PNG")
+
+# Reopen the rebuilt Open XML packages with independent readers. Follow
+# relationship parts relative to their owners and render against the inputs.
+import posixpath
+from lxml import etree as ET
+
+def verify_rels(path):
+    with ZipFile(path) as parts:
+        assert parts.testzip() is None
+        names=set(parts.namelist())
+        for key in names:
+            if key.endswith(".xml"):
+                ET.fromstring(parts.read(key))
+            if not key.endswith(".rels"):
+                continue
+            folder=posixpath.dirname(posixpath.dirname(key))
+            rels=ET.fromstring(parts.read(key))
+            assert len(set(item.get("Id") for item in rels))==len(rels)
+            for item in rels:
+                link=item.get("Target")
+                if item.get("TargetMode")=="External":
+                    assert item.get("Type").endswith("/hyperlink") and link.startswith("https://")
+                else:
+                    target=posixpath.normpath(posixpath.join(folder,link)).lstrip("/")
+                    assert target in names,(key,link,target)
+
+def compare_pages(a,b):
+    assert a.get_size()==b.get_size()
+    assert a.get_textpage().get_text_bounded()==b.get_textpage().get_text_bounded()
+    left=a.render(scale=2).to_pil().convert("RGB")
+    right=b.render(scale=2).to_pil().convert("RGB")
+    assert left.size==right.size
+    error=ImageChops.difference(left,right)
+    assert not error.getbbox(), error.getbbox()
+
+word=qa/"word-assembly"
+for file in word.rglob("*.docx"):
+    verify_rels(file)
+combined=Document(word/"combined.docx")
+assert len(combined.sections)==2 and len(combined.tables)==2 and len(combined.inline_shapes)==2
+assert [s.header.paragraphs[0].text for s in combined.sections]==["HEADER Alpha","HEADER Beta"]
+assert combined.sections[0].page_width<combined.sections[0].page_height
+assert combined.sections[1].page_width>combined.sections[1].page_height
+group=pdfium.PdfDocument(word/"combined.pdf")
+assert len(group)==2
+chapters=sorted((word/"chapters").glob("*.docx"))
+assert len(chapters)==2
+for i,expected_name in enumerate(["Alpha","Beta"]):
+    original=word/(expected_name[0]+".docx")
+    chapter=Document(chapters[i])
+    assert len(chapter.sections)==1 and len(chapter.inline_shapes)==1 and len(chapter.tables)==1
+    assert chapter.paragraphs[0].text==expected_name
+    assert chapter.tables[0].cell(0,0).text=="Table "+expected_name
+    assert chapter.sections[0].header.paragraphs[0].text=="HEADER "+expected_name
+    assert str(chapter.paragraphs[0].style.font.color.rgb)==["D91C42","215BDC"][i]
+    with ZipFile(original) as a, ZipFile(chapters[i]) as b, ZipFile(word/"combined.docx") as c:
+        picture=a.read("word/media/picture.png")
+        assert picture==b.read("word/media/image1.png")==c.read(f"word/media/image{i+1}.png")
+    source_page=pdfium.PdfDocument(original.with_suffix(".pdf"))
+    result_page=pdfium.PdfDocument(chapters[i].with_suffix(".pdf"))
+    assert len(source_page)==len(result_page)==1
+    compare_pages(source_page[0],group[i])
+    compare_pages(source_page[0],result_page[0])
+print("PASS  editable Word, separate portrait and landscape sections, header, style, table, media and exact page pixels")
+
+sections=sorted((word/"sections").glob("*.docx"))
+assert len(sections)==2
+for i,label in enumerate(["One","Two"]):
+    with ZipFile(sections[i]) as part:
+        for story in ("comments","footnotes","endnotes"):
+            body=part.read("word/"+story+".xml")
+            assert label.encode() in body and b"ORPHAN" not in body and [b"Two",b"One"][i] not in body
+        for story in ("footnotes","endnotes"):
+            rels=part.read("word/_rels/"+story+".xml.rels")
+            assert ("https://example.com/"+label).encode() in rels and [b"Two",b"One"][i] not in rels
+    src=pdfium.PdfDocument(word/(label.lower()+".pdf"))
+    dst=pdfium.PdfDocument(sections[i].with_suffix(".pdf"))
+    assert len(src)==len(dst)==1
+    compare_pages(src[0],dst[0])
+print("PASS  Word comments, footnotes, endnotes, no unintended links and pixel-exact restored sections")

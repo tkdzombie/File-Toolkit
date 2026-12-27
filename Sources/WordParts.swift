@@ -20,6 +20,7 @@ final class WordParts {
     let styles:PartXML?
     let numbering:PartXML?
     let settings:PartXML?
+    private var annotations=[String:(String,PartXML)]()
     private(set) var depths=[String:Int]()
     var all:Piece { Piece(blocks:blocks,section:lastSection,title:"") }
 
@@ -43,15 +44,31 @@ final class WordParts {
             throw DeskError("文档有编辑限制，不能直接拆分或合并。")
         }
         guard settings?.first("w:writeProtection")==nil else { throw DeskError("文档设置了写保护。") }
+        try Self.validate(doc,allowNotes:true,allowComments:true)
+        try resolveSections()
+        try styleDepths()
+    }
+
+    func annotation(_ role:String,expect:String) throws -> (String,PartXML)? {
+        if let cached=annotations[role] { return cached }
+        guard let path=try input.path(role) else { return nil }
+        let record=try input.xml(path,expect:expect)
+        annotations[role]=(path,record)
+        return (path,record)
+    }
+
+    static func validate(_ doc:PartXML,allowNotes:Bool,allowComments:Bool) throws {
         var memory=Set<String>()
         try doc.visit { node in
             switch node.name {
             case "w:ins","w:del","w:moveFrom","w:moveTo","w:sectPrChange","w:pPrChange","w:rPrChange","w:tblPrChange":
-                throw DeskError("“\(file.lastPathComponent)”含有修订，请先在副本上处理修订。")
+                throw DeskError("文档含有修订，请先在副本上处理修订。")
             case "w:altChunk","w:object","w:subDoc","w:control","w:dataBinding":
                 throw DeskError("文档含链接内容、嵌入对象或数据绑定，无法完整保留。")
-            case "w:footnoteReference","w:endnoteReference","w:commentReference","w:commentRangeStart":
-                throw DeskError("文档含脚注、尾注或批注，暂时无法完整保留。")
+            case "w:footnoteReference","w:endnoteReference":
+                if !allowNotes { throw DeskError("不支持嵌套在其他注释或页眉页脚里的脚注与尾注。") }
+            case "w:commentReference","w:commentRangeStart","w:commentRangeEnd":
+                if !allowComments { throw DeskError("暂不支持此位置的批注。") }
             case "w:bookmarkStart":
                 if let name=node["w:name"],name != "_GoBack",!memory.insert(name).inserted {
                     throw DeskError("原稿有重名书签，无法可靠保留引用。")
@@ -59,8 +76,6 @@ final class WordParts {
             default: break
             }
         }
-        try resolveSections()
-        try styleDepths()
     }
 
     private func resolveSections() throws {

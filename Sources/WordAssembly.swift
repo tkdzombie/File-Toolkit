@@ -11,7 +11,9 @@ final class WordAssembly {
     private let body=PartXML("w:body")
     private let settings=PartXML("w:settings",WordParts.namespaces)
     private let format=WordFormatting()
+    private let notes=WordNotes()
     private var links=[OfficeLink]()
+    private var ancillaryLinks=[String:[OfficeLink]]()
     private var count=0,drawings=0,pictures=0,stories=0,bookmarks=0
     private var previous=Set<String>(),emptyStories=[String:String]()
     private var reservedNames=Set<String>()
@@ -30,10 +32,16 @@ final class WordAssembly {
         }
         let last=piece.section.copy()
         fragment.children.append(last)
-        let map=try format.importFrom(doc,index:count,content:[fragment])
+        let stories=try notes.select(doc,body:fragment)
+        let map=try format.importFrom(doc,index:count,content:[fragment]+stories.map(\.tree))
         try map.adjust(fragment,includeDefaults:count>1)
         try remapIDs(fragment)
         try rewrite(fragment,from:doc.input.main,to:Self.main,source:doc.input,format:map)
+        for story in stories {
+            try map.adjust(story.tree,includeDefaults:count>1)
+            try remapIDs(story.tree)
+            try rewrite(story.tree,from:story.originalPath,to:story.path,source:doc.input,format:map)
+        }
         let sections=fragment.descendants("w:sectPr")
         try scopeHeaders(sections)
         if count>1,let first=sections.first {
@@ -78,8 +86,9 @@ final class WordAssembly {
             try settings.mergeNamespaces(source)
             let retained:Set<String>=["w:defaultTabStop","w:compat","w:evenAndOddHeaders","w:themeFontLang",
                                       "w:characterSpacingControl","w:decimalSymbol","w:listSeparator","w:mirrorMargins",
-                                      "w:clrSchemeMapping","w:doNotUseHTMLParagraphAutoSpacing"]
+                                      "w:clrSchemeMapping","w:doNotUseHTMLParagraphAutoSpacing","w:footnotePr","w:endnotePr"]
             settings.children=source.children.filter { retained.contains($0.name) }.map { $0.copy() }
+            for kind in ["w:footnote","w:endnote"] { settings.first(kind+"Pr")?.remove([kind]) }
         }
         for (role,destination) in [("theme","word/theme/theme1.xml"),("fontTable","word/fontTable.xml")] {
             if let source=try doc.input.path(role) {
@@ -152,7 +161,8 @@ final class WordAssembly {
                 }
             }
             // Volatile editing-session ids cannot be copied across sources.
-            for attr in ["w14:paraId","w14:textId","wp14:anchorId","wp14:editId"] where node[attr] != nil { node[attr]=nil }
+            if tree.name != "w:comments",node["w14:paraId"] != nil { node["w14:paraId"]=nil }
+            for attr in ["w14:textId","wp14:anchorId","wp14:editId"] where node[attr] != nil { node[attr]=nil }
         }
         guard ends==Set(bookmarkIDs.keys) else { throw DeskError("拆分位置跨越书签，无法完整保留。") }
     }
@@ -161,7 +171,7 @@ final class WordAssembly {
         let original=try source.links(old)
         let references=Dictionary(uniqueKeysWithValues:original.map { ($0.id,$0) })
         var replacements=[String:String]()
-        var local=[OfficeLink]()
+        var local=ancillaryLinks[new] ?? []
         let main=new==Self.main
         try root.visit { node in
             for attr in ["r:id","r:embed","r:link","o:relid"] {
@@ -180,6 +190,7 @@ final class WordAssembly {
                     guard main else { throw DeskError("页眉或页脚包含不支持的嵌套引用。") }
                     let path=try link.path(in:old)
                     let section=try source.xml(path,expect:link.role=="header" ? "w:hdr" : "w:ftr")
+                    try WordParts.validate(section,allowNotes:false,allowComments:false)
                     stories+=1
                     let target="word/\(link.role)\(stories).xml"
                     try format.adjust(section,includeDefaults:count>1)
@@ -194,7 +205,7 @@ final class WordAssembly {
                 replacements[id]=next
             }
         }
-        if !main { try output.relate(new,local) }
+        if !main,!local.isEmpty { ancillaryLinks[new]=local }
     }
 
     private func picture(_ input:OfficeSource,path:String) throws -> String {
@@ -215,6 +226,8 @@ final class WordAssembly {
     func save(to target:URL) throws {
         guard count>=1,body.children.last?.name=="w:sectPr" else { throw DeskError("文档分节信息不完整。") }
         try output.relate("",[OfficeLink("rId1","officeDocument",Self.main)])
+        for path in ancillaryLinks.keys.sorted() { try output.relate(path,ancillaryLinks[path]!) }
+        try notes.save(output,settings:settings) { _=self.reference($0,$1) }
         document.children=[body]
         try output.add(Self.main,type:Self.mime+"document.main+xml",xml:document)
         if !format.styles.children.isEmpty {

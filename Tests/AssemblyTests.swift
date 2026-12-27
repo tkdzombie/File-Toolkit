@@ -83,6 +83,24 @@ enum AssemblyTests {
         return (a,b)
     }
 
+    static func exportProofs(in directory:URL) throws {
+        let desk=directory.appendingPathComponent("word-assembly")
+        try FileManager.default.createDirectory(at:desk,withIntermediateDirectories:false)
+        func file(_ name:String) -> URL { desk.appendingPathComponent(name) }
+        let (a,b)=try sample(desk),combined=file("combined.docx")
+        try OfficeAssembly.merge([a,b],to:combined)
+        let chapters=try OfficeAssembly.split(combined,by:.headings(1),into:file("chapters"))
+        let first=file("one.docx"),second=file("two.docx"),annotated=file("annotated.docx")
+        try WordStoryTests.make(first,"One",0)
+        try WordStoryTests.make(second,"Two",1)
+        try OfficeAssembly.merge([first,second],to:annotated)
+        let sections=try OfficeAssembly.split(annotated,by:.sections,into:file("sections"))
+        let jobs=[a,b,combined,first,second,annotated]+chapters+sections
+        try WordConverter.convert(jobs.map {
+            WordConverter.Conversion(source:$0,target:$0.deletingPathExtension().appendingPathExtension("pdf"))
+        })
+    }
+
     static func run() throws {
         let f=try TestFiles()
         defer { f.clean() }

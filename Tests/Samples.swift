@@ -15,6 +15,7 @@ enum Samples {
         defer { sourceFiles.clean() }
         try OfficeSlimTests.exportProofs(in:directory)
         try AssetTests.exportProofs(in:directory)
+        try AssemblyTests.exportProofs(in:directory)
         let reviewInput = try SelectionTests.sample(sourceFiles)
         var reviewed = Sheet(source:reviewInput)
         reviewed.crop = CGRect(x:0.02,y:0.03,width:0.87,height:0.88)

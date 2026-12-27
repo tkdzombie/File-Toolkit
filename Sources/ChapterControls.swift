@@ -16,7 +16,7 @@ struct SplitControls: View {
             case .bytes:
                 HStack(spacing:6) {
                     Text("每份 ≤")
-                    TextField("体积上限",value:$desk.options.splitLimitKB,format:.number.grouping(.never))
+                    IntegerField("体积上限",value:$desk.options.splitLimitKB)
                         .multilineTextAlignment(.center)
                     Text("KB")
                 }
@@ -51,7 +51,7 @@ struct SplitControls: View {
     private func count(_ prefix:String,_ value:Binding<Int>,_ unit:String) -> some View {
         HStack(spacing:7) {
             Text(prefix)
-            TextField(prefix,value:value,format:.number.grouping(.never))
+            IntegerField(prefix,value:value)
                 .multilineTextAlignment(.center).frame(width:74)
             Stepper("",value:value,in:1...max(1,desk.pages.count)).labelsHidden()
             Text(unit)

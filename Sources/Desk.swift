@@ -632,6 +632,7 @@ final class Desk: ObservableObject {
     }
     func job(editingDelivery:Bool = false) throws -> ExportJob {
         if tool == .protect, let problem = options.passwordIssue { throw DeskError(problem) }
+        if tool == .mark, let issue=options.mark.numberIssue { throw DeskError(issue) }
         if tool == .compress && !options.compressionValid { throw DeskError("文件上限应为 1 到 1000000 KB。") }
         if tool == .slice && !options.slice.valid { throw DeskError("请分成至少两格。") }
         if tool == .layout, let problem = options.layout.problem { throw DeskError(problem) }

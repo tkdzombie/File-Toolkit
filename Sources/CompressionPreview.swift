@@ -114,7 +114,7 @@ struct CompressionControls: View {
             if desk.options.compression == 3 {
                 HStack(spacing:6) {
                     Text("每份上限")
-                    TextField("上限",value:$desk.options.pdfLimitKB,format:.number.grouping(.never))
+                    IntegerField("上限",value:$desk.options.pdfLimitKB)
                         .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder)
                     Text("KB")
                 }

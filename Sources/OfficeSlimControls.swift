@@ -25,7 +25,7 @@ struct OfficeSlimControls:View {
             Toggle("限制每份大小",isOn:limited)
             if limited.wrappedValue {
                 HStack {
-                    TextField("体积上限",value:limit,format:.number.grouping(.never))
+                    IntegerField("体积上限",value:limit)
                         .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder)
                     Text("KB")
                 }

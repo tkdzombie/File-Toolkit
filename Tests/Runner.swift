@@ -81,6 +81,7 @@ enum Runner {
             ("package", { try PackageTests.run() }),
             ("slim", { try OfficeSlimTests.run() }),
             ("slimflow", { try await SlimFlowTests.run() }),
+            ("input", { try IntegerInputTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

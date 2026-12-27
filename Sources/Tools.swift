@@ -186,11 +186,14 @@ struct MarkOptions: Equatable {
     var footer = ""
     var caption: String { mode == .text ? text.split(whereSeparator:\.isNewline).joined(separator:" ").trimmingCharacters(in:.whitespaces) : "" }
     var hasWatermark: Bool { opacity > 0 && (!caption.isEmpty || (mode == .image && logo != nil)) }
-    var usable: Bool { numbered || hasWatermark || !(header+footer).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    var numberIssue:String? {
+        numbered && !(0...999_999).contains(firstNumber) ? "起始号码应为 0 到 999999。" : nil
+    }
+    var usable: Bool { numbered ? numberIssue==nil : hasWatermark || !(header+footer).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     func number(at index:Int,total:Int) -> String {
-        guard numbered, !skipCover || index > 1 else { return "" }
+        guard numbered, numberIssue==nil, !skipCover || index > 1 else { return "" }
         let skip = skipCover ? 1 : 0
-        let page = min(999_999,max(0,firstNumber)) + index - 1 - skip
+        let page = firstNumber + index - 1 - skip
         let count = max(1,total-skip)
         switch numberStyle {
         case .fraction: return prefix + "\(page) / \(count)"

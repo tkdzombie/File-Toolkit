@@ -53,7 +53,7 @@ struct PhotoControls: View {
         HStack(spacing: 5) {
             Text(label)
             Spacer(minLength:2)
-            TextField(label, value:binding, format:.number.grouping(.never))
+            IntegerField(label,value:binding)
                 .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width:74)
             Text(units).foregroundStyle(Color.dim).frame(width:24,alignment:.trailing)
         }
@@ -64,6 +64,9 @@ struct PhotoControls: View {
             Picker("格式",selection:$options.codec) {
                 ForEach(PhotoCodec.allCases,id:\.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden().pickerStyle(.segmented)
+            .onChange(of:options.codec) { _,codec in
+                if codec != .jpg && !(0...1_000_000).contains(options.limitKB) { options.limitKB=0 }
+            }
         }
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -85,6 +88,9 @@ struct PhotoControls: View {
             }.labelsHidden()
             value(options.mode == .limit ? "长边上限" : "宽度", $options.width,units:"px")
             if options.mode != .limit { value("高度",$options.height,units:"px") }
+            if !(1...12000).contains(options.width) || (options.mode != .limit && !(1...12000).contains(options.height)) {
+                Text("请输入 1 到 12000 像素").font(.caption).foregroundStyle(.orange)
+            }
             if options.codec != .heic {
                 HStack {
                     Text("分辨率")
@@ -103,10 +109,12 @@ struct PhotoControls: View {
         }
         if options.codec == .jpg {
             VStack(alignment:.leading,spacing:10) {
-                Toggle("限制体积",isOn:Binding(get:{ options.limitKB > 0 },set:{ options.limitKB = $0 ? 200 : 0 }))
-                if options.limitKB > 0 {
+                Toggle("限制体积",isOn:Binding(get:{ options.limitKB != 0 },set:{ options.limitKB = $0 ? 200 : 0 }))
+                if options.limitKB != 0 {
                     value("每张上限",$options.limitKB,units:"KB")
-                    if options.mode == .limit {
+                    if !(1...1_000_000).contains(options.limitKB) {
+                        Text("请输入 1 到 1000000 KB").font(.caption).foregroundStyle(.orange)
+                    } else if options.mode == .limit {
                         Text("必要时会缩小像素尺寸。").font(.caption).foregroundStyle(Color.dim)
                     }
                 }

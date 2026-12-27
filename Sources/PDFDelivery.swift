@@ -46,6 +46,7 @@ extension ExportJob {
     var deliveryIssue:String? {
         guard tool.supportsDelivery, options.delivery.active else { return nil }
         if options.delivery.marked {
+            if let issue=options.mark.numberIssue { return issue }
             if !options.mark.usable { return "请填写水印、页码或页眉页脚。" }
             if options.mark.skipCover && !groups.contains(where:{outputCount($0) > 1}) {
                 return "每份都只有一页，请关闭“跳过封面”。"

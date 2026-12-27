@@ -77,9 +77,10 @@ struct MarkControls: View {
                 }
                 HStack {
                     Text("起始")
-                    TextField("起始号码",value:$value.firstNumber,format:.number.grouping(.never))
+                    IntegerField("起始号码",value:$value.firstNumber,allowZero:true)
                     Stepper("起始号码",value:$value.firstNumber,in:0...999_999).labelsHidden()
                 }
+                if let issue=value.numberIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 TextField("前缀（可选）",text:$value.prefix)
             }
             DisclosureGroup("页眉与页脚") {

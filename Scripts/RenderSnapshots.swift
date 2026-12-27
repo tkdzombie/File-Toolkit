@@ -55,6 +55,7 @@ import SwiftUI
             }
             return page
         }
+        try await capture(Guide(),"guide",w:540,h:528)
         let joined=try await load(.officeAssembly,files:["A","B"].map { samples.appendingPathComponent("word-assembly/"+$0+".docx") })
         await desk.prepareAssembly()
         try await capture(Editor(tool:.officeAssembly,page:joined),"assembly-merge")
@@ -68,9 +69,14 @@ import SwiftUI
         try await capture(Editor(tool:.officeAssembly,page:word),"assembly-missing",dark:true)
         let slides=try await load(.officeAssembly,files:[samples.appendingPathComponent("slide-assembly/combined.pptx")])
         desk.options.assembly.custom=true
-        desk.options.assembly.ranges="1,2-3,4"
+        desk.options.assembly.ranges="４＋１，２－３"
         await desk.prepareAssembly()
+        guard desk.assemblyInfo?.parts.count==2 else { throw DeskError("不连续范围失效") }
         try await capture(Editor(tool:.officeAssembly,page:slides),"assembly-slides")
+        desk.options.assembly.ranges="3,1-4"
+        await desk.prepareAssembly()
+        guard desk.assemblyIssue?.contains("第 3 页")==true else { throw DeskError("未识别冲突页") }
+        try await capture(Editor(tool:.officeAssembly,page:slides),"assembly-conflict",dark:true)
         let p = try await load(.organize,files:[doc])
         guard let map = try PageText(p) else { throw DeskError("文字") }
         desk.selection = map.word(at:.init(x:0.107,y:0.055))
@@ -196,6 +202,8 @@ import SwiftUI
             let page = try await load(tool,files:files.map { samples.appendingPathComponent($0) })
             if tool == .officeAssembly {
                 await desk.prepareAssembly()
+                guard desk.assemblyInfo?.valueCount==2 else { throw DeskError("跨表检查失效") }
+                try await capture(Editor(tool:tool,page:page),"assembly-references")
                 desk.options.assembly.freeze=true
                 guard desk.assemblyInfo?.parts.count==4 else { throw DeskError("拆合预览失效") }
                 desk.toggleAssembly(2)

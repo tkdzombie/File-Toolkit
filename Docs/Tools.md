@@ -18,6 +18,7 @@
 | 转 PDF | 导入 DOC、DOCX、XLS、XLSX、PPT、PPTX、RTF、ODT、ODS、ODP、TXT、Markdown、CSV、TSV 和图片。Office 排版取决于本机字体和 LibreOffice 的兼容性。 |
 | 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整顺序。长截图可选「长图分页」，按 A4 或 Letter 分页。 |
 | 格式互转 | 批量在 Office 新版、97–2003、OpenDocument 中转换同类文档、表格和演示稿。宏、特殊字体、复杂图表和动画可能变化。 |
+| 文档拆合 | 多份同格式的 DOCX、XLSX 或 PPTX 合为一份，或按章节、工作表、幻灯片分组另存。保留可编辑的文档格式。 |
 | 文档瘦身 | 拖入 DOCX、XLSX、PPTX，按原格式逐份另存。可试算实际大小，对照原稿与压缩后的排版，或指定每个文件的 KB 上限。 |
 | 转 Word | 选「正文表格」继续写作，选「文本框」保留文字位置，选「原页图」保留外观。扫描件需校对 OCR。 |
 | 转 Excel | 按页分表或合为一张，可去重复表头、识别数字。默认保留文字。编号和前导零按文字处理。表格识别依赖版面和系统版本。 |
@@ -29,6 +30,24 @@
 | 转 Markdown | 输出段落和简单表格，便于复制到笔记。 |
 | 转 RTF | 输出可在「文本编辑」中继续编辑的富文本。 |
 | 转网页 | 输出包含文字和表格的离线 HTML。 |
+
+### 文档拆合
+
+把多份同类原件拖到「Office → 文档拆合」。如果要先排顺序，点击工具选文件，拖动列表中的整行，或按上下箭头，⌘Z 撤销。要改动已生成的合并件，点「继续处理 → 文档拆合」。
+
+单份拖入后直接勾选，⌘A 全选，⌘S 另存到新文件夹。点眼睛查看真实拆分件的排版，无需勾选该项。预览会使用 LibreOffice，排版受字体和阅读器影响。
+
+| 格式 | 如何拆分 | 需要核对的内容 |
+| --- | --- | --- |
+| DOCX | 自动找标题、分节或手动分页符，也可指定标题级别。第一个标题之前的内容跟随第一章。 | 合并时每份从新页开始。核对编号、主题字体、目录、跨章节引用、页眉页脚、脚注和批注。仅自动换页的稿件可先转 PDF 再按页拆分。 |
+| XLSX | 按可见表数或序号范围。单独拆表前检查引用。同一组内保留公式。 | 合并时同名表自动编号，隐藏表仍隐藏。分开保存时，默认拦截引用缺失工作表的公式。可改分组，或明确勾选「跨表公式转为值」。后者只使用原稿已保存的结果，不会重新计算，数值可能过期。没有可靠数值时需重新计算并保存原件或换分组。 |
+| PPTX | 按每份页数或指定范围，保留所选幻灯片的母版、图形和备注。 | 合并需相同页面尺寸。检查动画和跳转。指向未导出幻灯片的跳转会失效。 |
+
+指定范围时，逗号分开文件，+ 把不连续的页或表放在一起。输入 `3+1,2` 会把第 3、1 项依次放在第一份，第 2 项单独放在第二份。全角数字和逗号也可使用。一次拆分中同一页或表只使用一次。多个原件分别按同一规则拆分。
+
+每次最多 100 份源文件，每份最多拆 500 份，每批最多输出 1,000 份。仅支持标准、未加密、无宏、未签名且可编辑的文件。修订、复杂对象、动态引用、数据透视表、部分嵌入字体等可能阻止处理。单个待编辑 XML 部件上限 32 MiB、380,000 个元素。文档主题及部分全局设置可能取自第一份。拆出的文件仍可能有批注、链接、图表数据和未裁切图片。对外发送前请检查。
+
+兼容性测试参考了 [WPS 拆分合并场景](https://www.wps.cn/learning/course/detail/id/597.html)、[Office Open XML 标准](https://ecma-international.org/publications-and-standards/standards/ecma-376/)、[Word 分节](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.sectionproperties)、[Excel 公式](https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas)和 [PPT 文件结构](https://learn.microsoft.com/en-us/office/open-xml/presentation/structure-of-a-presentationml-document)。
 
 ### 保留 Office 格式压缩
 

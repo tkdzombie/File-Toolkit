@@ -12,6 +12,8 @@
 
 **指定操作**　直接拖到工具图标。点击图标可先预览。⌘K 搜索，右键可固定到常用。
 
+**文档拆合**　把多份同格式的 Word、Excel 或 PPT 拖到「Office → 文档拆合」，直接合成可编辑的副本。单份会先列出章节、工作表或幻灯片，勾选后按 ⌘S。
+
 **文档瘦身**　DOCX、XLSX、PPTX 拖到「压缩」会缩小里面的图片，保留原格式。要指定大小或比较画质，点「转换」里的「文档瘦身」。
 
 **提取图片**　PDF、DOCX、XLSX、PPTX 一起拖到「图片与识别 → 提取图片」。可以按尺寸筛选、去重。勾选后按 ⌘S。原图可能含裁切区外的内容和拍摄信息。
@@ -34,7 +36,7 @@
 
 ## 安装
 
-推荐解压完整版，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。完整版内置 LibreOffice。轻量版可直接提取 Office 图片、拖入瘦身。转换或预览 Office、RTF、OpenDocument、CSV 和 TSV 的页面时需单独安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
+推荐解压完整版，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。完整版内置 LibreOffice。轻量版可直接拆合新版 Office 原件、提取图片和瘦身。转换或预览 Office、RTF、OpenDocument、CSV 和 TSV 的页面时需单独安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
 
 本地包针对 Apple 芯片，在 macOS 27.3.1 实机测试。使用本机临时签名，未经 Apple 公证。迁移到其他 Mac 时系统可能阻止启动。可从源码在目标 Mac 本地构建。
 
@@ -57,7 +59,7 @@
 
 工作区随应用退出而关闭，请先导出。应用在本机处理文档，无需注册。文件若在云盘目录，仍可能由系统或云盘客户端同步。
 
-[40 项工具与适用范围](Docs/Tools.md) · [构建、测试与验证记录](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md)
+[41 项工具与适用范围](Docs/Tools.md) · [构建、测试与验证记录](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md)
 
 ## 从源码构建
 

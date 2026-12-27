@@ -78,6 +78,17 @@ fi
     shasum -a 256 "${files[@]}" > SHA256SUMS
     shasum -a 256 -c SHA256SUMS
 )
+# Keep prior release records only if their original checksums still verify.
+if [ -f "$out/SHA256SUMS" ] && [ ! -L "$out/SHA256SUMS" ]; then
+    while read -r digest old extra; do
+        [[ "$digest" =~ ^[0-9a-f]{64}$ && "$old" =~ ^File-Toolkit-[a-zA-Z0-9.-]+\.zip$ && -z "$extra" ]] || continue
+        [ -f "$out/$old" ] && [ ! -L "$out/$old" ] || continue
+        if ! grep -Fq "  $old" "$work/SHA256SUMS"; then
+            (cd "$out"; printf '%s  %s\n' "$digest" "$old" | shasum -a 256 -c -)
+            printf '%s  %s\n' "$digest" "$old" >> "$work/SHA256SUMS"
+        fi
+    done < "$out/SHA256SUMS"
+fi
 files+=("SHA256SUMS")
 for file in "${files[@]}"; do
     mv -f "$work/$file" "$out/$file"

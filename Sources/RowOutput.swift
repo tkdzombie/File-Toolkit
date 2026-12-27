@@ -106,11 +106,10 @@ enum RowOutput {
                 case .text:
                     content+=prefix+" t=\"inlineStr\">"+(try OfficeWriter.inlineText(value.raw))+"</c>"
                 case .missing:throw DeskError("有公式尚未重算。")
-                case .number,.boolean,.date,.error:
+                case .number,.boolean,.error:
                     let t:String
                     switch value.kind {
                     case .boolean:t="b"
-                    case .date:t="d"
                     case .error:t="e"
                     default:t="n"
                     }

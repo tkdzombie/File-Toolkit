@@ -171,7 +171,7 @@ final class RowCells {
         case "b":
             guard ["1","0","true","false"].contains(v) else { throw bad }
             return RowValue(kind:.boolean,raw:v=="1" || v=="true" ? "1":"0",cached:formula)
-        case "d": return RowValue(kind:.date,raw:try RowValue.checked(v),cached:formula)
+        case "d": return try RowFormat.iso(v,cached:formula)
         case "e": return RowValue(kind:.error,raw:try RowValue.checked(v),cached:formula)
         case "n":
             if v.isEmpty { return .blank }

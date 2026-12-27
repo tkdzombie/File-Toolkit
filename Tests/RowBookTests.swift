@@ -90,6 +90,33 @@ enum RowBookTests {
         try reject("不能丢失无效代理项") { _=try RowValue.decoded("_xD800_") }
         try expect(try RowValue.decoded("_xD83D__xDE00_")=="😀","UTF16 代理项")
         try reject("非数值") { _=try RowFormat().numeric("1E999999",from1904:false,cached:false) }
+        try interchangeDates(f)
+        try expect(RowFormat(code:"¥#,##0.00").show("-12008.2")=="-¥12,008.20" &&
+                   RowFormat(code:"[$￥-804]#,##0.00;[Red]-#,##0.00").show("1800")=="￥1,800.00" &&
+                   RowFormat(code:"\"€\"0.00").show("0.1")=="€0.10" &&
+                   RowFormat(id:4).show("1060.1")=="1,060.10","预览区分金额与普通数字")
         print("OK  XLSX CSV TSV literal inputs, rich strings, sparse columns, dates, hidden data and cached values")
+    }
+
+    private static func interchangeDates(_ f:TestFiles) throws {
+        let x=f("ISO.xlsx")
+        try sample(x,more:"""
+        <row r="6"><c r="A6" t="d"><v>2011-07-05</v></c>
+        <c r="C6" t="d"><v>2011-07-05T09:30:16.123</v></c>
+        <c r="D6" t="d"><v>2011-07-05T09:30:16.124</v></c>
+        <c r="E6" t="d"><v>13:00:00</v></c><c r="F6" t="d"><v>1900-02-28</v></c></row>
+        """)
+        let lines=try RowBook.read([x]).grids[0].lines
+        let row=lines[4].cells
+        try expect(row[0]?.kind == .number && row[0]?.raw=="40729" && RowReport.equal(row[0]!,lines[2].cells[3]!),
+                   "ISO 日期与 1904 系统日期匹配")
+        try expect(row[2]?.display=="2011-07-05 09:30:16.123" && row[4]?.display=="13:00:00" &&
+                   row[5]?.raw=="59" && RowReport.token(row[2]!,relaxed:false) != RowReport.token(row[3]!,relaxed:false),
+                   "区分毫秒时间与午夜，保留 1900 年早期日期")
+        for invalid in ["2023-02-29","2026-04-31","24:00:00","21:01:60","2026-1-3","2023-12-01T","hello"] {
+            let x=f("bad-"+invalid.replacingOccurrences(of:":",with:"-")+".xlsx")
+            try sample(x,more:"<row r=\"7\"><c r=\"A7\" t=\"d\"><v>\(invalid)</v></c></row>")
+            try reject("不可写入无效日期 "+invalid) { _=try RowBook.read([x]) }
+        }
     }
 }

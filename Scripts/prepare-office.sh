@@ -23,18 +23,17 @@ check_app() {
     test -s "$office/Contents/Resources/LICENSE"
     test -s "$office/Contents/Resources/NOTICE"
 }
-if [ -d LibreOffice.app ]; then
+if [ -d LibreOffice.app ] && [ "${1:-}" != --archives ]; then
     check_app LibreOffice.app
     exit 0
 fi
 image="LibreOffice-$version-$arch.dmg"
-if [ ! -s "$image" ]; then
-    url="https://download.documentfoundation.org/libreoffice/stable/$version/$base"
-    curl --proto '=https' --proto-redir '=https' -fSL --max-time 600 --retry 2 "$url" -o "$image.download"
-    echo "$digest  $image.download" | shasum -a 256 -c -
-    mv "$image.download" "$image"
+../../Scripts/fetch.sh "$image" "$digest" \
+    "https://download.documentfoundation.org/libreoffice/stable/$version/$base" 600
+if [ "${1:-}" = --archives ]; then
+    printf '.build/office/%s\n' "$image"
+    exit 0
 fi
-echo "$digest  $image" | shasum -a 256 -c -
 hdiutil verify "$image"
 mount_dir="$(mktemp -d "$PWD/mount.XXXXXX")"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount_dir" "$PWD/$image"

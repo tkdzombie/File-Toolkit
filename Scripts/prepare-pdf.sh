@@ -11,21 +11,17 @@ case "$arch" in
 esac
 mkdir -p .build/deps
 archive=".build/deps/qpdf-$version-$arch.zip"
-if [ ! -s "$archive" ]; then
-    curl --proto '=https' --proto-redir '=https' -fSL --retry 2 --max-time 180 \
-        "https://github.com/qpdf/qpdf/releases/download/v$version/qpdf-$version-bin-macos-$arch.zip" -o "$archive.download"
-    mv "$archive.download" "$archive"
+Scripts/fetch.sh "$archive" "$digest" \
+    "https://github.com/qpdf/qpdf/releases/download/v$version/qpdf-$version-bin-macos-$arch.zip" 180
+headers=".build/deps/qpdf-$version.tar.gz"
+Scripts/fetch.sh "$headers" "a01a144904e591f075ffb9e9e559efb52996279badd88ac46d662d3bbc5e36ef" \
+    "https://github.com/qpdf/qpdf/releases/download/v$version/qpdf-$version.tar.gz" 180
+if [ "${1:-}" = --archives ]; then
+    printf '%s\n' "$archive" "$headers"
+    exec Scripts/prepare-pdfium.sh "$version" --archives
 fi
-echo "$digest  $archive" | shasum -a 256 --check --status
 unzip -oq "$archive" bin/qpdf lib/libqpdf.30.4.4.dylib lib/libqpdf.30.dylib -d .build/qpdf
 .build/qpdf/bin/qpdf --version | head -1
-headers=".build/deps/qpdf-$version.tar.gz"
-if [ ! -s "$headers" ]; then
-    curl --proto '=https' --proto-redir '=https' -fSL --retry 2 --max-time 180 \
-       "https://github.com/qpdf/qpdf/releases/download/v$version/qpdf-$version.tar.gz" -o "$headers.download"
-    mv "$headers.download" "$headers"
-fi
-echo "a01a144904e591f075ffb9e9e559efb52996279badd88ac46d662d3bbc5e36ef  $headers" | shasum -a 256 --check --status
 tar -xzf "$headers" -C .build/deps "qpdf-$version/include/qpdf"
 clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 -Wall -Wextra -Werror -isystem ".build/deps/qpdf-$version/include" \
     Native/PageComposer.cpp .build/qpdf/lib/libqpdf.30.dylib -Wl,-rpath,@loader_path/../lib -o .build/qpdf/bin/PageComposer

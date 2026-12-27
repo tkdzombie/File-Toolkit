@@ -42,11 +42,13 @@
 
 ## 从源码构建
 
-需要 macOS、带 macOS 26 或更新 SDK 的 Xcode 命令行工具和联网下载构建依赖的环境。构建脚本会按本机架构校验依赖。
+需要 macOS 和带 macOS 26 或更新 SDK 的 Xcode 命令行工具。普通源码包首次构建需要联网下载依赖，脚本会按本机架构校验文件。
 
 ```sh
 ./build.sh --portable
 Scripts/verify-app.sh ".build/portable/File Toolkit.app" full
 ```
+
+网络不稳定时可用同架构的离线源码包（offline-build.zip）。解压进入 FileToolkit 目录，执行 `TOOLKIT_OFFLINE=1 ./build.sh --portable`。程序构建所需的四份第三方归档随包提供。独立测试使用的 Python 库与 Poppler 需另备。
 
 若已有独立的 LibreOffice，可执行 `./build.sh` 生成 `.build/File Toolkit.app`。软件不自动修改文件关联，也不会向 GitHub 发布构建。

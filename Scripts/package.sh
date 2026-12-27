@@ -46,6 +46,32 @@ if [ -e .git ]; then
     git archive --format=zip --prefix=FileToolkit/ -o "$work/$name-source.zip" HEAD -- "${selected[@]}"
     unzip -tqq "$work/$name-source.zip"
     files+=("$name-source.zip")
+    echo "检查离线构建包的四个依赖文件"
+    TOOLKIT_OFFLINE=1 Scripts/prepare-pdf.sh --archives > "$work/archives"
+    TOOLKIT_OFFLINE=1 Scripts/prepare-office.sh --archives >> "$work/archives"
+    test "$(wc -l < "$work/archives")" -eq 4
+    mkdir "$work/offline"
+    ditto -x -k "$work/$name-source.zip" "$work/offline"
+    while IFS= read -r dep; do
+        case "$dep" in
+            .build/deps/*|.build/office/*) ;;
+            *) echo "异常路径 $dep" >&2; exit 1 ;;
+        esac
+        dest="$work/offline/FileToolkit/$dep"
+        mkdir -p "$(dirname "$dest")"
+        cp "$dep" "$dest"
+    done < "$work/archives"
+    (
+        cd "$work/offline/FileToolkit"
+        export TOOLKIT_OFFLINE=1
+        Scripts/prepare-pdf.sh --archives > "$work/recheck"
+        Scripts/prepare-office.sh --archives >> "$work/recheck"
+        cmp "$work/archives" "$work/recheck"
+        cd ..
+        zip -X -q -r "$work/$platform-offline-build.zip" FileToolkit
+    )
+    unzip -tqq "$work/$platform-offline-build.zip"
+    files+=("$platform-offline-build.zip")
 fi
 (
     cd "$work"

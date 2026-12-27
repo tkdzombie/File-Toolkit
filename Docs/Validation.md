@@ -13,6 +13,8 @@
 | 真实窗口 | 验证工具搜索、打开、拖入、拖到下一项工具、连续导出、编辑原文、精确裁剪、表单、遮盖、四角校正、批量换格式和表格校对。实际打开并取消打印面板，未向打印机发送任务。 |
 | 故障恢复 | 覆盖取消、损坏输入、空页、超长名称、同名输出、软链接和硬链接、目录误选、处理中原稿被改动、导出时目标被占用。 |
 | 组件自检 | 轻量版和完整版均通过签名、动态库路径、资源、JPG、OCR、PDF 原文修改、裁剪、合并和书签检查。完整版额外检查内置 LibreOffice 及中文 Word、Excel、PPT 转 PDF。 |
+| 独立目录 | 解压源码，仅复制四份经 SHA-256 校验的原始依赖。重新构建并通过完整版自检、63 组测试与 8 组回读。 |
+| 下载故障 | 模拟中断后重试、断网、错误摘要、缓存损坏、软链接与残留临时文件。分别在默认语言环境与 C 语言环境下通过。 |
 
 ## 重现方法
 
@@ -25,6 +27,7 @@ Scripts/verify-app.sh ".build/portable/File Toolkit.app" full
 Scripts/verify-app.sh ".build/File Toolkit.app" lite
 
 python3 -m venv .build/venv
+Scripts/test-fetch.sh
 .build/venv/bin/python3 -m pip install -r Scripts/requirements.txt
 export TOOLKIT_SAMPLES=1 TOOLKIT_BULK_SIZE=1203
 TOOLKIT_TEST_CONFIG=release ./test.sh

@@ -11,13 +11,12 @@ case "$(uname -m)" in
 esac
 mkdir -p .build/deps .build/qpdf/lib .build/qpdf/bin
 archive=".build/deps/pdfium-$revision-$arch.tgz"
-if [ ! -s "$archive" ]; then
-    curl --proto '=https' --proto-redir '=https' -fSL --retry 2 --max-time 360 \
-        "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$revision/pdfium-mac-$arch.tgz" -o "$archive.download"
-    echo "$digest  $archive.download" | shasum -a 256 -c -
-    mv "$archive.download" "$archive"
+Scripts/fetch.sh "$archive" "$digest" \
+    "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$revision/pdfium-mac-$arch.tgz" 360
+if [ "${2:-}" = --archives ]; then
+    printf '%s\n' "$archive"
+    exit 0
 fi
-echo "$digest  $archive" | shasum -a 256 --check --status
 sdk=$(mktemp -d .build/deps/editor.XXXXXX)
 trap 'rm -rf "$sdk"' EXIT
 tar -xzf "$archive" -C "$sdk" include lib/libpdfium.dylib args.gn LICENSE licenses VERSION

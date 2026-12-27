@@ -38,6 +38,8 @@ enum BundleCheck {
             throw DeskError("图文编辑自检未通过。")
         }
         print("OK  PDFium · PDF 原文修改 · 其他区域渲染检查")
+        try review(page,work)
+        try slim(page,work)
         page.crop = CGRect(x:0.02,y:0.1,width:0.96,height:0.8)
         let job = ExportJob(pages:[page,photo],tool:.organize,options:.init(),originals:[:])
         let merged = try job.execute(to:work.url("合并.pdf")) { _,_ in }
@@ -78,5 +80,33 @@ enum BundleCheck {
             }
         }
         print("OK  \(WordConverter.engineName) · Word · Excel · PPT · 中文")
+    }
+
+    private static func review(_ input:Sheet,_ work:Scratch) throws {
+        var sheet=input
+        guard let span=try PageText(sheet)?.all else { throw DeskError("读取批注原文失败。") }
+        var note=span.markup(.underline,crop:sheet.crop)
+        note.comment="复核年份"
+        sheet.notes=[note]
+        let url=work.url("批注.pdf")
+        try PDFEngine.export([sheet],to:url,paper:.original,margin:0,join:.separate,gap:0)
+        let excerpts=try Excerpt.read(Sheet(source:url))
+        guard excerpts.count==1,excerpts[0].comment==note.comment,excerpts[0].quote.contains("2026"),
+              excerpts[0].title==NoteKind.underline.rawValue else { throw DeskError("批注回读不符。") }
+        print("OK  文字批注 · 提取原文 · 下划线")
+    }
+
+    private static func slim(_ sheet:Sheet,_ work:Scratch) throws {
+        let input=work.url("图页.pptx"),output=work.url("瘦身.pptx")
+        try OfficeWriter.slides([sheet],to:input)
+        let report=try OfficeSlim.write(input,to:output,options:.init(quality:.mail))
+        let original=try OfficeParts(input)
+        let copy=try OfficeParts(output)
+        let slide="ppt/slides/slide1.xml"
+        guard report.images==1,report.after<=report.before,
+              try original.package.read(slide)==copy.package.read(slide),
+              let image=copy.images.first,try NSImage(data:copy.package.read(image)) != nil
+        else { throw DeskError("文档瘦身自检未通过。") }
+        print("OK  文档瘦身 · Office 图片 · 幻灯片回读")
     }
 }

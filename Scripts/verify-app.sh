@@ -32,9 +32,13 @@ case "$variant" in
     full)
         codesign --verify --strict --deep -R='anchor apple generic and identifier "org.libreoffice.script" and certificate leaf[subject.OU] = "7P5S3ZLCN7"' "$office"
         test -s "$office/Contents/Resources/LICENSE"
-        "$bin" --self-check --require-bundled-office ;;
+        check="$("$bin" --self-check --require-bundled-office)" ;;
     lite)
         test ! -e "$office"
-        "$bin" --self-check ;;
+        check="$("$bin" --self-check)" ;;
     *) echo "请指定 full 或 lite" >&2; exit 2 ;;
 esac
+printf '%s\n' "$check"
+for feature in '文字批注' '文档瘦身'; do
+    grep -Fq "$feature" <<< "$check" || { echo "缺少自检项目 $feature" >&2; exit 1; }
+done

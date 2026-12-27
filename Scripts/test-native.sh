@@ -40,6 +40,20 @@ test "$(plutil -extract 0.text raw objects.json | tr -d ' ')" = "材料清单"
 if ./edit batch input.pdf "0;0" refused.pdf "$qa/positioned.pdf" 2>/dev/null; then exit 1; fi
 test ! -e refused.pdf
 ./edit list imported.pdf > reloaded.json
+./edit list "$qa/placed.pdf" > panels.json
+first=$(plutil -extract 1.id raw panels.json)
+second=$(plutil -extract 5.id raw panels.json)
+third=$(plutil -extract 11.id raw panels.json)
+test "$(plutil -extract 1.text raw panels.json | tr -d ' ')" = "材料清单"
+test "$(plutil -extract 5.text raw panels.json | tr -d ' ')" = "材料清单"
+test "$(plutil -extract 11.path.1 raw panels.json)" = /Cell0
+./edit erase "$qa/placed.pdf" "$first,$second" panels-erased.pdf
+./edit transform "$qa/placed.pdf" "$third" panels-moved.pdf 1 0 0 1 4 6
+./edit batch "$qa/placed.pdf" "$first;$second" panels-updated.pdf "$qa/positioned.pdf"
+./edit list panels-updated.pdf > panels-reloaded.json
+if ./edit erase "$qa/placed.pdf" 0 invalid-panel.pdf 2>/dev/null; then exit 1; fi
+if ./edit replace "$qa/placed.pdf" "$first,$second" invalid-panel.pdf "$qa/characters.pdf" 2>/dev/null; then exit 1; fi
+test ! -e invalid-panel.pdf
 ./compose images "$qa/nested.pdf" > images.json
 test "$(plutil -extract pages.0.images.0.height raw images.json)" = 2600
 printf '0 10 20 470 620\n' > trim
@@ -98,7 +112,7 @@ done
 if ./compose parts input.pdf 100000 sized 2>/dev/null; then exit 1; fi
 ./compose parts "$qa/filled.pdf" 100000000 copied-form > form.log
 "$q" --check copied-form/0.pdf >/dev/null
-for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf proof.pdf append.pdf revision.pdf removed.pdf; do
+for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf proof.pdf append.pdf revision.pdf removed.pdf panels-erased.pdf panels-moved.pdf panels-updated.pdf; do
     "$q" --check "$path" >/dev/null
 done
 echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits, annotations and forms"

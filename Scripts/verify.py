@@ -1,5 +1,6 @@
 """Check the app's freshly generated samples using independent parsers and pixels."""
 from pathlib import Path
+from io import BytesIO
 import subprocess
 import sys
 if not __debug__:
@@ -295,6 +296,66 @@ diff.paste((0,0,0),(96,256,584,504))
 assert not diff.getbbox(),diff.getbbox()
 print("PASS  isolated image trim, transparency, source resolution, horizontal flip and exact pixels at other placements")
 
+# A form placed twice inside another form which is also placed twice. Three
+# independent readers check that each changed instance stays in exactly one
+# slot. These documents still contain fonts and reusable vector forms.
+def check_placed(stem, titles):
+    path = qa / (stem + ".pdf")
+    pixels, words = render(stem)
+    page = PdfReader(path, strict=True).pages[0]
+    plain = page.extract_text()
+    poppler = subprocess.check_output(["pdftotext", "-raw", path, "-"]).decode()
+    assert pixels.size == (2320, 510)
+    xobjs = page["/Resources"]["/XObject"]
+    assert len(xobjs) == 2 and all(x.get_object()["/Subtype"] == "/Form" for x in xobjs.values())
+    for label, raw in (("pdfium", words), ("Poppler", poppler), ("pypdf", plain)):
+        data = unicodedata.normalize("NFKC", "".join(raw.split()))
+        for title in set(titles):
+            assert data.count(title) == titles.count(title), (stem, label, data)
+        assert data.count("Project2026") == data.count("Keep156") == 4, (stem, label, data)
+    return pixels
+
+def check_deltas(old, new, boxes):
+    diff = ImageChops.difference(old, new)
+    for box in boxes:
+        assert diff.crop(box).getbbox(), box
+        diff.paste((0, 0, 0), box)
+    assert diff.getbbox() is None, diff.getbbox()
+
+old_panels = check_placed("placed", ["材料清单"] * 4)
+new_panels = check_placed("placed-title", ["材料清单","采购清单","材料清单","材料清单"])
+check_deltas(old_panels, new_panels, [(657,178,789,224)])
+batch_panels = check_placed("placed-batch", ["库房清单","材料清单","材料清单","发货确认"])
+check_deltas(old_panels, batch_panels, [(117,178,249,224),(1797,178,1929,224)])
+print("PASS  two levels of reused forms, single and batch text replacements, three readers and exact outside pixels")
+flip_panels = check_placed("placed-art", ["材料清单"] * 4)
+artbox = (1530,250,1640,320)
+check_deltas(old_panels, flip_panels, [artbox])
+original_art = old_panels.crop(artbox).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+assert ImageChops.difference(original_art, flip_panels.crop(artbox)).getbbox() is None
+print("PASS  all 7700 pixels in one flipped placement, unaffected text and identical pixels across the rest of the sheet")
+
+# Different rasterizers may include the final pixel of the painted rectangle.
+# Derive Poppler's coverage from the original picture (red and black on
+# light blue). Check the same mask after the flip at four resolutions.
+for factor in (1, 2, 3, 4):
+    frame = []
+    for name in ("placed", "placed-art"):
+        image = subprocess.check_output(["pdftoppm", "-r", str(72*factor), "-singlefile", qa / (name+".pdf")])
+        frame.append(Image.open(BytesIO(image)).convert("RGB"))
+    window = (760*factor,120*factor,825*factor,165*factor)
+    masks = [item.crop(window).getchannel("G").point(lambda green: 255 if green<10 else 0) for item in frame]
+    assert not ImageChops.difference(*masks).getbbox()
+    inner = masks[0].getbbox()
+    assert inner[:2] == (5*factor,5*factor)
+    assert inner[2] in (60*factor,60*factor+1) and inner[3] in (40*factor,40*factor+1)
+    painted = tuple(v+window[i % 2] for i,v in enumerate(inner))
+    check_deltas(*frame,[painted])
+    for index, item in enumerate(frame):
+        assert item.getpixel(((768 if index==0 else 817)*factor,155*factor))[0] < 20
+        assert item.getpixel(((817 if index==0 else 768)*factor,155*factor))[0] > 230
+print("PASS  Poppler preserves every pixel outside the original picture footprint at 72, 144, 216 and 288 dpi")
+
 # Use the declared sample password and verify the entire visible output against
 # its marked counterpart in a renderer independent of PDFKit.
 locked = qa / "delivery-protected.pdf"
@@ -412,7 +473,6 @@ assert len(flat.pages[0].images)==1
 print("PASS  16 removable vector markups, rotated crop alignment, Unicode comments and a flattened redacted copy")
 
 from zipfile import ZipFile
-from io import BytesIO
 
 word_report=Document(qa / "excerpts.docx")
 paragraphs=[p.text for p in word_report.paragraphs]

@@ -107,6 +107,7 @@ enum Samples {
         try editor.write(.text("档案袋",.blue),for:cell.id,to:file("native-cell.pdf"))
         let paste = file("native-picture.pdf")
         try ContentEditingTests.sample(paste)
+        try PlacementTests.export(paste,into:directory)
         let withImage = try EditableContent(Sheet(source:paste))
         guard let logo = withImage.items.first(where:{$0.text == nil}) else { throw DeskError("未找到编辑用图像") }
         try withImage.write(.transform(dx:-50/520.0,dy:18/390.0,scale:1,turns:0),for:logo.id,to:file("native-moved.pdf"))

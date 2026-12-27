@@ -121,6 +121,11 @@ final class EditableContent {
           catch { throw unsupported }
         var ids = Set<Int>()
         var result = [Item]()
+        // A form's own bounds do not account for later opaque artwork. The
+        // isolated page already includes rotation, but not the editor's crop.
+        let checkInk=objects.contains { $0.container != nil && $0.text != nil }
+        let ink=checkInk ? try? VisibleInk(Sheet(source:url)) : nil
+        try Task.checkCancellation()
         for obj in objects {
             guard ids.insert(obj.id).inserted else { throw unsupported }
             let sourceBox = CGRect(x:obj.l,y:obj.b,width:obj.r-obj.l,height:obj.t-obj.b)
@@ -134,6 +139,7 @@ final class EditableContent {
                              width:visible.width/crop.width,height:visible.height/crop.height)
             let text = obj.text.map { ChineseText.readable($0).trimmingCharacters(in:.whitespacesAndNewlines) }
             if let text, text.isEmpty { continue }
+            if obj.container != nil,text != nil,ink?.contains(normalized) != true { continue }
             let font = (obj.font ?? "").split(separator:"+").last.map(String.init) ?? ""
             var limit=Sheet.full
             if let clip=obj.clip {

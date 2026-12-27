@@ -211,10 +211,7 @@ int main(int argc, char** argv) {
         std::string request(argv[3]);
         require(!request.empty() && request.size() <= 60000 && request.back()!=';');
         std::istringstream selected(request);
-        struct Selection {
-            content::Invocation* owner{};
-            std::vector<size_t> indices;
-        };
+        using Selection=std::vector<content::Located>;
         std::vector<Selection> groups;
         std::string section;
         size_t next = 0;
@@ -227,16 +224,15 @@ int main(int argc, char** argv) {
                 require(!token.empty() && token.size()<=8 &&
                         token.find_first_not_of("0123456789")==std::string::npos);
                 auto id = std::stoul(token);
-                require(id>=next && group.indices.size()<512 && id<placements.slots.size());
+                require(id>=next && group.size()<512 && id<placements.slots.size());
                 auto found=placements.slots[id];
-                require(found.owner && (!group.owner || group.owner==found.owner));
-                group.owner=found.owner;
+                require(found.owner && (group.empty() || operation=="erase" || group.front().owner==found.owner));
                 auto const& part=found.owner->body.parts.at(found.local);
                 require(!part.hidden && (operation!="batch" || !part.image));
                 next = id+1;
-                group.indices.push_back(found.local);
+                group.push_back(found);
             }
-            require(!group.indices.empty());
+            require(!group.empty());
             groups.push_back(std::move(group));
         }
         require(!groups.empty() && (operation=="batch" || groups.size()==1));
@@ -248,25 +244,22 @@ int main(int argc, char** argv) {
             size_t total=0;
             for (size_t i=0;i<overlays.size();++i) {
                 auto& group=groups[i];
-                auto& node=*group.owner;
+                auto& node=*group.front().owner;
                 node.prepare();
-                auto paint=content::importPaint(pdf,node.page,extra,overlays[i]);
-                total+=paint.size();
+                bool image=node.body.parts.at(group.front().local).image;
+                auto paint=content::importPaint(pdf,node.page,extra,overlays[i],image);
+                total+=paint.commands.size();
                 require(total<64000000);
-                node.body.edits.push_back(node.body.insertion(group.indices.front(),paint));
-                for (auto index:group.indices) node.body.erase(index);
+                node.body.edits.push_back(node.body.insertion(group.front().local,paint));
+                for (auto entry:group) node.body.erase(entry.local);
             }
+        } else if (operation=="transform" && argc==11) {
+            QPDFMatrix matrix(number(argv[5]),number(argv[6]),number(argv[7]),
+                              number(argv[8]),number(argv[9]),number(argv[10]));
+            for (auto entry:groups[0]) entry.owner->body.transform(entry.local,matrix);
         } else {
-            auto& parts=groups[0].owner->body;
-            auto const& indices=groups[0].indices;
-            if (operation=="transform" && argc==11) {
-                QPDFMatrix matrix(number(argv[5]),number(argv[6]),number(argv[7]),
-                                  number(argv[8]),number(argv[9]),number(argv[10]));
-                for (auto id: indices) parts.transform(id,matrix);
-            } else {
-                require(operation=="erase" && argc==5);
-                for (auto id: indices) parts.erase(id);
-            }
+            require(operation=="erase" && argc==5);
+            for (auto entry:groups[0]) entry.owner->body.erase(entry.local);
         }
         require(placements.root.commit(pdf));
         page.removeUnreferencedResources();

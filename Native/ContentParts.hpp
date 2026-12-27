@@ -41,6 +41,10 @@ struct Part {
     std::string imageName{};
     Clip clip{};
 };
+struct Drawing {
+    std::string commands;
+    std::optional<QPDFMatrix> image{};
+};
 inline std::string data(Page& page) {
     auto object = page.getObjectHandle();
     if (object.isStream()) {
@@ -78,6 +82,8 @@ class Parts: public Object::ParserCallbacks {
 public:
     std::string raw;
     std::vector<Part> parts;
+    bool plainImage=true;
+    bool perceptual=false;
     explicit Parts(Page& page,QPDFMatrix matrix={}): ctm(matrix),raw(data(page)) {
         auto resources = page.getAttribute("/Resources",false);
         if (resources.isDictionary()) properties = resources.getKey("/Properties");
@@ -95,6 +101,9 @@ public:
         }
         auto op = obj.getOperatorValue();
         size_t end = offset + length;
+        if (op=="ri" && args.size()==1 && args[0].isNameAndEquals("/Perceptual") && parts.empty())
+            perceptual=true;
+        else if (op!="cm" && op!="Do" && op!="q" && op!="Q") plainImage=false;
         paths.track(op,args,ctm,clip);
         if (op == "q") {
             require(stack.size() < 256);
@@ -214,14 +223,24 @@ public:
         size_t start,end;
         std::string value;
     };
-    Edit insertion(size_t index,std::string const& paint) const {
+    Edit insertion(size_t index,Drawing const& paint) const {
         auto const& part = parts.at(index);
         size_t point = part.label.end ? std::min(part.label.start,part.before) : part.before;
+        if (part.image && paint.image) {
+            // Combine the two matrices before handing them to float renderers.
+            // In particular, a mirror of unchanged size reuses the exact CTM.
+            auto relative=inverse(part.ctm);
+            relative.concat(*paint.image);
+            auto delta=std::max({std::abs(relative.a-1),std::abs(relative.b),std::abs(relative.c),
+                                 std::abs(relative.d-1),std::abs(relative.e),std::abs(relative.f)});
+            auto placement=delta<1e-10 ? std::string{} : precise(relative)+" cm ";
+            return {point,point," q "+placement+paint.commands+" Q "};
+        }
         // Insert before the old operation, never at end of page. This preserves
         // paint order and text extraction order. New drawing uses PDF user space.
         auto reset = inverse(part.ctm);
         return {point,point," q\n" + precise(reset) + " cm\nBT 0 Tc 0 Tw 100 Tz 0 TL 0 Tr 0 Ts ET\n" +
-                   paint + "\nQ\n"};
+                   paint.commands + "\nQ\n"};
     }
     // Multiple text operations can have the same BT insertion point. Stage
     // every change in original coordinates, then rewrite the page only once.
@@ -280,7 +299,7 @@ public:
     void handleEOF() override { result += original.substr(cursor); }
 };
 
-inline std::string importPaint(QPDF& pdf,Page& page,QPDF& extra,Page& incoming) {
+inline Drawing importPaint(QPDF& pdf,Page& page,QPDF& extra,Page& incoming,bool image) {
     Rename change;
     change.original = data(incoming);
     require(!change.original.empty());
@@ -304,8 +323,19 @@ inline std::string importPaint(QPDF& pdf,Page& page,QPDF& extra,Page& incoming) 
         }
         dest.replaceKey(kind,updated);
     }
+    if (image) {
+        Parts overlay(incoming);
+        if (overlay.plainImage && overlay.parts.size()==1 && overlay.parts.front().image) {
+            auto const& part=overlay.parts.front();
+            auto asset=source.getKey("/XObject").getKey(part.imageName);
+            if (asset.isStream() && asset.getDict().getKey("/Subtype").isNameAndEquals("/Image")) {
+                std::string intent=overlay.perceptual ? "/Perceptual ri " : "";
+                return {intent+change.names.at(part.imageName)+" Do",part.ctm};
+            }
+        }
+    }
     incoming.parseContents(&change);
-    return change.result;
+    return {std::move(change.result)};
 }
 
 inline void replaceContents(QPDF& pdf,Page& page,std::string const& stream) {

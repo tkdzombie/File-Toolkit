@@ -29,6 +29,18 @@ enum PlacementTests {
         try pair(original,into:spread)
         try pair(spread,into:four,scale:0.5)
     }
+    static func export(_ source:URL,into folder:URL) throws {
+        func path(_ name:String) -> URL { folder.appendingPathComponent(name+".pdf") }
+        try pair(source,into:path("placed-pair"))
+        try pair(path("placed-pair"),into:path("placed"),scale:0.5)
+        let layer=try EditableContent(Sheet(source:path("placed")))
+        let titles=layer.items.filter { $0.text=="材料清单" }
+        let images=layer.items.filter { $0.text==nil }
+        guard titles.count==4,images.count==4 else { throw DeskError("缺少拼版内容") }
+        try layer.write(.text("采购清单",.original),for:titles[1].id,to:path("placed-title"))
+        try layer.write(.illustration(.init(flipX:true)),for:images[2].id,to:path("placed-art"))
+        try layer.write(replacements:[titles[0].id:"库房清单",titles[3].id:"发货确认"],to:path("placed-batch"))
+    }
     static func run() throws {
         let f=try TestFiles()
         defer { f.clean() }
@@ -72,6 +84,27 @@ enum PlacementTests {
         try checkArtwork(f,editor,art)
         try checkMatrices(f)
         try clipping(f)
+        try obscured(f)
+        let (before,afterProof)=try editor.proofOmitting([titles[0],titles[2]])
+        try expect(before.width==afterProof.width && before.height==afterProof.height,
+                   "跨拼版小格同时核对文字")
+        print("OK  hidden text skipped and multiple placements omitted in a single table proof")
+    }
+    static func obscured(_ f:TestFiles) throws {
+        let url=f("白色遮挡.pdf")
+        try form(url,stream:labels+"\nq 1 1 1 rg 0 0 190 65 re f Q")
+        for turns in 0...3 {
+            var page=Sheet(source:url)
+            page.turns=turns
+            let editor=try EditableContent(page)
+            let read=editor.items.compactMap(\.text)
+            try expect(read==["Outside 91","Amount 42","Amount 42"],"不显示已被遮住的表组文字 \(read)")
+            let clean=f("可见文字\(turns).pdf")
+            try editor.write(.text("Amount 62",.original),for:editor.items[1].id,to:clean)
+            let checked=try EditableContent(Sheet(source:clean))
+            try expect(checked.items.compactMap(\.text)==["Outside 91","Amount 62","Amount 42"],
+                       "修改后可见性校对")
+        }
     }
 
     static func form(_ url:URL,stream:String,box:String="0 0 200 140",matrix:String="1.25 0 0 1.25 10 5",

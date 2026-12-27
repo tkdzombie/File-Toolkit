@@ -7,7 +7,7 @@ extension Sheet {
 }
 
 extension ScrollPages {
-    static func expand(_ pages:[Sheet],paper:LayoutPaper,margin:CGFloat,
+    static func expand(_ pages:[Sheet],paper:LayoutPaper,margin:CGFloat,automatic:Bool = false,
                        in folder:URL) throws -> [UUID:[Sheet]] {
         let snapshot = try InputSnapshot(pages)
         let fm = FileManager.default
@@ -19,7 +19,9 @@ extension ScrollPages {
             try autoreleasepool {
                 let source = try PDFEngine.dimensions(sheet)
                 let ratio = max(source.width,source.height)/min(source.width,source.height)
-                if ratio <= aspect { return }
+                // Keep ordinary 16:9, 19.5:9 and 21:9 screenshots intact when
+                // the preset runs unattended. A manual request is explicit.
+                if ratio <= aspect || (automatic && ratio < 2.4) { return }
                 try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 let file = folder.appendingPathComponent(sheet.id.uuidString+".pdf")
                 let parts = try write(sheet,paper:paper,margin:margin,to:file)
@@ -66,7 +68,7 @@ extension Desk {
         var adopted = false
         defer { if !adopted { try? FileManager.default.removeItem(at:output) } }
         busy = "正在识别分页位置…"
-        let pieces = try await background { try ScrollPages.expand(chosen,paper:paper,margin:margin,in:output) }
+        let pieces = try await background { try ScrollPages.expand(chosen,paper:paper,margin:margin,automatic:automatic,in:output) }
         guard !pieces.isEmpty else {
             if !automatic { toast("所选范围没有需要分页的长图") }
             return

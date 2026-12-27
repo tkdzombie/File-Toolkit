@@ -110,7 +110,7 @@ final class Desk: ObservableObject {
               let data = try? JSONEncoder().encode(value) else { return }
         presetStore.set(data,forKey:DragPreset.key(tool))
         presets[tool] = value
-        toast(value.paginates ? "下次拖入长图时自动分页" : "已记住「\(tool.title)」的拖入设置")
+        toast(value.paginates ? "拖入长宽比 ≥ 2.4 的图片时自动分页" : "已记住「\(tool.title)」的拖入设置")
     }
     func clearPreset(_ tool: Tool) {
         presetStore.removeObject(forKey:DragPreset.key(tool))

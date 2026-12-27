@@ -144,6 +144,23 @@ enum ScrollPagesTests {
         next.receive([small.source])
         try await BatchTests.wait(next)
         try expect(next.pages.count == 1 && next.pages[0].source==small.source && next.result != nil,"短图保持单页")
+        next.reset()
+        let screen = try specimen(f("宽屏截图.png"),height:1067)
+        next.receive([screen.source])
+        try await BatchTests.wait(next)
+        try expect(next.pages.count == 1 && next.pages.first?.isPicture == true && next.result != nil,
+                   "自动分页预设应跳过 16:9 的常规截图")
+        next.quickResult = false
+        next.paginatePhotos()
+        try await BatchTests.wait(next)
+        try expect(next.pages.count == 2,"手动时仍可分页")
+        let phone = try specimen(f("手机截图.png"),height:1300)
+        let tall = try specimen(f("长票据.png"),height:1440)
+        next.reset()
+        next.receive([phone.source,tall.source])
+        try await BatchTests.wait(next)
+        try expect(next.pages.count == 3 && next.pages.first?.source == phone.source &&
+                   next.pages.last?.isPaginatedPhoto == true,"普通手机截屏保持一页，仅自动切分比例至少 2.4 的长图")
         next.clearPreset(.photo)
         next.reset()
         next.receive([original.source])

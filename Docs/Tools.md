@@ -7,7 +7,7 @@
 | 工具 | 用途与边界 |
 | --- | --- |
 | 转 PDF | 导入 DOC、DOCX、XLS、XLSX、PPT、PPTX、RTF、ODT、ODS、ODP、TXT、Markdown、CSV、TSV 和图片。Office 排版取决于本机字体和 LibreOffice 的兼容性。 |
-| 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整页面顺序。 |
+| 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整顺序。长截图可选「长图分页」，按 A4 或 Letter 分页。 |
 | 格式互转 | 批量在 Office 新版、97–2003、OpenDocument 中转换同类文档、表格和演示稿。宏、特殊字体、复杂图表和动画可能变化。 |
 | 转 Word | 选「正文表格」继续写作，选「文本框」保留文字位置，选「原页图」保留外观。扫描件需校对 OCR。 |
 | 转 Excel | 按页分表或合为一张，可去重复表头、识别数字。默认保留文字。编号和前导零按文字处理。表格识别依赖版面和系统版本。 |
@@ -62,6 +62,7 @@
 
 ## 使用前留意
 
+- 长图拖入后点「调整」→「长图分页」，或先打开「图片转 PDF」。在分页结果中点击闪电，可记住下次拖入时的分页设置。横向图片从左到右，竖向从上到下。程序优先在空白处切开，[长图打印](https://bbs.wps.cn/topic/9958?chan=share&fromshare=copylink)前仍请核对跨页处。单图支持最多 5400 万像素、单边 10 万像素和 512 个分段。
 - 准备对外发送时，保留原件，逐页检查生成的副本。普通编辑、水印、普通裁剪和清理属性均不能替代「遮盖信息」。
 - 对签章、表单和含附件的原稿，加工页面、转换或重新保存可能影响验证、交互与附件。保留具有验证效力的原始版本。
 - 设计参考了 WPS 公开的[图文编辑](https://www.wps.cn/learning/course/detail/id/12789.html)、[分割页面](https://www.wps.cn/learning/course/detail/id/330097.html)、[跨页表格](https://www.wps.cn/learning/course/detail/id/12372.html)与[扫描识别](https://vip.wps.cn/privilege_page/privilege_detail?id=pdf_ocr)使用场景。支持范围以本页和实际输出为准。没有验证与 WPS 全部付费功能等价。

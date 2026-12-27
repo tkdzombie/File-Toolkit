@@ -59,6 +59,8 @@ enum Runner {
             ("editworkflow", { try await ContentWorkflowTests.run() }),
             ("contentruns", { try ContentRunTests.run() }),
             ("rewrite", { try await BulkRewriteTests.run() }),
+            ("scrollpages", { try ScrollPagesTests.run() }),
+            ("scrollauto", { try await ScrollPagesTests.workflow() }),
             ("samples", { try Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

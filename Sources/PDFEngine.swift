@@ -59,7 +59,11 @@ extension PaperSize {
     func placement(of size:CGSize,margin:CGFloat) throws -> (paper:CGRect,image:CGRect,scale:CGFloat) {
         let portrait:CGSize
         switch self {
-        case .original: portrait = CGSize(width:size.width+2*margin,height:size.height+2*margin)
+        case .original:
+            // A PDF viewer's page-size limit is in points, not image pixels.
+            let factor = min(1,(14_400-2*margin)/max(size.width,size.height))
+            portrait = CGSize(width:min(14_400,size.width*factor+2*margin),
+                              height:min(14_400,size.height*factor+2*margin))
         case .a4: portrait = LayoutPaper.a4.size
         case .letter: portrait = LayoutPaper.letter.size
         }
@@ -354,13 +358,21 @@ enum PDFEngine {
         let window: CGRect
         var size: CGSize { window.size }
 
+        static func exportEdge(_ width:Int,_ height:Int) -> Int {
+            // Keep the full resolution of tall screenshots and panorama scans
+            // while bounding the amount decoded for oversized sources.
+            let edge = max(width,height)
+            if min(width,height) > 0, edge <= 100_000, width*height <= 54_000_000 { return edge }
+            return 12_000
+        }
+
         // Keep JPEG coefficients intact instead of storing decoded photo pixels
         // as a much larger Flate stream. Replace EXIF/IPTC/XMP before embedding.
         private static func compressedJPEG(_ source: CGImageSource) -> (CGImage, Int)? {
             guard CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
                   let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let w = metadata[kCGImagePropertyPixelWidth] as? Int,
-                  let h = metadata[kCGImagePropertyPixelHeight] as? Int, max(w, h) <= 12_000,
+                  let h = metadata[kCGImagePropertyPixelHeight] as? Int, max(w, h) <= Self.exportEdge(w,h),
                   let rotation = [1: 0, 6: 1, 3: 2, 8: 3][metadata[kCGImagePropertyOrientation] as? Int ?? 1]
             else { return nil }
             let data = NSMutableData()
@@ -383,11 +395,18 @@ enum PDFEngine {
                 image = cg
                 turns = (sheet.quarterTurns + exif) % 4
             } else {
-                let maxPixels = min(12_000, CGFloat(limit ?? 12_000) / max(crop.width, crop.height))
+                let maxPixels: Int
+                if let limit {
+                    maxPixels = Int(ceil(min(12_000,CGFloat(limit)/max(crop.width,crop.height))))
+                } else if let metadata = CGImageSourceCopyPropertiesAtIndex(source,sheet.index,nil) as? [CFString:Any],
+                          let w = metadata[kCGImagePropertyPixelWidth] as? Int,
+                          let h = metadata[kCGImagePropertyPixelHeight] as? Int {
+                    maxPixels = Self.exportEdge(w,h)
+                } else { maxPixels = 12_000 }
                 let options: [CFString: Any] = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: Int(ceil(maxPixels))
+                    kCGImageSourceThumbnailMaxPixelSize: maxPixels
                 ]
                 guard sheet.index >= 0, sheet.index < CGImageSourceGetCount(source),
                       let cg = CGImageSourceCreateThumbnailAtIndex(source, sheet.index, options as CFDictionary) else {

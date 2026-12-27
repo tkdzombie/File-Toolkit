@@ -106,11 +106,11 @@ final class Desk: ObservableObject {
         presets = DragPreset.fetch(from:presetStore)
     }
     func savePreset() {
-        guard let tool, let value = DragPreset.capture(tool,options),
+        guard let tool, let value = DragPreset.capture(tool,options,paginate:pages.contains(where:\.isPaginatedPhoto)),
               let data = try? JSONEncoder().encode(value) else { return }
         presetStore.set(data,forKey:DragPreset.key(tool))
         presets[tool] = value
-        toast("已记住「\(tool.title)」的拖入设置")
+        toast(value.paginates ? "下次拖入长图时自动分页" : "已记住「\(tool.title)」的拖入设置")
     }
     func clearPreset(_ tool: Tool) {
         presetStore.removeObject(forKey:DragPreset.key(tool))
@@ -273,7 +273,8 @@ final class Desk: ObservableObject {
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     var sourceCount: Int { Set(pages.map(\.fileGroup)).count }
     var modes: [Tool] {
-        Tool.allCases.filter { $0 != (hasImages && !hasWord ? .word : .photo) }
+        let photographic = (hasImages || pages.contains(where:\.isPaginatedPhoto)) && !hasWord
+        return Tool.allCases.filter { $0 != (photographic ? .word : .photo) }
     }
     func requestHome() {
         guard busy == nil, tool != nil else { return }
@@ -448,7 +449,10 @@ final class Desk: ObservableObject {
                 selected = imported.pages.first?.id
                 if starting {
                     changeTool(requested)
-                    if let preset = presets[requested] { preset.apply(to:&options) }
+                    if let preset = presets[requested] {
+                        preset.apply(to:&options)
+                        if preset.paginates && hasImages { try await expandPhotos(automatic:true) }
+                    }
                 }
                 zoom = 1
                 result = nil

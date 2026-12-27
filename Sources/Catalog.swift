@@ -24,7 +24,7 @@ extension Tool {
         switch self {
         case .edit: return ["PDF编辑","编辑PDF","改字","编辑文字","修改文字","改图片","编辑图片","替换图片","换图","删除文字","删除图片","移动图片"]
         case .word: return ["office转pdf", "word转pdf", "docx转pdf", "ppt转pdf", "excel转pdf", "文档转pdf", "md转pdf", "txt转pdf", "markdown转pdf"]
-        case .photo: return ["jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf"]
+        case .photo: return ["jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
         case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字"]
         case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "交错合并", "双面扫描", "空白页", "重复页", "总览"]
         case .split: return ["分割", "分拆", "分页","按书签拆分","分章","按范围拆分","奇偶页"]

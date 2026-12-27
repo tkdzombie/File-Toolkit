@@ -4,6 +4,7 @@ import Foundation
 /// words to find, document annotations or credentials.
 private enum DragSetting: Codable, Equatable {
     case paper(PaperSize,CGFloat,Grouping)
+    case paginated(PaperSize,CGFloat,Grouping)
     case organize(PaperSize,CGFloat,Grouping,Bool)
     case join(JoinMode,CGFloat,PaperSize,CGFloat,Grouping)
     case longImage(JoinMode,CGFloat,PictureFormat,Int,PaperSize,CGFloat,Grouping)
@@ -66,7 +67,7 @@ private enum DragSetting: Codable, Equatable {
     }
     func apply(to options:inout ExportOptions) {
         switch self {
-        case let .paper(p,m,g): options.paper=p; options.margin=m; options.grouping=g
+        case let .paper(p,m,g), let .paginated(p,m,g): options.paper=p; options.margin=m; options.grouping=g
         case let .organize(p,m,g,bookmarks):
             options.paper=p; options.margin=m; options.grouping=g; options.bookmarkSources=bookmarks
         case let .join(mode,gap,p,m,g):
@@ -106,8 +107,15 @@ struct DragPreset: Codable, Equatable {
     private let setting:DragSetting
     private let visibleOnly:Bool
 
-    static func capture(_ tool:Tool, _ options:ExportOptions) -> Self? {
+    var paginates: Bool {
+        if case .paginated = setting { return true }
+        return false
+    }
+    static func capture(_ tool:Tool, _ options:ExportOptions,paginate:Bool=false) -> Self? {
         guard let setting = DragSetting.capture(tool,options) else { return nil }
+        if paginate && tool == .photo, case let .paper(p,m,g) = setting {
+            return Self(setting:.paginated(p,m,g),visibleOnly:options.clipToPixels)
+        }
         return Self(setting:setting,visibleOnly:tool.supportsClip && options.clipToPixels)
     }
     func apply(to options:inout ExportOptions) {
@@ -119,7 +127,7 @@ struct DragPreset: Codable, Equatable {
     func valid(for tool:Tool) -> Bool {
         var options = ExportOptions()
         apply(to:&options)
-        return Self.capture(tool,options) == self
+        return Self.capture(tool,options,paginate:paginates) == self
     }
     static func key(_ tool:Tool) -> String { "preset.2." + tool.rawValue }
     static func fetch(from store:UserDefaults) -> [Tool:Self] {

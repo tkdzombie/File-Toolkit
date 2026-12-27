@@ -13,6 +13,12 @@ enum Samples {
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
         let sourceFiles = try TestFiles()
         defer { sourceFiles.clean() }
+        let strip = try ScrollPagesTests.specimen(file("scroll.png"))
+        for angle in 0...3 {
+            var photo = strip
+            photo.turns = angle
+            _ = try ScrollPages.write(photo,paper:.a4,margin:18,to:file("scroll-\(angle).pdf"))
+        }
         let (_,converted) = try NativeOfficeTests.create(sourceFiles)
         for ext in ["docx","xlsx","pptx"] {
             try fm.copyItem(at:converted.appendingPathComponent("测试." + ext),to:file("native." + ext))

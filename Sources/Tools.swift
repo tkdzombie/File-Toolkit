@@ -62,7 +62,7 @@ enum Tool: String, CaseIterable, Identifiable {
     private var info: Info {
         switch self {
         case .word: return Info("转 PDF", "doc.richtext", .red, "Word、Excel、PPT、文字、Markdown 或图片转 PDF")
-        case .photo: return Info("图片转 PDF", "photo.on.rectangle", .teal, "图片合成多页 PDF")
+        case .photo: return Info("图片转 PDF", "photo.on.rectangle", .teal, "图片合成多页 PDF，支持长截图自动分页")
         case .docx: return Info("转 Word", "doc.text", .blue, "提取可编辑文字和简单表格，扫描件自动识别")
         case .xlsx: return Info("转 Excel", "tablecells", .green, "提取表格，可将跨页清单合到同一张表")
         case .pptx: return Info("转 PPT", "rectangle.on.rectangle.angled", .orange, "每页一张幻灯片，支持还原原貌或提取可编辑文字")

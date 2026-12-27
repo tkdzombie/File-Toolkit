@@ -218,6 +218,14 @@ struct Inspector: View {
                             .help("识别整数和小数。前导零、长编号和公式仍为文本。")
                     }
                     if desk.hasImages && [.word,.photo,.organize,.mark,.join,.longImage].contains(tool) { formatting }
+                    if desk.hasImages && [.word,.photo,.organize].contains(tool) {
+                        Button { desk.paginatePhotos() } label: {
+                            Label("长图分页 · " + (desk.options.paper == .letter ? "Letter" : "A4"),
+                                  systemImage:"rectangle.split.1x2").frame(maxWidth:.infinity)
+                        }.controlSize(.large)
+                            .help("仅处理选中的长图，优先在空白处分页。⌘Z 可撤销。")
+                            .disabled(selection == nil)
+                    }
                     if tool.composite && desk.sourceCount > 1 {
                         field("输出") {
                             Picker("输出",selection:$desk.options.grouping) {
@@ -251,11 +259,16 @@ struct Inspector: View {
                     DestinationPicker()
                     if DragPreset.capture(tool,desk.options) != nil || desk.presets[tool] != nil {
                         Menu {
-                            Button(desk.presets[tool] == nil ? "记住设置，下次拖入使用" : "更新拖入设置") {
+                            Button(tool == .photo && desk.pages.contains(where:\.isPaginatedPhoto)
+                                   ? "记住设置，下次长图自动分页"
+                                   : (desk.presets[tool] == nil ? "记住设置，下次拖入使用" : "更新拖入设置")) {
                                 desk.savePreset()
                             }.disabled(!ready || DragPreset.capture(tool,desk.options) == nil)
                             if let saved = desk.presets[tool] {
-                                Button("套用已存设置") { saved.apply(to:&desk.options) }
+                                Button("套用已存设置") {
+                                    saved.apply(to:&desk.options)
+                                    if saved.paginates { desk.paginatePhotos() }
+                                }
                                 Button("清除拖入设置") { desk.clearPreset(tool) }
                             }
                         } label: {

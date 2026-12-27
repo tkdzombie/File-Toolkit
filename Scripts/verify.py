@@ -209,3 +209,28 @@ for i in range(len(source)):
 source.close()
 batch.close()
 print("PASS  eight editable replacements, original text sequence and exact pixels outside their bounds")
+
+# Rebuild the image from just the page XObjects. This catches off-by-one
+# clipping, order errors, unexpected resampling and hidden full-image copies.
+with Image.open(qa / "scroll.png") as original:
+    for rotation in range(4):
+        source = original.convert("RGB").rotate(-90*rotation, expand=True)
+        doc = PdfReader(qa / f"scroll-{rotation}.pdf",strict=True)
+        assert len(doc.pages)==4
+        canvas = Image.new("RGB",source.size)
+        offset = 0
+        for page in doc.pages:
+            assert len(page.images) == 1
+            part = page.images[0].image.convert("RGB")
+            if rotation % 2:
+                assert part.height == source.height
+                canvas.paste(part, (offset,0))
+                offset += part.width
+            else:
+                assert part.width == source.width
+                canvas.paste(part, (0,offset))
+                offset += part.height
+        assert offset==max(source.size)
+        delta = ImageChops.difference(source,canvas)
+        assert not delta.getbbox(), (rotation,delta.getbbox(),delta.getextrema())
+print("PASS  reassembled 16 paginated photo sections equal the four oriented originals in every pixel")

@@ -88,6 +88,7 @@ enum Runner {
             ("assembly", { try AssemblyTests.run() }),
             ("wordnotes", { try WordStoryTests.run() }),
             ("wordboundaries", { try WordBoundaryTests.run() }),
+            ("slideassembly", { try SlideAssemblyTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

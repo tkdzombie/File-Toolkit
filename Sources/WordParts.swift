@@ -140,6 +140,7 @@ final class WordParts {
         for block in blocks {
             try Task.checkCancellation()
             switch division {
+            case .every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
             case .sections:
                 elements.append(block)
                 if block.first("w:pPr")?.first("w:sectPr") != nil { boundary() }
@@ -168,6 +169,7 @@ final class WordParts {
         if starts.last==elements.count { starts.removeLast() }
         guard starts.count>1 else {
             switch division {
+            case .every,.ranges: throw DeskError("Word 文档可按标题、分节或手动分页符拆分。")
             case .headings: throw DeskError("未找到两个符合条件的标题。请选择其他标题级别或分节拆分。")
             case .sections: throw DeskError("未找到分节符，可改按标题或手动分页符拆分。")
             case .breaks: throw DeskError("未找到手动分页符。自动换页的文档可按标题拆分，或转为 PDF 后按页拆分。")

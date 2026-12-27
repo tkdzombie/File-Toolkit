@@ -679,3 +679,28 @@ for i,label in enumerate(["One","Two"]):
     assert len(src)==len(dst)==1
     compare_pages(src[0],dst[0])
 print("PASS  Word comments, footnotes, endnotes, no unintended links and pixel-exact restored sections")
+
+slides_dir=qa/"slide-assembly"
+for file in slides_dir.rglob("*.pptx"):
+    verify_rels(file)
+deck=Presentation(slides_dir/"combined.pptx")
+combined_pdf=pdfium.PdfDocument(slides_dir/"combined.pdf")
+assert len(deck.slide_masters)==2 and len(deck.slides)==len(combined_pdf)==4
+assert len(set(s.slide_id for s in deck.slides))==4
+decks=sorted((slides_dir/"parts").glob("*.pptx"))
+assert len(decks)==2
+for i,name in enumerate(["Orders","Totals"]):
+    src=Presentation(slides_dir/(name+".pptx"))
+    split=Presentation(decks[i])
+    assert len(src.slides)==len(split.slides)==2 and len(split.slide_masters)==1
+    left=pdfium.PdfDocument(slides_dir/(name+".pdf"))
+    right=pdfium.PdfDocument(decks[i].with_suffix(".pdf"))
+    assert len(left)==len(right)==2
+    for j,slide in enumerate(src.slides):
+        shapes=lambda s:[(sh.text if sh.has_text_frame else "",getattr(getattr(sh,"image",None),"blob",None),
+                          sh.left,sh.width,sh.top,sh.height) for sh in s.shapes]
+        assert shapes(slide)==shapes(deck.slides[i*2+j])==shapes(split.slides[j])
+        assert name in "".join(sh.text for sh in slide.shapes if sh.has_text_frame)
+        compare_pages(left[j],combined_pdf[i*2+j])
+        compare_pages(left[j],right[j])
+print("PASS  PPTX source order, independent masters, editable slide text, original media and exact page pixels")

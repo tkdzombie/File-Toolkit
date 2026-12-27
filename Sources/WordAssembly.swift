@@ -19,6 +19,7 @@ final class WordAssembly {
     private var reservedNames=Set<String>()
     private var images=[String:String]()
     private var bodyCount=0
+    private var alternating=false
 
     func append(_ piece:WordParts.Piece,source doc:WordParts,final:Bool) throws {
         try Task.checkCancellation()
@@ -32,6 +33,7 @@ final class WordAssembly {
         }
         let last=piece.section.copy()
         fragment.children.append(last)
+        prepareHeaders(doc,fragment:fragment)
         let stories=try notes.select(doc,body:fragment)
         let map=try format.importFrom(doc,index:count,content:[fragment]+stories.map(\.tree))
         try map.adjust(fragment,includeDefaults:count>1)
@@ -101,6 +103,41 @@ final class WordAssembly {
         }
     }
 
+    /// The odd/even switch is global to a document. If any input enables
+    /// it, explicitly reuse the normal header on both sides for the
+    /// ordinary sections. Never activate a hidden, unused even header.
+    private func prepareHeaders(_ doc:WordParts,fragment:PartXML) {
+        let switchNode=doc.settings?.first("w:evenAndOddHeaders")
+        let on=switchNode != nil && !["0","off","false"].contains(switchNode?["w:val"] ?? "1")
+        func mirror(_ tree:PartXML) {
+            for section in tree.descendants("w:sectPr") {
+                section.children.removeAll { WordParts.references.contains($0.name) && $0["w:type"]=="even" }
+                let ordinary=section.children.filter {
+                    WordParts.references.contains($0.name) && ($0["w:type"] ?? "default")=="default"
+                }
+                if alternating {
+                    for item in ordinary {
+                        let even=item.copy()
+                        even["w:type"]="even"
+                        section.children.insert(even,at:0)
+                    }
+                }
+            }
+        }
+        if on,!alternating {
+            alternating=true
+            if settings.first("w:evenAndOddHeaders")==nil {
+                settings.insert(PartXML("w:evenAndOddHeaders"),before:["w:characterSpacingControl","w:footnotePr","w:endnotePr",
+                    "w:compat","w:themeFontLang","w:clrSchemeMapping","w:decimalSymbol","w:listSeparator"])
+            } else { settings.first("w:evenAndOddHeaders")?["w:val"]="1" }
+            mirror(body)
+            for key in Array(previous) where key.hasSuffix("-default") {
+                previous.insert(String(key.dropLast(7))+"even")
+            }
+        }
+        if !on { mirror(fragment) }
+    }
+
     /// An omitted header or footer inherits from the previous section.
     /// Explicitly link to an empty part at a document boundary to stop
     /// headers from one original appearing in a later unrelated original.
@@ -153,18 +190,12 @@ final class WordAssembly {
                 node["w:id"]=mapped
                 if node.name=="w:bookmarkEnd" { ends.insert(key) }
             }
-            if let anchor=node["w:anchor"],let label=names[anchor] { node["w:anchor"]=label }
-            if node.name=="w:instrText" || node.name=="w:fldSimple" {
-                let command=(node["w:instr"] ?? node.text).uppercased()
-                if ["INCLUDETEXT","INCLUDEPICTURE","DDEAUTO","DDE ","LINK "].contains(where:{ command.hasPrefix($0) || command.hasPrefix(" "+$0) }) {
-                    throw DeskError("文档有引用外部数据的域，请先在原稿中确认并固定其内容。")
-                }
-            }
             // Volatile editing-session ids cannot be copied across sources.
             if tree.name != "w:comments",node["w14:paraId"] != nil { node["w14:paraId"]=nil }
             for attr in ["w14:textId","wp14:anchorId","wp14:editId"] where node[attr] != nil { node[attr]=nil }
         }
         guard ends==Set(bookmarkIDs.keys) else { throw DeskError("拆分位置跨越书签，无法完整保留。") }
+        try WordFields.rewrite(tree,names:names)
     }
 
     private func rewrite(_ root:PartXML,from old:String,to new:String,source:OfficeSource,format:WordFormatting.Map) throws {

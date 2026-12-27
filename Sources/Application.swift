@@ -99,6 +99,12 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
     @objc func showBoard() { window.makeFirstResponder(nil); desk.overview = true }
     @objc func showDetail() { window.makeFirstResponder(nil); desk.overview = false }
+    @objc func jumpToPage() { window.makeFirstResponder(nil); desk.focusJump = UUID() }
+    @objc func earlierPage() { desk.turnPreview(by:-1) }
+    @objc func laterPage() { desk.turnPreview(by:1) }
+    @objc func enlargePage() { desk.zoomBy(1.4) }
+    @objc func shrinkPage() { desk.zoomBy(1/1.4) }
+    @objc func fitPage() { desk.zoom = 1 }
     @objc func selectEverything() {
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
             text.selectAll(nil)
@@ -127,6 +133,10 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
             || item.action == #selector(makeCode) { return true }
         if item.action == #selector(printFile) { return !desk.home && desk.tool?.printable == true }
+        if item.action == #selector(enlargePage) { return !desk.home && !desk.overview && desk.zoom < 12 }
+        if item.action == #selector(shrinkPage) || item.action == #selector(fitPage) {
+            return !desk.home && !desk.overview && desk.zoom > 1
+        }
         if item.action == #selector(nextMatch) || item.action == #selector(previousMatch) {
             return !desk.home && desk.tool == .find && !desk.find.hits.isEmpty
         }
@@ -182,6 +192,17 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         let view = group("显示")
         action(view, "单页预览", #selector(showDetail), "1", own:true)
         action(view, "页面总览", #selector(showBoard), "2", own:true)
+        view.addItem(.separator())
+        action(view, "跳转到…", #selector(jumpToPage), "j", own:true)
+        action(view, "上一页", #selector(earlierPage), "[", own:true)
+        action(view, "下一页", #selector(laterPage), "]", own:true)
+        view.addItem(.separator())
+        action(view, "放大", #selector(enlargePage), "=", own:true)
+        action(view, "放大", #selector(enlargePage), "+", own:true)
+        view.items.last?.isHidden = true
+        view.items.last?.allowsKeyEquivalentWhenHidden = true
+        action(view, "缩小", #selector(shrinkPage), "-", own:true)
+        action(view, "适合窗口", #selector(fitPage), "0", own:true)
         let windows = group("窗口")
         action(windows, "最小化", #selector(NSWindow.performMiniaturize(_:)), "m")
         action(windows, "缩放", #selector(NSWindow.performZoom(_:)))

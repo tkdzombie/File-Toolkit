@@ -124,10 +124,53 @@ struct PreviewImage<Content: View>: View {
     }
 }
 
+private struct JumpCounter:View {
+    @EnvironmentObject private var desk:Desk
+    let position:Int
+    let count:Int
+    let sheets:Bool
+    @LocalState private var editing = false
+    @LocalState private var value = ""
+    @FocusState private var focused:Bool
+
+    private func begin() {
+        value = ""
+        editing = true
+        focused = true
+    }
+
+    var body:some View {
+        Group {
+            if editing {
+                TextField(sheets ? "张数" : "页码",text:$value)
+                    .multilineTextAlignment(.center).frame(width:65).focused($focused)
+                    .onAppear { focused = true }
+                    .onSubmit {
+                        if desk.jumpTo(value) { editing = false; desk.window?.makeFirstResponder(nil) }
+                        else { desk.toast("请输入 1 到 \(count) 之间的数字") }
+                    }
+                    .onExitCommand { editing = false }
+                    .onChange(of:focused) { _,active in if !active { editing = false } }
+            } else {
+                Button(action:begin) {
+                    Text(sheets ? "第 \(position) / \(count) 张" : "\(position) / \(count)")
+                        .monospacedDigit().lineLimit(1).frame(minHeight:26).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("跳转到… ⌘J")
+            }
+        }.onChange(of:desk.focusJump) { _,_ in begin() }
+    }
+}
+
 struct PreviewArea: View {
     @EnvironmentObject var desk: Desk
     let page: Sheet
     let tool: Tool
+    @GestureState private var magnification:CGFloat = 1
+    private var currentZoom:CGFloat { Desk.limitedZoom(desk.zoom*magnification) }
+    private var pinch:some Gesture {
+        MagnifyGesture().updating($magnification) { value,state,_ in state = value.magnification }
+            .onEnded { desk.zoomBy($0.magnification) }
+    }
     private var request: RenderRequest {
         if tool == .compress && !desk.showOriginal, let preview = desk.compressed?.pages[page.id] {
             return RenderRequest(pages:[preview],pixels:2400)
@@ -160,14 +203,21 @@ struct PreviewArea: View {
             } else {
             PreviewImage(request: proof?.request ?? request) { image in
                 if tool == .crop {
-                    CropCanvas(image: image, crop: Binding(get: { page.crop }, set: { desk.setCrop($0, for: page.id) }))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(10)
+                    GeometryReader { area in
+                        let fit = max(0,min((area.size.width-44)/image.size.width,(area.size.height-44)/image.size.height))
+                        ScrollView([.horizontal,.vertical]) {
+                            CropCanvas(image:image,crop:Binding(get:{ page.crop },set:{ desk.setCrop($0,for:page.id) }))
+                                .frame(width:max(area.size.width-20,fit*image.size.width*currentZoom+24),
+                                       height:max(area.size.height-20,fit*image.size.height*currentZoom+24))
+                                .padding(10)
+                        }.defaultScrollAnchor(.center,for:.sizeChanges).simultaneousGesture(pinch)
+                    }
                 } else {
                     GeometryReader { geo in
                         let size = image.size
                         let fit = min((geo.size.width - 52) / size.width, (geo.size.height - 52) / size.height)
-                        let width = max(1, fit * size.width * desk.zoom)
-                        let height = max(1, fit * size.height * desk.zoom)
+                        let width = max(1, fit * size.width * currentZoom)
+                        let height = max(1, fit * size.height * currentZoom)
                         ScrollView([.horizontal, .vertical]) {
                             Image(nsImage: image).resizable().interpolation(.high).frame(width: width, height: height)
                                 .background { if (tool == .resize && desk.options.photo.codec.alpha) || tool == .cutout { Checkerboard() } }
@@ -181,32 +231,28 @@ struct PreviewArea: View {
                                     if tool == .edit { ObjectCanvas(page:page).id(page.id) }
                                 }
                                 .padding(26).frame(minWidth: geo.size.width, minHeight: geo.size.height)
-                        }
+                        }.defaultScrollAnchor(.center,for:.sizeChanges).simultaneousGesture(pinch)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(spacing: 5) {
-                if let proof, !tool.composite || proof.total > 1 {
+                if let proof {
                     IconButton("chevron.left","上一张") { desk.showProofSide(proof.number - 1) }.disabled(proof.number == 0)
-                    Text("第 \(proof.number + 1) / \(proof.total) 张").monospacedDigit()
+                    JumpCounter(position:proof.number+1,count:proof.total,sheets:true)
                     IconButton("chevron.right","下一张") { desk.showProofSide(proof.number + 1) }.disabled(proof.number + 1 >= proof.total)
                 } else if !tool.composite {
                     IconButton("chevron.left", "上一页") { desk.select(desk.index - 1) }.disabled(desk.index == 0)
-                    Text("\(desk.index + 1) / \(desk.pages.count)").monospacedDigit()
+                    JumpCounter(position:desk.index+1,count:desk.pages.count,sheets:false)
                     IconButton("chevron.right", "下一页") { desk.select(desk.index + 1) }.disabled(desk.index >= desk.pages.count - 1)
                 } else { Text("拼接预览").padding(.leading, 6) }
                 Spacer()
-                if tool == .crop {
-                    Text("拖动框选 · 双击重置").font(.caption).foregroundStyle(Color.dim)
-                } else {
-                    IconButton("minus.magnifyingglass", "缩小") { desk.zoom = max(1, desk.zoom / 1.4) }.disabled(desk.zoom <= 1)
-                    Button { desk.zoom = 1 } label: {
-                        Text(desk.zoom == 1 ? "适合窗口" : "\(Int((desk.zoom * 100).rounded()))%").monospacedDigit()
-                            .frame(minWidth: 55)
-                    }.buttonStyle(.plain).help("恢复适合窗口的大小")
-                    IconButton("plus.magnifyingglass", "放大") { desk.zoom = min(12, desk.zoom * 1.4) }.disabled(desk.zoom >= 12)
-                }
+                IconButton("minus.magnifyingglass", "缩小 ⌘−") { desk.zoomBy(1/1.4) }.disabled(desk.zoom <= 1)
+                Button { desk.zoom = 1 } label: {
+                    Text(currentZoom == 1 ? "适合窗口" : "\(Int((currentZoom * 100).rounded()))%").monospacedDigit()
+                        .frame(minWidth:55)
+                }.buttonStyle(.plain).help("适合窗口 ⌘0")
+                IconButton("plus.magnifyingglass", "放大 ⌘+") { desk.zoomBy(1.4) }.disabled(desk.zoom >= 12)
             }.font(.system(size: 12)).padding(.horizontal, 14).frame(height: 46)
         }.background(Color.deskBG)
     }

@@ -39,6 +39,7 @@ struct PageBoard:View {
     @EnvironmentObject var desk:Desk
     @LocalState private var dropID:UUID?
     @LocalState private var number = ""
+    @FocusState private var jumpFocused:Bool
     @LocalState private var compact = false
 
     var body:some View {
@@ -69,16 +70,17 @@ struct PageBoard:View {
                     }
                     TextField("页码", text:$number)
                         .multilineTextAlignment(.center).frame(width:53)
+                        .focused($jumpFocused)
+                        .onChange(of:desk.focusJump) { _,_ in number = ""; jumpFocused = true }
                         .onSubmit {
-                            guard let i = Int(number), i > 0, i <= desk.pages.count else {
+                            guard desk.jumpTo(number) else {
                                 desk.toast("请输入 1 到 \(desk.pages.count) 之间的页码")
                                 return
                             }
-                            desk.select(i-1)
-                            proxy.scrollTo(desk.pages[i-1].id,anchor:.center)
+                            if let id = desk.selected { proxy.scrollTo(id,anchor:.center) }
                             number = ""
                             desk.window?.makeFirstResponder(nil)
-                        }.help("输入页码，按回车跳转")
+                        }.help("跳转到页码 ⌘J")
                 }.padding(.horizontal,14).frame(height:50)
                 Divider()
                 ScrollView {
@@ -89,6 +91,8 @@ struct PageBoard:View {
                     }.padding(16)
                 }.onAppear {
                     if let id = desk.selected, desk.index > 0 { proxy.scrollTo(id,anchor:.center) }
+                }.onChange(of:desk.selected) { _,id in
+                    if let id { proxy.scrollTo(id) }
                 }.onChange(of:compact) { _,_ in
                     if let id = desk.selected { proxy.scrollTo(id,anchor:.center) }
                 }

@@ -60,3 +60,34 @@ extension Desk {
         proofIndex = index
     }
 }
+
+extension Desk {
+    private var navigationProof: PagedPreview? {
+        guard !overview, tool?.paged == true, let current else { return nil }
+        return (try? job())?.pagedPreview(focus:current.id,position:proofIndex)
+    }
+    @discardableResult func jumpTo(_ text:String) -> Bool {
+        guard !home, busy == nil, text.utf8.count <= 64 else { return false }
+        let digits = text.trimmingCharacters(in:.whitespacesAndNewlines).folding(options:.widthInsensitive,locale:nil)
+        guard digits.utf8.allSatisfy({ (48...57).contains($0) }), let n = Int(digits), n > 0 else { return false }
+        if let proof = navigationProof {
+            guard n <= proof.total else { return false }
+            showProofSide(n-1)
+        } else {
+            guard n <= pages.count else { return false }
+            select(n-1)
+        }
+        return true
+    }
+    func turnPreview(by delta:Int) {
+        guard delta == 1 || delta == -1, !home, busy == nil else { return }
+        if let proof = navigationProof {
+            showProofSide(proof.number+delta)
+        } else { select(index+delta) }
+    }
+    static func limitedZoom(_ factor:CGFloat) -> CGFloat { min(12,max(1,factor)) }
+    func zoomBy(_ factor:CGFloat) {
+        guard !home, !overview, busy == nil, factor.isFinite, factor > 0 else { return }
+        zoom = Self.limitedZoom(zoom*factor)
+    }
+}

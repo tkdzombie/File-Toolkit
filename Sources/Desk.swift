@@ -120,6 +120,7 @@ final class Desk: ObservableObject {
     @Published var searchPresented = false
     @Published var find = PageSearch()
     @Published var focusSearch = UUID()
+    @Published var focusJump = UUID()
     @Published var proof: Proof?
     var pendingProof: UUID?
     @Published var compressed: CompressionPreview?

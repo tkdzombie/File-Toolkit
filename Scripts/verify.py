@@ -410,3 +410,34 @@ flat=PdfReader(qa / "review-flat.pdf",strict=True)
 assert len(flat.pages)==1 and not flat.pages[0].get("/Annots") and not flat.pages[0].extract_text()
 assert len(flat.pages[0].images)==1
 print("PASS  16 removable vector markups, rotated crop alignment, Unicode comments and a flattened redacted copy")
+
+from zipfile import ZipFile
+from io import BytesIO
+
+word_report=Document(qa / "excerpts.docx")
+paragraphs=[p.text for p in word_report.paragraphs]
+assert len(word_report.inline_shapes)==2 and "Alpha" in paragraphs and "PUBLIC" in paragraphs
+assert "独立批注" in paragraphs and "报价 & 期限" in paragraphs and "=2+2" in paragraphs
+assert paragraphs.index("Alpha")<paragraphs.index("独立批注")<paragraphs.index("PUBLIC")
+text_report=(qa / "excerpts.txt").read_text(encoding="utf8")
+for term in ["Covered","do not include","隐藏内容","链接不作为批注","审阅人 A","校对组"]:
+    assert term not in "\n".join(paragraphs) and term not in text_report
+for word in ["Alpha","=2+2","独立批注","PUBLIC","报价 & 期限"]:
+    assert word in text_report
+for name,sizes in [("excerpts",[(317,130),(1404,208)]),("picture-note",[(1300,624)])]:
+    with ZipFile(qa/(name+".docx")) as pkg:
+        assert pkg.testzip() is None
+        assert [Image.open(BytesIO(pkg.read(n))).size for n in sorted(pkg.namelist()) if n.endswith(".png")]==sizes
+        assert b"External" not in pkg.read("word/_rels/document.xml.rels")
+sheet=load_workbook(qa / "excerpts.xlsx",data_only=False).active
+assert sheet.freeze_panes=="A2" and sheet.auto_filter.ref=="A1:G4"
+rows=[row[:6] for row in sheet.values]
+assert rows==[
+    ("文件","原页码","标记","摘录","备注","批注人"),
+    ("reader.pdf","1","高亮","Alpha","=2+2","校对组"),
+    ("reader.pdf","1","便笺",None,"独立批注","审阅人 A"),
+    ("多层.pdf","1","波浪线","PUBLIC","报价 & 期限",None)]
+assert sheet["E2"].data_type=="s"
+doc=PdfReader(qa/"review.pdf",strict=True)
+assert all("/T" not in item.get_object() for page in doc.pages for item in page["/Annots"])
+print("PASS  cross-file note reports, literal formula, no implicit author, clipped pictures, separate highlights and visible sticky notes")

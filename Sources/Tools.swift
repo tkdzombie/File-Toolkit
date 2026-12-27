@@ -8,6 +8,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case layout
     case slice
     case annotate
+    case highlights
     case edit
     case redact
     case csv
@@ -82,6 +83,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .layout: return Info("多页合一", "square.grid.2x2", .indigo, "单页缩放、自定义纸张、拼版和小册子", direct: false)
         case .slice: return Info("分割页面", "rectangle.split.2x2", .purple, "切开双页扫描件，或把整页分成多格", direct: false)
         case .annotate: return Info("填写签名", "signature", .blue, "填写文字、打勾、画线、手写签名或插入图片", direct: false)
+        case .highlights: return Info("导出重点","text.bubble",.purple,"汇总 PDF 里的高亮、划线与备注")
         case .edit: return Info("编辑图文", "pencil.and.outline", .blue, "修改 PDF 原有文字、替换图片、移动或删除对象", direct:false)
         case .redact: return Info("遮盖信息", "rectangle.and.pencil.and.ellipsis", .red, "框选私密内容，另存为不含原文字层的图片型 PDF", direct: false)
         case .csv: return Info("转 CSV", "tablecells.badge.ellipsis", .green, "导出 UTF-8 表格，公式样式的内容按文字保护")
@@ -120,11 +122,11 @@ enum Tool: String, CaseIterable, Identifiable {
     var imageOutput: Bool { self == .raster || self == .longImage }
     var perPageOnly: Bool { self == .raster || self == .resize || self == .cutout }
     var printable: Bool { pdfOutput && self != .protect }
-    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat].contains(self) }
+    var pdfOutput: Bool { !usesCorrections && !perPageOnly && ![.pptx, .longImage, .extract, .compare, .codes, .officeFormat, .highlights].contains(self) }
     var inputTypes: [String] {
         if self == .edit { return ["pdf"] + Self.documents }
         if self == .officeFormat { return Self.office }
-        return self == .extract || self == .form ? ["pdf"] : Self.allExtensions
+        return self == .extract || self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
     static let pictures = ["jpg","jpeg","png","heic","heif","tiff","tif","bmp","webp"]
     static let office = ["doc","docx","xls","xlsx","ppt","pptx","rtf","odt","ods","odp"]

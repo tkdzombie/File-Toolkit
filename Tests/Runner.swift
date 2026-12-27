@@ -74,6 +74,8 @@ enum Runner {
             ("delivery", { try await DeliveryTests.run() }),
             ("review", { try await ReviewTests.run() }),
             ("excerpt", { try ExcerptTests.run() }),
+            ("reports", { try ReportTests.run() }),
+            ("reportflow", { try await ReportTests.workflow() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

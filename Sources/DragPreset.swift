@@ -23,6 +23,7 @@ private enum DragSetting: Codable, Equatable {
     case csv(Grouping,Bool,Bool)
     case text(Grouping,Bool,Bool,Bool,Bool)
     case group(Grouping)
+    case excerpts(ExcerptOptions)
 
     static func capture(_ tool:Tool, _ o:ExportOptions) -> Self? {
         func space(_ n:CGFloat) -> Bool { (0...72).contains(n) }
@@ -65,6 +66,7 @@ private enum DragSetting: Codable, Equatable {
         case .text, .markdown, .rtf, .html, .pptx, .searchable:
             return .text(o.grouping,o.forceOCR,tool == .xlsx && o.numericCells,tool == .pptx && o.editableSlides,o.preserveOffice)
         case .clean: return .group(o.grouping)
+        case .highlights: return o.excerpts.credit ? nil : .excerpts(o.excerpts)
         default: return nil
         }
     }
@@ -103,6 +105,7 @@ private enum DragSetting: Codable, Equatable {
             options.grouping=g; options.forceOCR=ocr; options.numericCells=numeric
             options.editableSlides=edit; options.preserveOffice=preserve
         case let .group(g): options.grouping=g
+        case let .excerpts(value): options.excerpts=value
         }
     }
 }

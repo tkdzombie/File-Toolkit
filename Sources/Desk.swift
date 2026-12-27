@@ -125,7 +125,8 @@ final class Desk: ObservableObject {
     @Published var area:CGRect?
     @Published var areaIssue:String?
     private(set) var areaOutput:Tool?
-    var hasPendingEdits:Bool { !history.isEmpty && (result == nil || areaOutput != nil) }
+    private var partialResult=false
+    var hasPendingEdits:Bool { !history.isEmpty && (result == nil || areaOutput != nil || partialResult) }
     var pendingProof: UUID?
     @Published var compressed: CompressionPreview?
     @Published var showOriginal = false
@@ -146,6 +147,7 @@ final class Desk: ObservableObject {
     @Published var group: ToolGroup = .common
     @Published var brush = NoteBrush()
     @Published var activeNote: UUID?
+    @Published var excerptFocus:Excerpt?
     @Published var adjustingScan = false
     @Published var maskBrush = MaskBrush()
     @Published private(set) var pinned = (UserDefaults.standard.stringArray(forKey: "pinned") ?? []).compactMap(Tool.init(rawValue:))
@@ -229,12 +231,13 @@ final class Desk: ObservableObject {
         return "原文件夹"
     }
     @Published var selection:TextSpan?
-    @Published var tool: Tool? { didSet { if tool != oldValue { clearSelection() } } }
+    @Published var tool: Tool? { didSet { if tool != oldValue { clearSelection(); excerptFocus=nil } } }
     @Published var overview = false { didSet { if overview { clearSelection() } } }
     @Published var proofIndex: Int?
     @Published var pages = [Sheet]() {
         didSet {
             clearSelection()
+            if excerptFocus != nil { excerptFocus=nil }
             if compressed != nil { compressed = nil }
             if find.searched { find.clear() }
             if proofIndex != nil { proofIndex = nil }
@@ -242,7 +245,7 @@ final class Desk: ObservableObject {
     }
     @Published var selected: UUID? {
         didSet {
-            if selected != oldValue { clearSelection() }
+            if selected != oldValue { clearSelection(); excerptFocus=nil }
             if proofIndex != nil { proofIndex = nil }
         }
     }
@@ -259,7 +262,7 @@ final class Desk: ObservableObject {
     private(set) var receipt: ExportReceipt?
     private var chainParent: URL?
     @Published var result: URL? {
-        didSet { if result == nil { receipt = nil; areaOutput = nil } }
+        didSet { if result == nil { receipt = nil; areaOutput = nil; partialResult=false } }
     }
     @Published var help = false
     @Published var confirmReset = false
@@ -343,6 +346,7 @@ final class Desk: ObservableObject {
         compressed = nil
         proofIndex = nil
         if tool == .find { find.clear() }
+        if tool == .highlights { options.excerpts.credit=false }
         if tool == .protect { options.password = ""; options.confirmation = "" }
         if options.delivery.active && !value.supportsDelivery {
             options.delivery = PDFDelivery()
@@ -733,8 +737,10 @@ final class Desk: ObservableObject {
             return (target, info, next)
         }
         if job.protectsOutput { options.password = ""; options.confirmation = "" }
+        if job.tool == .highlights { options.excerpts.credit=false }
         resultDetail = detail
         areaOutput = job.areaPageNumber == nil ? nil : job.tool
+        partialResult = job.tool == .highlights || (!history.isEmpty && Set(job.pages.map(\.id)) != Set(pages.map(\.id)))
         receipt = next
         result = file
         recent = [file] + recent.filter { $0 != file }.prefix(11)

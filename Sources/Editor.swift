@@ -105,6 +105,7 @@ struct Inspector: View {
                     if tool == .officeFormat { OfficeControls() }
                     if tool == .outline { OutlineControls(page:page) }
                     if tool == .codes { CodeReaderControls(page:page) }
+                    if tool == .highlights { ExcerptControls(page:page) }
                     if tool.comparison { CompareControls() }
                     if tool == .layout { printLayout }
                     if tool == .slice { slicing }
@@ -234,7 +235,7 @@ struct Inspector: View {
                             }.pickerStyle(.segmented).labelsHidden()
                         }
                     }
-                    if !tool.composite && !tool.perPageOnly && ![.split,.extract,.form,.codes,.outline,.officeFormat].contains(tool) && !tool.comparison && desk.pages.count > 1 {
+                    if !tool.composite && !tool.perPageOnly && ![.split,.extract,.form,.codes,.outline,.officeFormat,.highlights].contains(tool) && !tool.comparison && desk.pages.count > 1 {
                         field("输出") {
                             Picker("输出", selection: $desk.options.grouping) {
                                 ForEach(Grouping.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }

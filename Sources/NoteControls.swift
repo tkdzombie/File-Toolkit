@@ -97,6 +97,11 @@ struct NoteControls: View {
             } else if !page.notes.isEmpty {
                 Text("选择“移动”后点选标记。").font(.caption).foregroundStyle(Color.dim)
             }
+            if !masking && !page.covered {
+                Button { desk.changeTool(.highlights) } label: {
+                    Label("导出重点…",systemImage:Tool.highlights.symbol)
+                }.buttonStyle(.link)
+            }
         }
     }
 }

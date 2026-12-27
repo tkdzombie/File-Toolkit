@@ -57,6 +57,7 @@ enum Grouping: String, CaseIterable, Codable {
 enum PictureFormat: String, CaseIterable, Codable { case jpg = "JPG", png = "PNG" }
 
 struct ExportOptions: Equatable {
+    var excerpts = ExcerptOptions()
     var delivery = PDFDelivery()
     var officeFamily: OfficeFamily = .modern
     var preserveOffice = true
@@ -127,6 +128,7 @@ struct ExportJob {
         case .markdown: return "md"
         case .text: return "txt"
         case .codes: return "csv"
+        case .highlights: return options.excerpts.format.rawValue
         case .compare: return "html"
         case .extract, .cutout: return "png"
         case .resize: return options.photo.codec.rawValue.lowercased()
@@ -150,7 +152,7 @@ struct ExportJob {
     var groups: [[Sheet]] {
         guard !pages.isEmpty else { return [] }
         if tool.composite { return options.grouping == .perSource ? bySource : [pages] }
-        if tool.comparison { return [pages] }
+        if tool.comparison || tool == .highlights { return [pages] }
         if tool == .split { return (try? splitGroups()) ?? [] }
         if tool == .officeFormat { return bySource }
         if tool.perPageOnly || options.grouping == .perPage { return pages.map { [$0] } }
@@ -165,6 +167,7 @@ struct ExportJob {
         let page = String(format: "%03d", number + 1)
         let label: String
         if tool == .compare { label = stem + "-文字比对" }
+        else if tool == .highlights { label = stem + "-重点" }
         else if tool == .visual { label = stem + "-页面比对" }
         else if tool == .codes { label = stem + "-条码" + (options.grouping == .perPage ? "-" + page : "") }
         else if tool == .cutout {
@@ -264,7 +267,7 @@ struct ExportJob {
         var parts: [URL: Int] = [:]
         for (i, batch) in batches.enumerated() {
             try Task.checkCancellation()
-            progress(i + 1, batches.count)
+            if tool != .highlights { progress(i + 1, batches.count) }
             try autoreleasepool {
                 var number = i
                 if tool == .split, let source = batch.first?.fileGroup {
@@ -272,7 +275,9 @@ struct ExportJob {
                     parts[source] = number + 1
                 }
                 let path = Self.available(in: output, name: name(batch, number: number))
-                if tool == .compress, let compressed, let page = batch.first,
+                if tool == .highlights {
+                    try exportExcerpts(to:path,progress:progress)
+                } else if tool == .compress, let compressed, let page = batch.first,
                    let sample = compressed.pages[page.id] {
                     try fm.copyItem(at:sample.source,to:path)
                 } else if let page = batch.first, let part = prepared[page.id] {

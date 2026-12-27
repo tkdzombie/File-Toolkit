@@ -78,6 +78,7 @@ enum ExcerptTests {
         guard let p=doc.page(at:0) else { throw DeskError("未打开测试稿") }
         let clip=PDFAnnotation(bounds:.init(x:40,y:430,width:61,height:25),forType:.highlight,withProperties:nil)
         clip.contents="=2+2"
+        clip.userName="校对组"
         clip.color = .yellow
         p.addAnnotation(clip)
         let msg=PDFAnnotation(bounds:.init(x:165,y:195,width:24,height:24),forType:.text,withProperties:nil)
@@ -86,10 +87,12 @@ enum ExcerptTests {
         p.addAnnotation(msg)
         let skip=PDFAnnotation(bounds:.init(x:36,y:270,width:25,height:25),forType:.text,withProperties:nil)
         skip.contents="隐藏内容"
+        skip.userName="样本"
         skip.shouldDisplay=false
         p.addAnnotation(skip)
         let link=PDFAnnotation(bounds:.init(x:70,y:84,width:90,height:23),forType:.link,withProperties:nil)
         link.contents="链接不作为批注"
+        link.userName="样本"
         link.url=URL(string:"https://example.com/")
         p.addAnnotation(link)
         let output=f("读者标记.pdf")

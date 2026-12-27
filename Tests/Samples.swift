@@ -33,6 +33,24 @@ enum Samples {
         try ReviewTests.save(reviewedPages.map(\.basePage),file("review-base.pdf"))
         reviewed.notes.append(.init(kind:.cover,box:annotations[0].1))
         try ReviewTests.save([reviewed],file("review-flat.pdf"))
+        let reader=try ExcerptTests.annotated(sourceFiles)
+        try fm.copyItem(at:reader,to:file("reader.pdf"))
+        var excerptPages=try PDFEngine.load(file("reader.pdf"))
+        var secret=Sheet(source:try ExcerptTests.hidden(sourceFiles))
+        secret.notes=[PageNote(kind:.wave,box:.init(x:0.04,y:0.08,width:0.54,height:0.08),color:.red,comment:"报价 & 期限")]
+        excerptPages.append(secret)
+        var optionsReport=ExportOptions()
+        for kind in ExcerptOptions.Format.allCases {
+            optionsReport.excerpts.format=kind
+            optionsReport.excerpts.credit = kind == .xlsx
+            optionsReport.excerpts.pictures = kind == .docx
+            let job=ExportJob(pages:excerptPages,tool:.highlights,options:optionsReport,originals:[:])
+            _=try job.execute(to:file("excerpts."+kind.rawValue)){ _,_ in }
+        }
+        var graphic=Sheet(source:try PictureTests.sample(sourceFiles("背景.png")).source)
+        graphic.notes=[PageNote(kind:.highlight,box:CGRect(x:0.25,y:0.25,width:0.5,height:0.4),color:.gold)]
+        let proof=ExportJob(pages:[graphic],tool:.highlights,options:.init(),originals:[:])
+        _=try proof.execute(to:file("picture-note.docx")){ _,_ in }
         let originalArt = try IllustrationTests.sample(sourceFiles)
         try fm.copyItem(at:originalArt,to:file("art.pdf"))
         let embedded = try EditableContent(PDFEngine.load(originalArt)[0])

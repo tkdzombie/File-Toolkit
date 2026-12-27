@@ -238,6 +238,9 @@ struct PreviewArea: View {
                                     if tool == .cutout && desk.maskBrush.tool != .view { MaskCanvas(page:page).id(page.id) }
                                     if tool == .annotate || tool == .redact { NoteCanvas(page: page).id(page.id) }
                                     if tool == .find { HitOverlay(page:page).allowsHitTesting(false) }
+                                    if tool == .highlights,let entry=desk.excerptFocus,entry.id.page==page.id {
+                                        ExcerptFocus(entry:entry,crop:page.crop)
+                                    }
                                     if tool == .edit { ObjectCanvas(page:page).id(page.id) }
                                     if desk.canSelectText { SelectablePreview(page:page) }
                                 }

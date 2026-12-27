@@ -93,3 +93,28 @@ struct Excerpt:Identifiable {
         }
     }
 }
+
+extension Desk {
+    func saveReviewedPDF() {
+        guard tool == .highlights, !home, busy==nil, !pages.isEmpty,activeDraft==nil else { return }
+        var settings=ExportOptions()
+        settings.clipToPixels=options.clipToPixels
+        let job=ExportJob(pages:pages,tool:.annotate,options:settings,originals:originals)
+        do { save(job,to:try job.automaticDestination(in:directory),replace:false) }
+        catch { self.error=error.localizedDescription }
+    }
+
+    func copyExcerpt(_ entry:Excerpt,to board:NSPasteboard = .general) {
+        guard tool == .highlights,busy==nil,let page=current,page.id==entry.id.page,!page.covered,
+              entry.regions.allSatisfy(page.crop.insetBy(dx:-1e-6,dy:-1e-6).contains),
+              entry.id.local==nil || page.notes.contains(where:{ $0.id==entry.id.local && $0.comment==entry.comment }) else { return }
+        let text=[entry.quote,entry.comment].filter { !$0.isEmpty }.joined(separator:"\n")
+        guard !text.isEmpty else { return }
+        do {
+            _=try InputSnapshot([page])
+            board.clearContents()
+            guard board.setString(text,forType:.string) else { throw DeskError("无法拷贝摘录。") }
+            toast("已拷贝摘录")
+        } catch { self.error=error.localizedDescription }
+    }
+}

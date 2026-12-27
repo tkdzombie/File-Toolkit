@@ -143,6 +143,7 @@ import SwiftUI
             case .officeFormat,.word: files = ["native.docx"]
             case .visual,.compare: files = ["材料.pdf","native-batch.pdf"]
             case .form: files = ["filled.pdf"]
+            case .highlights: files = ["review.pdf"]
             case .scan: files = ["scan-test.png"]
             case .cutout,.resize,.cards: files = ["object.png"]
             case .xlsx,.csv: files = ["grid.png"]

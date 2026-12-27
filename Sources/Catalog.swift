@@ -8,7 +8,7 @@ enum ToolGroup: String, CaseIterable, Identifiable {
         case .common: return Tool.grid.flatMap { $0 }
         case .pdf: return [.organize, .edit, .split, .crop, .join, .layout, .slice, .compress, .mark, .searchable, .protect, .extract, .annotate, .redact]
         case .convert: return [.word, .photo, .docx, .xlsx, .pptx, .raster, .longImage, .text, .csv, .markdown, .html, .rtf, .officeFormat]
-        case .review: return [.edit, .find, .compare, .visual, .form, .annotate, .redact, .outline, .mark, .protect, .clean, .searchable]
+        case .review: return [.edit, .find, .compare, .visual, .form, .annotate, .highlights, .redact, .outline, .mark, .protect, .clean, .searchable]
         case .image: return [.photo, .scan, .resize, .cutout, .cards, .raster, .longImage, .crop, .extract, .text, .searchable, .docx, .xlsx, .codes]
         }
     }
@@ -37,7 +37,8 @@ extension Tool {
         case .cards: return ["证件照排版","证件复印","卡片","证件正反面","一寸照","二寸照","六寸相纸","身份证复印"]
         case .join: return ["长页", "拼图", "长pdf"]
         case .mark: return ["水印", "页码", "编号","页眉","页脚","图片水印","连续编号"]
-        case .annotate: return ["签名", "印章", "画笔", "批注", "高亮", "标注", "加文字"]
+        case .annotate: return ["签名", "印章", "画笔", "批注", "高亮", "标注", "加文字","下划线","波浪线","删除线","划线"]
+        case .highlights: return ["重点摘录","导出批注","批注管理","高亮导出","批注汇总","提取标注","备注","摘抄","提取重点","comments","highlights"]
         case .form: return ["填写表格","PDF填表","交互表单","勾选","表单固化","AcroForm"]
         case .redact: return ["涂黑", "脱敏", "打码", "马赛克", "隐私遮盖"]
         case .find: return ["查找", "搜索文字", "替换文字", "批量遮盖", "高亮全部", "编辑文字", "搜索"]

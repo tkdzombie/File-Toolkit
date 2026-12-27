@@ -56,6 +56,16 @@ import SwiftUI
             return page
         }
         try await capture(Guide(),"guide",w:540,h:528)
+        let sections=try await load(.outline,files:[samples.appendingPathComponent("chapters.pdf")])
+        guard let first=sections.bookmarks.first,let item=desk.addBookmark("设备与材料",on:0,after:first.id) else {
+            throw DeskError("无法添加书签")
+        }
+        desk.adjustBookmark(item,.indent)
+        try await capture(Editor(tool:.outline,page:desk.pages[0]),"tree-editor")
+        desk.changeTool(.split)
+        desk.options.splitMode = .bookmarks
+        desk.options.bookmarkDepth=2
+        try await capture(Editor(tool:.split,page:desk.pages[0]),"tree-split",dark:true)
         let tables=try await load(.sheetRows,files:["三月.csv","四月.tsv"].map { samples.appendingPathComponent("rows/"+$0) })
         for mode in [RowOptions.Mode.match,.split,.compare] {
             desk.changeRows { $0.options.mode=mode }

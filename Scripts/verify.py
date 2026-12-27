@@ -704,3 +704,43 @@ for i,name in enumerate(["Orders","Totals"]):
         compare_pages(left[j],combined_pdf[i*2+j])
         compare_pages(left[j],right[j])
 print("PASS  PPTX source order, independent masters, editable slide text, original media and exact page pixels")
+
+books_dir=qa/"book-assembly"
+for file in books_dir.rglob("*.xlsx"):
+    verify_rels(file)
+books=load_workbook(books_dir/"joined.xlsx")
+values=load_workbook(books_dir/"joined.xlsx",data_only=True)
+assert books.sheetnames==["收款 明细","汇总","收款 明细 (2)","汇总 (2)"]
+assert [books.defined_names[x].attr_text for x in ["Rate","Rate_2"]]==["16","42"]
+pages=pdfium.PdfDocument(books_dir/"joined.pdf")
+assert len(pages)==4
+groups=sorted((books_dir/"pairs").glob("*.xlsx"))
+tabs=sorted((books_dir/"individual").glob("*.xlsx"))
+assert len(groups)==2 and len(tabs)==4
+for i,(file,number,code,format_code,ink) in enumerate([("first",16,"00060","0.00","FF2175BD"),
+                                                        ("second",42,"00078","0.000","FFB12943")]):
+    original=pdfium.PdfDocument(books_dir/(file+".pdf"))
+    split=pdfium.PdfDocument(groups[i].with_suffix(".pdf"))
+    assert len(original)==len(split)==2
+    detail,summary=books.worksheets[2*i:2*i+2]
+    assert detail["A1"].value==code and detail["B1"].value==number
+    assert detail["B1"].font.color.rgb==ink and detail["B1"].number_format==format_code
+    assert detail["B2"].value=="=SUM(B1,B1)" and detail["B3"].value==["=Rate*2","=Rate_2*2"][i]
+    assert detail["A1"].hyperlink.location=="'"+detail.title+"'!B2"
+    assert detail.print_area=="'"+detail.title+"'!$A$1:$B$3"
+    assert summary["B1"].value=="='"+detail.title+"'!B2"
+    assert summary["A2"].value=='=IF(B1>0,"收款 明细!B2","")'
+    assert values.worksheets[2*i+1]["B1"].value==2*number
+    one=load_workbook(tabs[i*2])
+    two=load_workbook(tabs[i*2+1])
+    assert len(one.worksheets)==len(two.worksheets)==1
+    assert one.active["A1"].value==code and one.active["B2"].value=="=SUM(B1,B1)"
+    assert two.active["B1"].value==2*number and two.active["B1"].data_type=="n"
+    assert two.active["A2"].value==summary["A2"].value
+    with ZipFile(tabs[i*2+1]) as parts:
+        assert not any(b"PRIVATE" in parts.read(name) or code.encode() in parts.read(name)
+                       for name in parts.namelist() if name.endswith(".xml"))
+    for j in [0,1]:
+        compare_pages(original[j],pages[i*2+j])
+        compare_pages(original[j],split[j])
+print("PASS  XLSX shared strings, leading zeros, styles, print ranges, hyperlinks, formula isolation and exact print pixels")

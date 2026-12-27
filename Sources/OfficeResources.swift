@@ -17,6 +17,7 @@ final class OfficeResources {
     private let base:String
     private let ordinal:Int
     private var copies=[String:(String,String)]()
+    var chartFormula:((String)throws->String)?
 
     init(_ input:OfficeSource,output:OPCOutput,ordinal:Int) {
         self.input=input
@@ -72,6 +73,11 @@ final class OfficeResources {
         copies[path]=(role,dest)
         let xml=try input.xml(path)
         if role=="chart" { Self.normalizeAxes(xml) }
+        if let chartFormula,role=="chart" || role=="chartEx" {
+            try xml.visit { item in
+                if item.name.split(separator:":").last=="f" { item.text=try chartFormula(item.text) }
+            }
+        }
         var links=[OfficeLink]()
         for rel in related {
             if rel.role=="hyperlink" { links.append(try rel.hyperlink(rel.id)); continue }

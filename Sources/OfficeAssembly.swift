@@ -44,7 +44,7 @@ enum OfficeAssembly {
             throw DeskError("请选择 1 到 100 份原件和新的输出位置。")
         }
         let format=files[0].pathExtension.lowercased()
-        guard files.allSatisfy({ $0.pathExtension.lowercased()==format }),["docx","pptx"].contains(format) else {
+        guard files.allSatisfy({ $0.pathExtension.lowercased()==format }),OfficeParts.extensions.contains(format) else {
             throw DeskError("请使用同一种格式的 Office 文档。")
         }
         return try files.map {
@@ -85,6 +85,14 @@ enum OfficeAssembly {
                 try deck.append(doc,indices:Array(doc.slides.indices))
             }
             try deck.save(to:stage)
+        case "xlsx":
+            let book=BookAssembly()
+            for file in files {
+                try Task.checkCancellation()
+                let source=try BookParts(file)
+                try book.append(source,indices:Array(source.tabs.indices))
+            }
+            try book.save(to:stage)
         default: throw DeskError("此类文档暂不支持合并。")
         }
         try verify(files,stamps)
@@ -92,7 +100,7 @@ enum OfficeAssembly {
         try fm.moveItem(at:stage,to:target)
     }
 
-    static func plan(_ file:URL,by division:Division) throws -> Plan {
+    static func plan(_ file:URL,by division:Division,freeze:Bool=false) throws -> Plan {
         switch file.pathExtension.lowercased() {
         case "docx":
             let doc=try WordParts(file)
@@ -110,11 +118,19 @@ enum OfficeAssembly {
                 try composer.append(doc,indices:groups[index])
                 try composer.save(to:target)
             }
+        case "xlsx":
+            let doc=try BookParts(file)
+            let groups=try doc.groups(division)
+            return Plan(labels:groups.map(doc.label)) { index,target in
+                let book=BookAssembly()
+                try book.append(doc,indices:groups[index],freeze:freeze)
+                try book.save(to:target)
+            }
         default: throw DeskError("此类文档暂不支持拆分。")
         }
     }
 
-    static func split(_ file:URL,by division:Division,into folder:URL) throws -> [URL] {
+    static func split(_ file:URL,by division:Division,into folder:URL,freeze:Bool=false) throws -> [URL] {
         try Task.checkCancellation()
         let stamps=try inputs([file],target:folder)
         let fm=FileManager.default
@@ -122,7 +138,7 @@ enum OfficeAssembly {
         defer { try? fm.removeItem(at:dir) }
         let stage=dir.appendingPathComponent("parts",isDirectory:true)
         try fm.createDirectory(at:stage,withIntermediateDirectories:false)
-        let parts=try plan(file,by:division)
+        let parts=try plan(file,by:division,freeze:freeze)
         guard !parts.labels.isEmpty,parts.labels.count<=500 else { throw DeskError("找不到足够的分隔位置，或拆分份数超过 500。") }
         var results=[URL]()
         for (i,text) in parts.labels.enumerated() {

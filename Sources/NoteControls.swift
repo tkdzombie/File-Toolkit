@@ -117,25 +117,23 @@ extension Desk {
         toast("已按页面相对位置复制，请逐页检查")
     }
 
-    func chooseStamp(watermark:Bool = false) {
+    func chooseStamp(watermark:((Data?) -> Void)? = nil) {
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Tool.pictures.compactMap { UTType(filenameExtension: $0) }
         panel.prompt = "选取图片"
-        panel.beginSheetModal(for: window) { [weak self] response in
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
             let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1800] as CFDictionary
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, opts),
                   let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-                self.error = "无法读取图片。"; return
-            }
-            if watermark {
-                self.options.mark.logo = data
-                self.options.mark.mode = .image
+                if let watermark { watermark(nil) }
+                else { self.error = "无法读取图片。" }
                 return
             }
+            if let watermark { watermark(data); return }
             self.brush.image = data
             self.brush.aspect = CGFloat(image.width) / CGFloat(image.height)
             self.brush.kind = .stamp

@@ -59,6 +59,26 @@ import SwiftUI
         guard let map = try PageText(p) else { throw DeskError("文字") }
         desk.selection = map.word(at:.init(x:0.107,y:0.055))
         try await capture(Editor(tool:.organize,page:p),"selection")
+        desk.openDelivery()
+        guard let cleanDraft = desk.deliveryDraft else { throw DeskError("缺少 PDF 导出设置") }
+        try await capture(DeliveryEditor(draft:cleanDraft),"delivery",w:722,h:478)
+        desk.deliveryDraft = nil
+        desk.options.delivery = PDFDelivery(style:PDFStyle(quality:.standard,imageOnly:true,clearProperties:true),
+                                            marked:true,secure:true)
+        desk.options.mark.text = "示例水印"
+        desk.options.mark.numbered = true
+        desk.openDelivery(enabling:.protect)
+        guard let secret = desk.deliveryDraft else { throw DeskError("缺少密码选项") }
+        try await capture(DeliveryEditor(draft:secret),"delivery-password",dark:true,w:722,h:478)
+        desk.deliveryDraft = nil
+        desk.options.password = "Example-only"
+        desk.options.confirmation = desk.options.password
+        desk.openDelivery(enabling:.mark)
+        guard let mark = desk.deliveryDraft else { throw DeskError("缺少水印设置") }
+        try await capture(DeliveryEditor(draft:mark),"delivery-mark",w:722,h:478)
+        desk.deliveryDraft = nil
+        try await capture(Editor(tool:.organize,page:p),"delivery-active")
+        desk.options = ExportOptions()
         desk.toggleArea()
         desk.area = CGRect(x:0.041,y:0.22,width:0.92,height:0.41)
         try await capture(Editor(tool:.organize,page:p),"area")

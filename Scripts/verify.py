@@ -294,3 +294,60 @@ assert diff.getbbox()
 diff.paste((0,0,0),(96,256,584,504))
 assert not diff.getbbox(),diff.getbbox()
 print("PASS  isolated image trim, transparency, source resolution, horizontal flip and exact pixels at other placements")
+
+# Use the declared sample password and verify the entire visible output against
+# its marked counterpart in a renderer independent of PDFKit.
+locked = qa / "delivery-protected.pdf"
+assert PdfReader(locked,strict=True).is_encrypted
+subprocess.run([qpdf,locked,"@-","--check"],input=b"--password=sample-open-2026\n",
+               check=True,stdout=subprocess.DEVNULL)
+scan = qa / "delivery-scan.pdf"
+paper = PdfReader(scan,strict=True)
+assert not paper.metadata and "/Metadata" not in paper.root_object
+marked = pdfium.PdfDocument(qa / "marked.pdf")
+protected = pdfium.PdfDocument(locked,password="sample-open-2026")
+scanned = pdfium.PdfDocument(scan)
+assert len(marked) == len(protected) == len(scanned) == 4
+for n,page in enumerate(paper.pages):
+    assert not page.extract_text() and not page.get("/Annots")
+    assert len(page.images)==1 and page.images[0].image.size==(1050,1400)
+    expected = marked[n].render(scale=2).to_pil().convert("RGB")
+    obtained = protected[n].render(scale=2).to_pil().convert("RGB")
+    assert not ImageChops.difference(expected,obtained).getbbox(),n
+    picture = scanned[n].render(scale=2).to_pil().convert("RGB")
+    assert max(ImageStat.Stat(ImageChops.difference(expected,picture)).mean) < 4,n
+for document in [marked,protected,scanned]:
+    document.close()
+print("PASS  password-protected delivery matches the marked PDF exactly, metadata-free scans keep page numbers and 1400 px images")
+
+
+# A catalog-level PieceInfo requires a fresh modification date. Do not strip
+# application data or link annotations along with the document's Info dictionary.
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, NameObject, TextStringObject, DecodedStreamObject
+from pypdf.annotations import Link
+from tempfile import TemporaryDirectory
+with TemporaryDirectory(dir=qa) as directory:
+    folder = Path(directory)
+    source, target = folder / "source.pdf", folder / "cleaned.pdf"
+    sample = PdfWriter()
+    sample.add_blank_page(width=255,height=390)
+    sample.add_metadata({"/Author":"SAMPLE AUTHOR","/ModDate":"D:20010101140510Z"})
+    data = DictionaryObject({NameObject("/Private"):TextStringObject("Workflow"),
+                             NameObject("/LastModified"):TextStringObject("D:20010101140510Z")})
+    sample.root_object[NameObject("/PieceInfo")] = DictionaryObject({NameObject("/Publisher"):data})
+    xmp = DecodedStreamObject()
+    xmp.set_data(b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><x:author>QA_XMP</x:author></x:xmpmeta>")
+    xmp.update({NameObject("/Type"):NameObject("/Metadata"),NameObject("/Subtype"):NameObject("/XML")})
+    sample.root_object[NameObject("/Metadata")] = sample._add_object(xmp)
+    sample.add_annotation(page_number=0,annotation=Link(rect=(0,10,150,32),url="https://example.com/"))
+    sample.write(source)
+    subprocess.run([qpdf.parent / "PageComposer","clean",source,target],check=True)
+    subprocess.run([qpdf,"--check",target],check=True,stdout=subprocess.DEVNULL)
+    result = PdfReader(target,strict=True)
+    assert list(result.metadata)==["/ModDate"] and result.metadata.modification_date.year != 2001
+    assert result.root_object["/PieceInfo"]["/Publisher"]["/Private"]=="Workflow"
+    assert "/Metadata" not in result.root_object and b"QA_XMP" not in target.read_bytes()
+    annot = result.pages[0]["/Annots"][0].get_object()
+    assert annot["/Subtype"]=="/Link" and annot["/A"]["/URI"]=="https://example.com/"
+print("PASS  clean XMP and original dates while preserving links and PieceInfo with a fresh modification time")

@@ -41,6 +41,7 @@ printf '0 10 20 470 620\n' > trim
 ./compose boxes input.pdf trim cropped.pdf
 printf '0 第一章\n' > chapters
 ./compose outline input.pdf chapters book.pdf
+./compose clean "$qa/marked.pdf" cleaned.pdf
 printf '1\n980 700 2\n0 5 5 475 680 1\n1 490 5 475 680 1\n' > plan
 ./compose "$qa/材料.pdf" plan joined.pdf
 ./compose parts "$qa/capacity.pdf" 100000 sized > sized.log
@@ -60,7 +61,7 @@ done
 if ./compose parts input.pdf 100000 sized 2>/dev/null; then exit 1; fi
 ./compose parts "$qa/filled.pdf" 100000000 copied-form > form.log
 "$q" --check copied-form/0.pdf >/dev/null
-for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf; do
+for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf; do
     "$q" --check "$path" >/dev/null
 done
 echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits and forms"

@@ -47,7 +47,8 @@ enum NoteExport {
 extension NoteExport {
     /// Only finalized opaque pixels enter a fresh document. Never place a
     /// removable vector shape on top of the original private document.
-    static func rasterize(_ pages: [Sheet], to url: URL, paper:PaperSize = .original, margin:CGFloat = 0) throws {
+    static func rasterize(_ pages: [Sheet], to url: URL, paper:PaperSize = .original, margin:CGFloat = 0,
+                          edge:Int = 2800) throws {
         guard let pdf = CGContext(url as CFURL, mediaBox: nil, nil) else {
             throw DeskError("无法生成遮盖副本。")
         }
@@ -57,7 +58,7 @@ extension NoteExport {
             for page in pages {
                 try Task.checkCancellation()
                 try autoreleasepool {
-                    let image = try PDFEngine.preview(page, maxPixels: 2800,files:inputs)
+                    let image = try PDFEngine.preview(page, maxPixels:edge,files:inputs)
                     guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
                           let opaque = CGContext(data: nil, width: source.width, height: source.height,
                                                  bitsPerComponent: 8, bytesPerRow: 0,

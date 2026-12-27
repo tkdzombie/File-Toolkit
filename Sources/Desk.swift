@@ -134,6 +134,8 @@ final class Desk: ObservableObject {
     @Published var content: ContentSession?
     @Published var editText: TextDraft?
     @Published var editPicture:PictureDraft?
+    @Published var deliveryDraft:DeliveryDraft?
+    var exportOnDismiss = false
     var activeDraft:UUID? { editText?.id ?? editPicture?.id }
     @Published var showEditableBounds = false
     @Published var formProblem: String?
@@ -171,7 +173,7 @@ final class Desk: ObservableObject {
     @Published private(set) var recent: [URL] = []
     var canReceive: Bool {
         proof == nil && pendingProof == nil && activeDraft == nil && review == nil && form == nil && !codeMaker && !searchPresented && !help && !confirmReset
-            && error == nil && (busy == nil || (directPending && automatic))
+            && deliveryDraft == nil && !exportOnDismiss && error == nil && (busy == nil || (directPending && automatic))
     }
     private var stopGeneration = 0
     func clearRecent() { recent = [] }
@@ -305,6 +307,8 @@ final class Desk: ObservableObject {
         tool = nil
         pendingProof = nil
         proof = nil
+        deliveryDraft = nil
+        exportOnDismiss = false
         review = nil
         form = nil
         content = nil
@@ -337,6 +341,12 @@ final class Desk: ObservableObject {
         proofIndex = nil
         if tool == .find { find.clear() }
         if tool == .protect { options.password = ""; options.confirmation = "" }
+        if options.delivery.active && !value.supportsDelivery {
+            options.delivery = PDFDelivery()
+            options.password = ""
+            options.confirmation = ""
+            toast("已退出 PDF 导出选项")
+        }
         if value == .redact { brush.kind = .cover; activeNote = nil }
         else if value == .annotate && brush.kind == .cover { brush.kind = .text; activeNote = nil }
         tool = value
@@ -596,7 +606,7 @@ final class Desk: ObservableObject {
         pages = updated
         toast("已同步 \(count) 页")
     }
-    func job() throws -> ExportJob {
+    func job(editingDelivery:Bool = false) throws -> ExportJob {
         if tool == .protect, let problem = options.passwordIssue { throw DeskError(problem) }
         if tool == .compress && !options.compressionValid { throw DeskError("文件上限应为 1 到 1000000 KB。") }
         if tool == .slice && !options.slice.valid { throw DeskError("请分成至少两格。") }
@@ -607,6 +617,7 @@ final class Desk: ObservableObject {
             throw DeskError("请先框选要遮盖的区域，并确保所在页已包含在导出范围内。")
         }
         var job = ExportJob(pages: indices.map { pages[$0] }, tool: tool ?? .organize, options: options, originals: originals)
+        if !editingDelivery, let problem = job.deliveryIssue { throw DeskError(problem) }
         if job.tool == .compress { job.compressed = compressed }
         if job.tool == .split { _ = try job.splitGroups() }
         if job.tool == .officeFormat { try job.validateOffice() }
@@ -676,8 +687,12 @@ final class Desk: ObservableObject {
         }
     }
     func quickSave() {
-        guard busy == nil, !home else { return }
+        guard busy == nil, !home, deliveryDraft == nil, !exportOnDismiss else { return }
         window?.makeFirstResponder(nil)
+        if area == nil && tool?.supportsDelivery == true && options.delivery.secure && !options.validPassword {
+            openDelivery(enabling:.protect)
+            return
+        }
         do {
             let task = try area == nil ? job():areaJob(.raster)
             save(task, to: try task.automaticDestination(in: directory), replace: false)
@@ -711,9 +726,10 @@ final class Desk: ObservableObject {
                 let old = job.inputBytes
                 info = old == bytes ? "已是较小版本" : "\(format(old)) → \(format(bytes))"
             }
-            return (target, info, ExportReceipt(output:target,names:names,tool:job.tool))
+            let next = job.protectsOutput ? nil : ExportReceipt(output:target,names:names,tool:job.tool)
+            return (target, info, next)
         }
-        if job.tool == .protect { options.password = ""; options.confirmation = "" }
+        if job.protectsOutput { options.password = ""; options.confirmation = "" }
         resultDetail = detail
         areaOutput = job.areaPageNumber == nil ? nil : job.tool
         receipt = next

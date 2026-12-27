@@ -149,6 +149,18 @@ enum Samples {
         opts.mark.text = "仅供审阅"
         opts.mark.numbered = true
         try save(.mark, "marked.pdf", pages, opts)
+        var delivery = ExportOptions()
+        delivery.mark = opts.mark
+        delivery.delivery.marked = true
+        delivery.delivery.style.clearProperties = true
+        delivery.delivery.secure = true
+        delivery.password = "sample-open-2026"
+        delivery.confirmation = delivery.password
+        try save(.organize,"delivery-protected.pdf",pages,delivery)
+        delivery.delivery.secure = false
+        delivery.delivery.style.quality = .compact
+        delivery.delivery.style.imageOnly = true
+        try save(.organize,"delivery-scan.pdf",pages,delivery)
         var record = pages[0]
         record.notes = [
             PageNote(kind:.text, box: CGRect(x: 0.23,y: 0.68,width: 0.16,height: 0.035), color: .blue, value: "样本签注"),

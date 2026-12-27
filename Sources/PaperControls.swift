@@ -124,6 +124,7 @@ struct DocumentShortcuts:View {
             ForEach(actions) { action in
                 Button {
                     if action == .layout { desk.sizePages() }
+                    else if action == .mark || action == .protect { desk.openDelivery(enabling:action) }
                     else { desk.quickAction(action) }
                 } label: {
                     HStack(spacing:8) {

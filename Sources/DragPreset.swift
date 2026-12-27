@@ -110,6 +110,7 @@ private enum DragSetting: Codable, Equatable {
 struct DragPreset: Codable, Equatable {
     private let setting:DragSetting
     private let visibleOnly:Bool
+    private let style:PDFStyle?
 
     var paginates: Bool {
         if case .paginated = setting { return true }
@@ -117,16 +118,24 @@ struct DragPreset: Codable, Equatable {
     }
     static func capture(_ tool:Tool, _ options:ExportOptions,paginate:Bool=false) -> Self? {
         guard let setting = DragSetting.capture(tool,options) else { return nil }
+        // A partial preset could silently produce an unmarked or unlocked copy.
+        if tool.supportsDelivery && (options.delivery.marked || options.delivery.secure) { return nil }
+        let style = tool.supportsDelivery && options.delivery.active ? options.delivery.style : nil
         if paginate && tool == .photo, case let .paper(p,m,g) = setting {
-            return Self(setting:.paginated(p,m,g),visibleOnly:options.clipToPixels)
+            return Self(setting:.paginated(p,m,g),visibleOnly:options.clipToPixels,style:style)
         }
-        return Self(setting:setting,visibleOnly:tool.supportsClip && options.clipToPixels)
+        return Self(setting:setting,visibleOnly:tool.supportsClip && options.clipToPixels,style:style)
     }
     func apply(to options:inout ExportOptions) {
         setting.apply(to:&options)
         // Loading a preset in an existing workspace must never undo a
         // deliberate decision to discard the hidden portions of this document.
         if visibleOnly { options.clipToPixels = true }
+        if let style {
+            options.delivery.style.quality = style.quality
+            if style.imageOnly { options.delivery.style.imageOnly = true }
+            if style.clearProperties { options.delivery.style.clearProperties = true }
+        }
     }
     func valid(for tool:Tool) -> Bool {
         var options = ExportOptions()

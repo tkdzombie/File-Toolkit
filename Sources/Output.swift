@@ -57,6 +57,7 @@ enum Grouping: String, CaseIterable, Codable {
 enum PictureFormat: String, CaseIterable, Codable { case jpg = "JPG", png = "PNG" }
 
 struct ExportOptions: Equatable {
+    var delivery = PDFDelivery()
     var officeFamily: OfficeFamily = .modern
     var preserveOffice = true
     var wordLayout = WordLayout.flow
@@ -216,6 +217,7 @@ struct ExportJob {
                  progress: (Int, Int) -> Void) throws -> URL {
         let batches = tool == .split ? try splitGroups() : groups
         guard !batches.isEmpty, !pages.isEmpty else { throw DeskError("请先添加要导出的页面。") }
+        if let deliveryIssue { throw DeskError(deliveryIssue) }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
         let fm = FileManager.default
         let folder = tool == .extract || sizedParts || batches.count > 1
@@ -278,7 +280,7 @@ struct ExportJob {
                 } else { try write(batch, to: path) }
                 if tool.pdfOutput {
                     let count = outputCount(batch)
-                    if tool == .protect {
+                    if protectsOutput {
                         guard let pdf = PDFDocument(url: path), pdf.isEncrypted, pdf.isLocked,
                               pdf.unlock(withPassword: options.password), pdf.pageCount == count else {
                             throw DeskError("无法验证加密文件，请更换密码重试。")
@@ -403,7 +405,7 @@ extension ExportJob {
         for (i,batch) in all.enumerated() {
             let path = all.count == 1 ? output : scratch.url("piece-\(i).pdf")
             try autoreleasepool {
-                try write(batch,to:path)
+                try write(batch,to:path,printing:true)
                 let made = try PDFEngine.load(path)
                 guard made.count == outputCount(batch) else { throw DeskError("请检查导出页数。") }
                 results.append(contentsOf:made)
@@ -415,7 +417,19 @@ extension ExportJob {
         return output
     }
 
-    private func write(_ batch: [Sheet], to path: URL) throws {
+    private func write(_ batch:[Sheet],to path:URL,printing:Bool = false) throws {
+        guard tool.supportsDelivery, options.delivery.active else { return try writeBase(batch,to:path) }
+        let scratch = try Scratch()
+        defer { scratch.clean() }
+        let base:URL
+        if ![.layout,.cards,.slice].contains(tool), let original = wholeDocument(batch) { base = original }
+        else {
+            base = scratch.url("base.pdf")
+            try writeBase(batch,to:base)
+        }
+        try deliver(base,to:path,printing:printing)
+    }
+    private func writeBase(_ batch: [Sheet], to path: URL) throws {
         try Task.checkCancellation()
         if tool == .outline || (tool == .organize && options.bookmarkSources && !options.clipToPixels &&
                                 options.grouping == .together && bySource.count > 1 && !batch.contains(where:\.covered)) {
@@ -505,7 +519,7 @@ extension ExportJob {
             else { try render(batch, to: input); base = input }
             if tool == .compress { try PDFEffects.compress(base, to: path, level: options.compression, limitKB:options.pdfLimitKB) }
             else if tool == .protect { try LocalPDF.protect(base, to: path, options: options) }
-            else if tool == .clean { try LocalPDF.run(["--remove-info", "--remove-metadata", base.path, path.path]) }
+            else if tool == .clean { try LocalPDF.clean(base,to:path) }
             else if tool == .mark { try options.mark.apply(base, to: path) }
             else { try writeLongImage(base, to: path) }
         default:

@@ -41,7 +41,8 @@ enum PDFOpsTests {
         let clean = try export(.clean, "已清理.pdf")
         let cleaned = PDFDocument(url: clean)!
         let attrs = cleaned.documentAttributes
-        try expect(attrs?[PDFDocumentAttribute.authorAttribute] == nil && attrs?[PDFDocumentAttribute.titleAttribute] == nil, "删除 PDF 作者和标题字段")
+        try expect(attrs?[PDFDocumentAttribute.authorAttribute] == nil && attrs?[PDFDocumentAttribute.titleAttribute] == nil &&
+                   attrs?[PDFDocumentAttribute.modificationDateAttribute] == nil, "删除 PDF 作者、标题和修改日期字段")
         try expect(cleaned.pageCount == 2 && cleaned.string?.contains("第 2 页") == true, "清理保留内容")
         print("OK  document-level metadata removal")
         let photo = try f.pdf("插图.pdf", pages: 2) { ctx, i in

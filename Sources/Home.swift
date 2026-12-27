@@ -22,10 +22,11 @@ extension Color {
     static let line = paper(0xE6E7EE, 0x3A3A43)
 }
 struct FilledButton: ButtonStyle {
+    var height:CGFloat = 38
     @Environment(\.isEnabled) var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white).padding(.horizontal, 18).frame(height: 38)
+            .foregroundStyle(.white).padding(.horizontal, 18).frame(height:height)
             .background(Color.brand.opacity(configuration.isPressed ? 0.82 : 1), in: RoundedRectangle(cornerRadius: 10))
             .opacity(enabled ? 1 : 0.45)
     }

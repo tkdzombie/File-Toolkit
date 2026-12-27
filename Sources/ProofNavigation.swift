@@ -55,7 +55,7 @@ extension ExportJob {
 
 extension Desk {
     func showProofSide(_ index:Int) {
-        guard let current, let task = try? job(), let item = task.pagedPreview(focus:current.id,position:index) else { return }
+        guard let current, let task = try? job(editingDelivery:true), let item = task.pagedPreview(focus:current.id,position:index) else { return }
         if let id = item.focus { selected = id }
         proofIndex = index
     }
@@ -64,7 +64,7 @@ extension Desk {
 extension Desk {
     private var navigationProof: PagedPreview? {
         guard !overview, tool?.paged == true, let current else { return nil }
-        return (try? job())?.pagedPreview(focus:current.id,position:proofIndex)
+        return (try? job(editingDelivery:true))?.pagedPreview(focus:current.id,position:proofIndex)
     }
     @discardableResult func jumpTo(_ text:String) -> Bool {
         guard !home, busy == nil, text.utf8.count <= 64 else { return false }

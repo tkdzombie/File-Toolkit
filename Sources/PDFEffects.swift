@@ -10,12 +10,12 @@ enum PDFEffects {
     }
 
     // Change image streams only. Redrawing text can change CJK Unicode mappings.
-    static func compress(_ input: URL, to output: URL, level: Int, limitKB:Int = 1000) throws {
+    static func compress(_ input: URL, to output: URL, level: Int, limitKB:Int = 1000, imageEdge:Int? = nil) throws {
         guard (-1...3).contains(level), level != 3 || (1...1_000_000).contains(limitKB) else {
             throw DeskError("文件上限应为 1 到 1000000 KB。")
         }
         try process(input, output) { _, temp in
-            try PDFImages.optimize(input, to: temp, level: level, limitKB:limitKB)
+            try PDFImages.optimize(input, to: temp, level: level, limitKB:limitKB,imageEdge:imageEdge)
             let old = try input.resourceValues(forKeys: [.fileSizeKey]).fileSize
             let new = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize
             if let old, let new, new >= old {

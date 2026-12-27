@@ -17,9 +17,10 @@ struct RenderRequest: Equatable {
     var cards: CardOptions?
     var visual: DocumentPair?
     var tolerance = 24
+    var delivery: DeliveryRendering?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.tolerance == rhs.tolerance && lhs.visual?.leftName == rhs.visual?.leftName &&
+        lhs.delivery == rhs.delivery && lhs.tolerance == rhs.tolerance && lhs.visual?.leftName == rhs.visual?.leftName &&
         lhs.visual?.rightName == rhs.visual?.rightName && lhs.visual?.left.first?.id == rhs.visual?.left.first?.id &&
         lhs.cards == rhs.cards && lhs.cutout == rhs.cutout && lhs.photo == rhs.photo && lhs.scan == rhs.scan && lhs.layout == rhs.layout && lhs.pixels == rhs.pixels && lhs.paper == rhs.paper && lhs.margin == rhs.margin &&
         lhs.mark == rhs.mark && lhs.position == rhs.position && lhs.total == rhs.total &&
@@ -31,6 +32,7 @@ struct RenderRequest: Equatable {
     func render() throws -> NSImage {
         try Task.checkCancellation()
         guard let first = pages.first else { throw DeskError("请检查导出页码。") }
+        if let delivery { return try delivery.render(self) }
         if let scan { return try ScanEngine.preview(first, options: scan, pixels: pixels) }
         if let cutout {
             let cg = try CutoutEngine.image(first,options:cutout,maxPixels:pixels)
@@ -109,7 +111,7 @@ struct PreviewImage<Content: View>: View {
             failure = nil
             do {
                 let worker = small ? Renderer.thumbnails : Renderer.previews
-                if request.cutout == nil && (request.photo != nil || request.scan != nil || request.layout != nil || request.visual != nil || request.cards != nil || request.join != .separate || request.mark != nil || small || request.pages.first?.isPicture == true) {
+                if request.cutout == nil && (request.delivery != nil || request.photo != nil || request.scan != nil || request.layout != nil || request.visual != nil || request.cards != nil || request.join != .separate || request.mark != nil || small || request.pages.first?.isPicture == true) {
                     try await Task.sleep(for: .milliseconds(request.photo != nil ? 265 : (small ? 85 : 155)))
                 }
                 let result = try await worker.image(request)
@@ -196,7 +198,7 @@ struct PreviewArea: View {
         return RenderRequest(pages: [page], pixels: 2400, paper: opts.paper, margin: opts.margin)
     }
     var body: some View {
-        let proof = tool.paged ? (try? desk.job())?.pagedPreview(focus:page.id,position:desk.proofIndex) : nil
+        let proof = tool.paged ? (try? desk.job(editingDelivery:true))?.pagedPreview(focus:page.id,position:desk.proofIndex) : nil
         VStack(spacing: 0) {
             if tool == .visual && proof == nil {
                 ContentUnavailableView("选择两个版本",systemImage:tool.symbol,

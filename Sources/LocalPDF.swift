@@ -85,6 +85,9 @@ enum LocalPDF {
 }
 
 extension LocalPDF {
+    static func clean(_ source:URL,to output:URL) throws {
+        try run(["clean",source.path,output.path],helper:.composer)
+    }
     static func protect(_ source: URL, to target: URL, options: ExportOptions) throws {
         guard options.validPassword else { throw DeskError("请填写并确认打开密码，最长 127 字节。") }
         // No password is stored in argv, a temporary file, or application defaults.
@@ -92,7 +95,9 @@ extension LocalPDF {
         let owner = Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &rng) }).base64EncodedString()
         let record = ["--password-mode=unicode", "--encrypt", "--user-password=" + options.password,
                       "--owner-password=" + owner, "--bits=256", "--", ""].joined(separator: "\n")
-        try run([source.path, "@-", target.path], stdin: Data(record.utf8))
+        // PDFKit can attempt to load objects from compressed object streams
+        // before the open password is available. Keep ordinary streams compressed.
+        try run([source.path, "--object-streams=disable", "@-", target.path], stdin: Data(record.utf8))
     }
 }
 

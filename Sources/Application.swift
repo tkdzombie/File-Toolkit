@@ -47,7 +47,10 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         return true
     }
     func canClose() -> Bool {
-        if desk.form != nil || desk.proof != nil || desk.activeDraft != nil { NSSound.beep(); return false }
+        if desk.form != nil || desk.proof != nil || desk.activeDraft != nil || desk.deliveryDraft != nil || desk.exportOnDismiss {
+            NSSound.beep()
+            return false
+        }
         guard desk.hasPendingEdits else { return true }
         let alert = NSAlert()
         alert.messageText = "结束当前编辑？"

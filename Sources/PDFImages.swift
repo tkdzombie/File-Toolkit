@@ -180,7 +180,7 @@ enum PDFImages {
         Recipe(1450,0.63),settings[2],Recipe(940,0.44),Recipe(760,0.34),Recipe(600,0.26),Recipe(450,0.22)
     ]
     private static let lossless = ["--object-streams=generate","--recompress-flate","--compression-level=9"]
-    static func optimize(_ url: URL, to target: URL, level: Int, limitKB: Int) throws {
+    static func optimize(_ url: URL, to target: URL, level: Int, limitKB: Int, imageEdge:Int? = nil) throws {
         if level == -1 { return try LocalPDF.run(lossless + [url.path,target.path]) }
         let scratch = try Scratch()
         defer { scratch.clean() }
@@ -191,7 +191,8 @@ enum PDFImages {
         let pages = try index(url, in: scratch).pages
         guard pages.count == doc.numberOfPages else { throw DeskError("无法验证 PDF 页数。") }
         if settings.indices.contains(level) {
-            return try rewrite(url,to:target,document:doc,pages:pages,recipe:settings[level])
+            let recipe = imageEdge.map { Recipe(Double($0),settings[level].quality) } ?? settings[level]
+            return try rewrite(url,to:target,document:doc,pages:pages,recipe:recipe)
         }
         guard level == 3 else { throw DeskError("未知压缩模式。") }
         let first = scratch.url("lossless.pdf")

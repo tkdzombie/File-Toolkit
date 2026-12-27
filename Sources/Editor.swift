@@ -81,6 +81,7 @@ struct Inspector: View {
         return ExportJob(pages: [], tool: tool, options: desk.options, originals: [:]).suffix.uppercased()
     }
     private var ready: Bool { selection != nil && (tool != .resize || desk.options.photo.valid) && (tool != .mark || desk.options.mark.usable) &&
+        (!tool.supportsDelivery || !desk.options.delivery.active || (try? desk.job()) != nil) &&
         (tool != .protect || desk.options.validPassword) && (tool != .slice || desk.options.slice.valid) &&
         (tool != .compress || desk.options.compressionValid) && (tool != .layout || desk.options.layout.problem == nil) &&
         (![.redact, .compare, .visual, .form, .split, .outline, .mark, .officeFormat].contains(tool) || (try? desk.job()) != nil) }
@@ -241,7 +242,7 @@ struct Inspector: View {
                             }.labelsHidden().pickerStyle(.segmented)
                         }
                     }
-                    if tool == .organize && !desk.options.clipToPixels && desk.options.grouping == .together &&
+                    if tool == .organize && !desk.options.clipToPixels && !desk.options.delivery.style.imageOnly && desk.options.grouping == .together &&
                        desk.sourceCount > 1 && !desk.pages.contains(where:\.covered) {
                         Toggle("用文件名创建书签",isOn:$desk.options.bookmarkSources)
                     }
@@ -255,6 +256,7 @@ struct Inspector: View {
             }
             Divider()
             VStack(spacing: 11) {
+                if tool.supportsDelivery { DeliveryButton() }
                 HStack(spacing:4) {
                     DestinationPicker()
                     if DragPreset.capture(tool,desk.options) != nil || desk.presets[tool] != nil {
@@ -279,9 +281,9 @@ struct Inspector: View {
                     }
                     Spacer(minLength:0)
                     if let selection {
-                        if (tool.composite || tool == .split || tool == .officeFormat), let job = try? desk.job() {
+                        if (tool.composite || tool == .split || tool == .officeFormat), let job = try? desk.job(editingDelivery:true) {
                             Text(job.sizedParts ? "\(selection.count) 页" : "\(job.groups.count) 份").font(.callout).foregroundStyle(Color.dim)
-                        } else if (tool.paged || tool == .slice), let job = try? desk.job() {
+                        } else if (tool.paged || tool == .slice), let job = try? desk.job(editingDelivery:true) {
                             Text("\(job.groups.reduce(0) { $0 + job.outputCount($1) }) 页").font(.callout).foregroundStyle(Color.dim)
                         } else { Text("\(selection.count) 页").font(.callout).foregroundStyle(Color.dim) }
                     }

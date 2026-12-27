@@ -3,6 +3,7 @@ import SwiftUI
 struct MarkControls: View {
     @EnvironmentObject var desk: Desk
     @Binding var value: MarkOptions
+    @LocalState private var imageFailed = false
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
             HStack {
@@ -15,7 +16,12 @@ struct MarkControls: View {
             if value.mode == .text {
                 TextField("输入水印",text:$value.text).controlSize(.large)
             } else {
-                Button { desk.chooseStamp(watermark:true) } label: {
+                Button {
+                    desk.chooseStamp { png in
+                        imageFailed = png == nil
+                        if let png { value.logo = png }
+                    }
+                } label: {
                     HStack {
                         if let png = value.logo, let image = NSImage(data:png) {
                             Image(nsImage:image).resizable().scaledToFit().frame(width:56,height:30)
@@ -23,6 +29,7 @@ struct MarkControls: View {
                         Text(value.logo == nil ? "选择图片…" : "更换图片…")
                     }.frame(maxWidth:.infinity)
                 }.controlSize(.large)
+                if imageFailed { Text("无法读取图片，请重新选择。").foregroundStyle(.red).font(.callout) }
             }
             if value.hasWatermark {
                 Picker("排列",selection:$value.tiled) {

@@ -6,6 +6,7 @@
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
 #include <cmath>
+#include <ctime>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -33,6 +34,28 @@ void save(QPDF& pdf, char const* path) {
     QPDFWriter writer(pdf, path);
     writer.setObjectStreamMode(qpdf_o_generate);
     writer.write();
+}
+void cleanDocument(char const* input, char const* output) {
+    QPDF pdf;
+    openSource(pdf, input);
+    auto trailer = pdf.getTrailer();
+    auto catalog = pdf.getRoot();
+    trailer.removeKey("/Info");
+    catalog.removeKey("/Metadata");
+    // PDF 1.7 table 10.2 requires ModDate when PieceInfo is present.
+    // Preserve the application's private data and use the new copy's UTC
+    // creation instant, never the original file's modification history.
+    if (catalog.hasKey("/PieceInfo")) {
+        std::time_t now = std::time(nullptr);
+        std::tm utc {};
+        char date[32] {};
+        require(gmtime_r(&now, &utc) != nullptr);
+        require(std::strftime(date, sizeof(date), "D:%Y%m%d%H%M%SZ", &utc) != 0);
+        auto info = Object::newDictionary();
+        info.replaceKey("/ModDate", Object::newString(date));
+        trailer.replaceKey("/Info", pdf.makeIndirectObject(info));
+    }
+    save(pdf, output);
 }
 void normalizeFonts(char const* input, char const* plan, char const* output) {
     QPDF pdf;
@@ -238,7 +261,8 @@ int main(int argc, char** argv) {
             QPDF source;
             openSource(source,argv[2]);
             SizeSplit::run(source,argv[2],argv[3],argv[4]);
-        } else if (argc == 4) compose(argv[1], argv[2], argv[3]);
+        } else if (argc == 4 && std::string(argv[1]) == "clean") cleanDocument(argv[2],argv[3]);
+        else if (argc == 4) compose(argv[1], argv[2], argv[3]);
         else if (argc == 6 && std::string(argv[1]) == "form") fillForm(argv[2],argv[3],argv[4],argv[5]);
         else if (argc == 5 && std::string(argv[1]) == "boxes") cropBoxes(argv[2], argv[3], argv[4]);
         else if (argc == 5 && std::string(argv[1]) == "unicode") normalizeFonts(argv[2], argv[3], argv[4]);

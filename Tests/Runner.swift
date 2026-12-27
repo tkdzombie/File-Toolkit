@@ -94,6 +94,7 @@ enum Runner {
             ("dragorder", { try DragOrderTests.run() }),
             ("bookreview", { try await BookReviewTests.run() }),
             ("assemblyguards", { try AssemblyGuardTests.run() }),
+            ("rowbook", { try RowBookTests.run() }),
             ("samples", { try await Samples.run() }),
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),

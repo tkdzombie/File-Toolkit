@@ -9,32 +9,38 @@ enum TextInput {
     static let delimited = ["csv", "tsv"]
     static func table(_ file: URL) throws -> [[String]] {
         let text = try read(file)
-        let delimiter: Character = file.pathExtension.lowercased() == "tsv" ? "\t" : ","
+        let delimiter: Unicode.Scalar = file.pathExtension.lowercased() == "tsv" ? "\t" : ","
         enum Mode { case field, quoted, closed }
         var state = Mode.field, rows = [[String]](), row = [String](), cell = ""
         let error = DeskError("请检查“\(file.lastPathComponent)”中的引号和列分隔符。")
-        for (i, c) in text.enumerated() {
+        var fields = 0
+        func finishField() throws {
+            fields += 1
+            guard row.count < 16_384 else { throw DeskError("列数超出表格限制。") }
+            guard fields <= 2_000_000, rows.count < 1_048_576 else { throw DeskError("表格较大，请分批导入。") }
+            row.append(cell)
+            cell = ""
+        }
+        for (i, c) in text.unicodeScalars.enumerated() {
             if i % 4096 == 0 { try Task.checkCancellation() }
             if state == .quoted {
                 if c == "\"" { state = .closed }
-                else { cell.append(c) }
+                else { cell.unicodeScalars.append(c) }
             } else if c == delimiter || c == "\n" {
-                row.append(cell)
-                guard row.count <= 16_384 else { throw DeskError("列数超出表格限制。") }
-                cell = ""
+                try finishField()
                 state = .field
                 if c == "\n" { rows.append(row); row = [] }
             } else if c == "\"" && state == .closed {
-                cell.append(c)
+                cell.unicodeScalars.append(c)
                 state = .quoted
             } else if c == "\"" && cell.isEmpty {
                 state = .quoted
             } else if state == .closed {
                 if c != " " { throw error }
-            } else { cell.append(c) }
+            } else { cell.unicodeScalars.append(c) }
         }
         guard state != .quoted else { throw error }
-        if !row.isEmpty || !cell.isEmpty || state == .closed { row.append(cell); rows.append(row) }
+        if !row.isEmpty || !cell.isEmpty || state == .closed { try finishField(); rows.append(row) }
         guard !rows.isEmpty else { throw DeskError("表格为空。") }
         return rows
     }

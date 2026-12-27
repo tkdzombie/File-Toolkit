@@ -41,7 +41,8 @@ inline void apply(QPDF& pdf,std::istream& in) {
         in >> index >> kind >> name >> r >> g >> b >> count >> length;
         check(in.good() && index < pages.size() && name.size()==36 && count && count<=32768 &&
               length <= 16384 && r>=0 && g>=0 && b>=0 && r<=1 && g<=1 && b<=1 && in.get()=='\n');
-        check(kind=="Highlight");
+        const bool fill = kind=="Highlight";
+        check(fill || kind=="Underline" || kind=="StrikeOut" || kind=="Squiggly");
         std::string text(length,'\0');
         in.read(text.data(),static_cast<std::streamsize>(length));
         check(in.good() && in.get()=='\n');
@@ -59,7 +60,7 @@ inline void apply(QPDF& pdf,std::istream& in) {
         double left=1e9, bottom=1e9, right=-1e9, top=-1e9;
         std::ostringstream body;
         body << std::fixed << std::setprecision(6);
-        body << "q /GS gs " << r << " " << g << " " << b << " rg\n";
+        body << "q " << (fill ? "/GS gs " : "1 J 1 j ") << r << " " << g << " " << b << (fill ? " rg\n" : " RG\n");
         for (size_t j = 0; j < count; ++j) {
             std::array<Point,4> quad;
             for (auto& p : quad) {
@@ -73,7 +74,21 @@ inline void apply(QPDF& pdf,std::istream& in) {
                 auto p=quad.at(n);
                 body << p.x << " " << p.y << " " << token << " ";
             };
-            op(0,'m'); op(1,'l'); op(3,'l'); op(2,'l'); body << "h f\n";
+            if (!fill) body << "q ";
+            op(0,'m'); op(1,'l'); op(3,'l'); op(2,'l');
+            if (fill) body << "h f\n";
+            else {
+                double weight=0;
+                size_t segments=0;
+                in >> weight >> segments;
+                check(in.good() && weight>0 && weight<1e6 && segments>=2 && segments<=4097);
+                body << "h W n " << weight << " w ";
+                for (size_t k=0; k<segments; ++k) {
+                    auto p=readPoint(in);
+                    body << p.x << " " << p.y << (k ? " l " : " m ");
+                }
+                body << "S Q\n";
+            }
         }
         check(right-left>1e-5 && top-bottom>1e-5);
         body << "Q\n";
@@ -83,7 +98,7 @@ inline void apply(QPDF& pdf,std::istream& in) {
         d.replaceKey("/Type",Obj::newName("/XObject"));
         d.replaceKey("/Subtype",Obj::newName("/Form"));
         d.replaceKey("/BBox",rect);
-        d.replaceKey("/Resources",Obj::parse("<< /ExtGState << /GS << /Type /ExtGState /BM /Multiply /ca 0.38 /CA 0.38 >> >> >>"));
+        d.replaceKey("/Resources",fill ? Obj::parse("<< /ExtGState << /GS << /Type /ExtGState /BM /Multiply /ca 0.38 /CA 0.38 >> >> >>") : Obj::newDictionary());
         auto appearance=Obj::newDictionary();
         appearance.replaceKey("/N",ap);
         auto note=Obj::newDictionary();
@@ -92,7 +107,7 @@ inline void apply(QPDF& pdf,std::istream& in) {
         note.replaceKey("/Rect",rect);
         note.replaceKey("/QuadPoints",coords);
         note.replaceKey("/C",Obj::newArray({real(r),real(g),real(b)}));
-        note.replaceKey("/CA",real(0.38));
+        note.replaceKey("/CA",real(fill ? 0.38 : 1));
         note.replaceKey("/F",Obj::newInteger(4));
         note.replaceKey("/P",page);
         note.replaceKey("/NM",Obj::newString(name));

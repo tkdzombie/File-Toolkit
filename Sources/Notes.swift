@@ -6,14 +6,35 @@ enum NoteKind: String, CaseIterable {
     case move = "移动", text = "文字", ink = "手写", highlight = "高亮", frame = "方框"
     case tick = "打勾", cross = "打叉", arrow = "箭头", stamp = "图片", cover = "遮盖"
     case rewrite = "替换"
-    var isMarkup: Bool { self == .highlight }
-    var subtype:String? { self == .highlight ? "Highlight" : nil }
+    case underline = "下划线", strike = "删除线", wave = "波浪线"
+    static let markups:[Self] = [.highlight,.underline,.strike,.wave]
+    var isMarkup: Bool { subtype != nil }
+    var defaultColor:NoteColor {
+        switch self {
+        case .highlight: return .gold
+        case .strike,.wave: return .red
+        case .underline: return .blue
+        default: return .black
+        }
+    }
+    var subtype:String? {
+        switch self {
+        case .highlight: return "Highlight"
+        case .underline: return "Underline"
+        case .strike: return "StrikeOut"
+        case .wave: return "Squiggly"
+        default: return nil
+        }
+    }
     var symbol: String {
         switch self {
         case .move: return "arrow.up.and.down.and.arrow.left.and.right"
         case .text: return "textformat"
         case .ink: return "signature"
         case .highlight: return "highlighter"
+        case .underline: return "underline"
+        case .strike: return "strikethrough"
+        case .wave: return "scribble"
         case .frame: return "rectangle"
         case .tick: return "checkmark"
         case .cross: return "xmark"
@@ -51,7 +72,7 @@ struct NoteBrush: Equatable {
 /// the view without detaching a note from the underlying content.
 struct PageNote: Identifiable, Equatable {
     var id = UUID()
-    let kind: NoteKind
+    var kind: NoteKind
     var box: CGRect
     var color: NoteColor = .black
     var value: String = ""
@@ -116,6 +137,13 @@ struct PageNote: Identifiable, Equatable {
             ctx.setBlendMode(.multiply)
             ctx.setAlpha(0.38)
             for rect in regions { ctx.fill(displayBox(bounds,crop:crop,region:rect)) }
+        case .underline, .strike, .wave:
+            for rect in regions {
+                let path = markupLine(in:displayBox(bounds,crop:crop,region:rect),weight:weight)
+                ctx.setLineWidth(path.width)
+                ctx.addLines(between:path.points)
+                ctx.strokePath()
+            }
         case .ink, .arrow:
             let path = points.map(convert)
             guard let start = path.first, let end = path.last else { return }

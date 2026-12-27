@@ -7,6 +7,11 @@ struct TextSpan:Equatable {
     let text:String
     let boxes:[CGRect]
     var turns:Int = 0
+    func markup(_ kind:NoteKind,crop:CGRect) -> PageNote {
+        let regions = boxes.map { $0.insetBy(dx:-0.0004,dy:-0.0004).intersection(crop) }
+        let envelope = regions.reduce(CGRect.null) { $0.union($1) }
+        return PageNote(kind:kind,box:envelope,color:kind.defaultColor,turns:turns,lines:regions)
+    }
 }
 
 struct PageText {
@@ -210,18 +215,15 @@ extension Desk {
         guard kind.isMarkup || kind == .cover, let span = selectedText, let current else { return }
         do { _ = try InputSnapshot([current]) }
         catch { clearSelection(); self.error = error.localizedDescription; return }
-        let margin:CGFloat = kind == .cover ? 0.003 : 0.0004
-        let boxes = span.boxes.map { $0.insetBy(dx:-margin,dy:-margin).intersection(current.crop) }
         let notes:[PageNote]
         if kind.isMarkup {
-            let envelope = boxes.reduce(CGRect.null) { $0.union($1) }
-            notes = [PageNote(kind:kind,box:envelope,color:.gold,turns:span.turns,lines:boxes)]
+            notes = [span.markup(kind,crop:current.crop)]
         } else {
-            notes = boxes.map { PageNote(kind:.cover,box:$0) }
+            notes = span.boxes.map { PageNote(kind:.cover,box:$0.insetBy(dx:-0.003,dy:-0.003).intersection(current.crop)) }
         }
         checkpoint()
         pages[index].notes.append(contentsOf:notes)
         activeNote = notes.last?.id
-        toast(kind == .cover ? "已遮盖，导出整份图像 PDF · ⌘Z 撤销" : "已高亮 · ⌘Z 撤销")
+        toast(kind == .cover ? "已遮盖，导出整份图像 PDF · ⌘Z 撤销" : "已添加\(kind.rawValue) · ⌘Z 撤销")
     }
 }

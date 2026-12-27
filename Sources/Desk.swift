@@ -134,9 +134,10 @@ final class Desk: ObservableObject {
     @Published var content: ContentSession?
     @Published var editText: TextDraft?
     @Published var editPicture:PictureDraft?
+    @Published var commentDraft:CommentDraft?
     @Published var deliveryDraft:DeliveryDraft?
     var exportOnDismiss = false
-    var activeDraft:UUID? { editText?.id ?? editPicture?.id }
+    var activeDraft:UUID? { editText?.id ?? editPicture?.id ?? commentDraft?.id }
     @Published var showEditableBounds = false
     @Published var formProblem: String?
     @Published var codeMaker = false
@@ -314,6 +315,7 @@ final class Desk: ObservableObject {
         content = nil
         editText = nil
         editPicture = nil
+        commentDraft = nil
         formProblem = nil
         find = PageSearch()
         brush = NoteBrush()
@@ -337,6 +339,7 @@ final class Desk: ObservableObject {
         content = nil
         editText = nil
         editPicture = nil
+        commentDraft = nil
         compressed = nil
         proofIndex = nil
         if tool == .find { find.clear() }

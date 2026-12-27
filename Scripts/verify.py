@@ -361,3 +361,52 @@ if (qa / "table-area.png").is_file():
             ("标签纸","108","张"),("资料盒","111","个")
         ], list(sheet.values)
     print("PASS  PDF area and pure raster OCR in one workbook, all 30 cells and four single-character counter instances")
+
+for stem in ["review", "review-base", "review-flat"]:
+    subprocess.run([qpdf,"--check",qa / (stem + ".pdf")],check=True,stdout=subprocess.DEVNULL)
+doc = PdfReader(qa / "review.pdf",strict=True)
+base = pdfium.PdfDocument(qa / "review-base.pdf")
+marked = pdfium.PdfDocument(qa / "review.pdf")
+assert len(doc.pages)==len(marked)==len(base)==4
+annotations=["/Highlight","/Underline","/StrikeOut","/Squiggly"]
+slots=[(60,60,180,115),(205,60,325,115),(60,330,220,385),(60,770,350,825)]
+names=set()
+def check_marks(diff,i):
+    assert diff.size==(870,880), diff.size
+    for j,(a,b,c,d) in enumerate(slots):
+        extent=diff.crop((a,b,c,d)).getbbox()
+        assert extent and extent[2]-extent[0]>(c-a)*0.8,(i,j,extent)
+        lo,hi=[(0,55),(42,55),(20,36),(41,55)][j]
+        assert extent[1]>=lo and extent[3]<=hi,(i,j,extent)
+        diff.paste((0,0,0),(a-1,b-1,c+1,d+1))
+    assert diff.getbbox() is None, (i,diff.getbbox())
+
+for i,page in enumerate(doc.pages):
+    notes=[r.get_object() for r in page["/Annots"]]
+    assert [a["/Subtype"] for a in notes]==annotations
+    for item in notes:
+        assert item.raw_get("/P")==page.indirect_reference
+        assert len(item["/QuadPoints"])==8 and item["/F"]==4
+        appearance=item["/AP"]["/N"]
+        assert appearance["/Subtype"]=="/Form" and appearance["/BBox"]==item["/Rect"]
+        assert item["/Contents"]=="核对数量 📝\n(1) /Contents，=2+2，< > & \\ /P"
+        names.add(item["/NM"])
+    expected=base[i].render(scale=2).to_pil().convert("RGB")
+    rendered=marked[i].render(scale=2,draw_annots=True).to_pil().convert("RGB")
+    hidden=marked[i].render(scale=2,draw_annots=False).to_pil().convert("RGB")
+    assert ImageChops.difference(expected,hidden).getbbox() is None
+    diff=ImageChops.difference(expected,rendered)
+    if i: diff=diff.rotate(i*90,expand=True)
+    check_marks(diff,i)
+with TemporaryDirectory() as tmp:
+    for mode in [[],["-hide-annotations"]]:
+        dest=Path(tmp)/str(len(mode))
+        subprocess.run(["pdftoppm","-png","-r","144","-cropbox",*mode,qa/"review.pdf",dest],check=True)
+    for i in range(4):
+        a,b=[Image.open(Path(tmp)/("%d-%d.png"%(k,i+1))).convert("RGB") for k in [0,1]]
+        check_marks(ImageChops.difference(a,b).rotate(90*i,expand=True),i)
+assert len(names)==16
+flat=PdfReader(qa / "review-flat.pdf",strict=True)
+assert len(flat.pages)==1 and not flat.pages[0].get("/Annots") and not flat.pages[0].extract_text()
+assert len(flat.pages[0].images)==1
+print("PASS  16 removable vector markups, rotated crop alignment, Unicode comments and a flattened redacted copy")

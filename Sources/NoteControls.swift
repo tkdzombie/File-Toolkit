@@ -9,23 +9,24 @@ struct NoteControls: View {
     var active: PageNote? { page.notes.first { $0.id == desk.activeNote } }
 
     private var tools: [NoteKind] {
-        masking ? [.cover, .move] : [.text, .ink, .move, .tick, .cross, .stamp, .highlight, .frame, .arrow]
+        masking ? [.cover, .move] : [.text, .ink, .move, .tick, .cross, .stamp, .highlight, .frame, .arrow,
+                                     .underline,.strike,.wave]
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: 10) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: masking ? 2 : 3), spacing: 4) {
                 ForEach(tools, id: \.self) { item in
                     let on = item == kind
                     Button {
                         desk.brush.kind = item
-                        if item == .highlight { desk.brush.color = .gold }
+                        if item.isMarkup { desk.brush.color = item.defaultColor }
                         else if desk.brush.color == .gold { desk.brush.color = .black }
                         if item == .stamp && desk.brush.image == nil { desk.chooseStamp() }
                     } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: item.symbol).font(.system(size: 16, weight: .medium))
+                        VStack(spacing: 3) {
+                            Image(systemName: item.symbol).font(.system(size: 15, weight: .medium))
                             Text(item.rawValue).font(.system(size: 11, weight: .medium))
-                        }.frame(maxWidth: .infinity).frame(height: 51)
+                        }.frame(maxWidth: .infinity).frame(height: 42)
                             .foregroundStyle(on ? Color.linkInk : Color.ink)
                             .background(on ? Color.linkInk.opacity(0.11) : Color.pale, in: RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
@@ -65,16 +66,7 @@ struct NoteControls: View {
                     }.buttonStyle(.link).font(.callout)
                 }
                 if kind != .stamp && kind != .move {
-                    HStack(spacing: 12) {
-                        ForEach(NoteColor.allCases, id: \.self) { color in
-                            Button { desk.brush.color = color } label: {
-                                Circle().fill(Color(nsColor: color.value)).frame(width: 21, height: 21)
-                                    .overlay(Circle().stroke(Color.dim.opacity(0.2), lineWidth: 1))
-                                    .overlay(Circle().stroke(desk.brush.color == color ? Color.linkInk : .clear, lineWidth: 1.7).padding(-3))
-                                    .padding(3)
-                            }.buttonStyle(.plain).accessibilityLabel(color.rawValue).help(color.rawValue)
-                        }
-                    }
+                    ReviewColors(choice:$desk.brush.color)
                     if kind == .text || kind == .tick || kind == .cross {
                         Stepper("大小  \(Int(desk.brush.size))", value: $desk.brush.size, in: 8...100)
                     } else if kind != .highlight {
@@ -91,7 +83,13 @@ struct NoteControls: View {
                 HStack {
                     Text("选中 · " + active.kind.rawValue).font(.callout).foregroundStyle(Color.dim)
                     Spacer()
+                    if active.kind.isMarkup && !masking {
+                        IconButton("text.bubble","编辑批注…") { desk.editComment(active) }
+                    }
                     IconButton("trash", "移除选中标记") { desk.removeNote(active.id) }
+                }
+                if !masking && !active.comment.isEmpty {
+                    Text(active.comment).lineLimit(3).font(.callout).foregroundStyle(Color.dim)
                 }
                 if desk.pages.count > 1 {
                     Button { desk.repeatNote(active) } label: { Text("应用到其余页").frame(maxWidth: .infinity) }

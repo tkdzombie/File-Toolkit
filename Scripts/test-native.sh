@@ -42,6 +42,28 @@ printf '0 10 20 470 620\n' > trim
 printf '0 第一章\n' > chapters
 ./compose outline input.pdf chapters book.pdf
 ./compose clean "$qa/marked.pdf" cleaned.pdf
+cat > review <<'PLAN'
+2
+0 Highlight 51dafbf8-2222-3333-4444-555555555555 1 0.8 0.03 2 6
+校对
+40 590 144 590 40 566 144 566
+80 490 154 490 80 461 154 461
+0 Underline 52dafbf8-2222-3333-4444-555555555555 0 0 1 1 0
+
+40 590 144 590 40 566 144 566
+1.3 2 41 568 143 568
+PLAN
+./compose review input.pdf review proof.pdf
+./compose review proof.pdf review append.pdf
+head -n 6 review > short-review
+sed 's/Highlight/Unknown/g' review > bad-kind
+sed 's/2 6$/2 20000/' review > bad-size
+sed 's/0 Underline/4 Underline/' review > bad-page
+sed 's/1.3 2 41/1.3 0 41/' review > bad-path
+for invalid in short-review bad-kind bad-size bad-page bad-path; do
+    if ./compose review input.pdf "$invalid" rejected.pdf 2>/dev/null; then exit 1; fi
+    test ! -e rejected.pdf
+done
 printf '1\n980 700 2\n0 5 5 475 680 1\n1 490 5 475 680 1\n' > plan
 ./compose "$qa/材料.pdf" plan joined.pdf
 ./compose parts "$qa/capacity.pdf" 100000 sized > sized.log
@@ -61,7 +83,7 @@ done
 if ./compose parts input.pdf 100000 sized 2>/dev/null; then exit 1; fi
 ./compose parts "$qa/filled.pdf" 100000000 copied-form > form.log
 "$q" --check copied-form/0.pdf >/dev/null
-for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf; do
+for path in omitted.pdf changed.pdf imported.pdf batch.pdf cropped.pdf book.pdf joined.pdf cleaned.pdf proof.pdf append.pdf; do
     "$q" --check "$path" >/dev/null
 done
-echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits and forms"
+echo "PASS  ASan + UBSan on File Toolkit C++ helpers, batch edits, transforms, resources, crop, outline, layout, split limits, annotations and forms"

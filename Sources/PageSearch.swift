@@ -37,7 +37,7 @@ struct PageSearch {
             try autoreleasepool {
                 var needsOCR = true
                 var native = [CGRect]()
-                if !scan && !sheet.isPicture && sheet.notes.isEmpty {
+                if !scan && !sheet.isPicture && sheet.notes.allSatisfy({ $0.kind.isMarkup }) {
                     if sheet.source != url { document = PDFDocument(url:sheet.source); url = sheet.source }
                     guard let doc = document, !doc.isLocked, doc.allowsCopying,
                           let page = doc.page(at:sheet.index) else { throw DeskError("无法查找文档的文字。") }
@@ -63,7 +63,7 @@ struct PageSearch {
                         guard !box.isEmpty, box.width * box.height >= normalized.width * normalized.height * 0.75 else { continue }
                         guard result.count < limit else { throw exceeded }
                         native.append(box)
-                        result.append(Hit(page:sheet.id,box:box,turns:sheet.turns,ocr:false))
+                        result.append(Hit(page:sheet.id,box:box,turns:((page.rotation/90)%4+4)%4,ocr:false))
                     }
                 }
                 if needsOCR && !nativeOnly {
@@ -131,7 +131,7 @@ extension Desk {
     }
     func applyFound(_ kind: NoteKind, all: Bool, original:Bool = false) {
         guard busy == nil, tool == .find, let current = find.current,
-              [.rewrite,.cover,.highlight].contains(kind) else { return }
+              kind.isMarkup || kind == .rewrite || kind == .cover else { return }
         let items = all ? find.hits : [current]
         let text = find.replacement.trimmingCharacters(in:.whitespacesAndNewlines)
         if kind == .rewrite && (text.isEmpty || items.contains(where:\.ocr)) { return }
@@ -150,7 +150,7 @@ extension Desk {
                 let rect = hit.box
                 let margin: CGFloat = kind == .cover ? 0.003 : 0.0004
                 let box = rect.insetBy(dx:-margin,dy:-margin).intersection(crop)
-                let note = PageNote(kind:kind,box:box,color:kind == .highlight ? .gold : .black,
+                let note = PageNote(kind:kind,box:box,color:kind.defaultColor,
                                     value:kind == .rewrite ? text : "",turns:hit.turns)
                 notes.append(note)
                 if hit.id == current.id { lastID = note.id }

@@ -59,6 +59,16 @@ import SwiftUI
         guard let map = try PageText(p) else { throw DeskError("文字") }
         desk.selection = map.word(at:.init(x:0.107,y:0.055))
         try await capture(Editor(tool:.organize,page:p),"selection")
+        desk.commentSelection()
+        guard let comment=desk.commentDraft else { throw DeskError("缺少选区") }
+        try await capture(CommentEditor(draft:comment),"comment",w:414,h:372)
+        var changed=comment.item
+        changed.kind = .wave
+        changed.color = .red
+        changed.comment = "请再核对一下单价和数量，补齐后发给采购。"
+        let modified=CommentDraft(page:p,item:changed,quote:"材料清单")
+        try await capture(CommentEditor(draft:modified),"comment-night",dark:true,w:414,h:372)
+        desk.commentDraft=nil
         desk.openDelivery()
         guard let cleanDraft = desk.deliveryDraft else { throw DeskError("缺少 PDF 导出设置") }
         try await capture(DeliveryEditor(draft:cleanDraft),"delivery",w:722,h:478)

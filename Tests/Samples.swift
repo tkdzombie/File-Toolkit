@@ -13,6 +13,26 @@ enum Samples {
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
         let sourceFiles = try TestFiles()
         defer { sourceFiles.clean() }
+        let reviewInput = try SelectionTests.sample(sourceFiles)
+        var reviewed = Sheet(source:reviewInput)
+        reviewed.crop = CGRect(x:0.02,y:0.03,width:0.87,height:0.88)
+        let annotations:[(NoteKind,CGRect)] = [
+            (.highlight, CGRect(x:0.08,y:0.09,width:0.12,height:0.055)),
+            (.underline, CGRect(x:0.225,y:0.09,width:0.12,height:0.055)),
+            (.strike, CGRect(x:0.08,y:0.36,width:0.16,height:0.055)),
+            (.wave, CGRect(x:0.08,y:0.80,width:0.29,height:0.055))]
+        reviewed.notes = annotations.map { kind,box in
+            PageNote(kind:kind,box:box,color:kind.defaultColor,comment:ReviewTests.comment)
+        }
+        var reviewedPages=[Sheet]()
+        for _ in 0..<4 {
+            reviewedPages.append(reviewed.duplicate())
+            reviewed.rotateClockwise()
+        }
+        try ReviewTests.save(reviewedPages,file("review.pdf"))
+        try ReviewTests.save(reviewedPages.map(\.basePage),file("review-base.pdf"))
+        reviewed.notes.append(.init(kind:.cover,box:annotations[0].1))
+        try ReviewTests.save([reviewed],file("review-flat.pdf"))
         let originalArt = try IllustrationTests.sample(sourceFiles)
         try fm.copyItem(at:originalArt,to:file("art.pdf"))
         let embedded = try EditableContent(PDFEngine.load(originalArt)[0])

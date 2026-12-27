@@ -31,9 +31,18 @@ struct FindControls: View {
                 }
             }
             Divider()
-            Picker("操作",selection:$action) {
-                ForEach([NoteKind.highlight,.cover,.rewrite],id:\.self) { Text($0.rawValue).tag($0) }
+            Picker("操作",selection:Binding(get:{ action.isMarkup ? NoteKind.highlight : action },set:{ action=$0 })) {
+                Text("标注").tag(NoteKind.highlight)
+                Text("遮盖").tag(NoteKind.cover)
+                Text("替换").tag(NoteKind.rewrite)
             }.pickerStyle(.segmented).labelsHidden()
+            if action.isMarkup {
+                Picker("标注样式",selection:$action) {
+                    ForEach(NoteKind.markups,id:\.self) { item in
+                        Image(systemName:item.symbol).help(item.rawValue).accessibilityLabel(item.rawValue).tag(item)
+                    }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
             if action == .rewrite {
                 TextField("替换为",text:$desk.find.replacement)
                 Picker("替换方式",selection:$original) {

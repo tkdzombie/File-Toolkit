@@ -35,7 +35,7 @@ private struct TextOverlay:NSViewRepresentable {
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.staticText)
         view.setAccessibilityLabel("选择 PDF 文字")
-        view.setAccessibilityHelp("拖动选择，双击选词，三击选行。右键高亮或遮盖。")
+        view.setAccessibilityHelp("拖动选择，双击选词，三击选行。右键批注或遮盖。")
         return view
     }
     func updateNSView(_ view:SelectionView, context:Context) {
@@ -128,7 +128,11 @@ final class SelectionView:NSView {
         if desk.selectedText != nil {
             item("拷贝文字",#selector(copyWords),"doc.on.doc")
             if desk.canEditSelection { item("修改所选文字…",#selector(rewrite),"pencil") }
-            item("高亮",#selector(highlight),"highlighter")
+            item("添加批注…",#selector(comment),"text.bubble")
+            for kind in NoteKind.markups {
+                item(kind.rawValue,#selector(mark(_:)),kind.symbol)
+                menu.items.last?.representedObject=kind.rawValue
+            }
             item("遮盖（保存时转为图像 PDF）",#selector(cover),"rectangle.fill")
             if desk.selectedQuery != nil { item("查找所选文字",#selector(search),"magnifyingglass") }
             menu.addItem(.separator())
@@ -138,7 +142,12 @@ final class SelectionView:NSView {
     }
     @objc private func copyWords() { desk?.copySelection() }
     @objc private func rewrite() { desk?.editSelection() }
-    @objc private func highlight() { desk?.markSelection(.highlight) }
+    @objc private func comment() { desk?.commentSelection() }
+    @objc private func mark(_ sender:NSMenuItem) {
+        if let value=sender.representedObject as? String, let kind=NoteKind(rawValue:value) {
+            desk?.markSelection(kind)
+        }
+    }
     @objc private func cover() { desk?.markSelection(.cover) }
     @objc private func search() { desk?.openSearch() }
     @objc private func selectWords() { selectPage() }
@@ -147,32 +156,22 @@ final class SelectionView:NSView {
 struct SelectionActions:View {
     @EnvironmentObject var desk:Desk
     var body:some View {
-        ViewThatFits(in:.horizontal) {
-            HStack(spacing:0) {
-                copy
-                if desk.canEditSelection {
-                    IconButton("pencil","修改所选文字…") { desk.editSelection() }
-                }
-                IconButton("highlighter","高亮所选文字") { desk.markSelection(.highlight) }
-                IconButton("rectangle.fill","遮盖所选文字，导出整份图像 PDF") { desk.markSelection(.cover) }
-                if desk.selectedQuery != nil {
-                    IconButton("magnifyingglass","查找所选文字 ⌘F") { desk.openSearch() }
-                }
-            }.fixedSize()
-            HStack(spacing:0) {
-                copy
-                Menu {
-                    if desk.canEditSelection { Button("修改所选文字…") { desk.editSelection() } }
-                    Button("高亮") { desk.markSelection(.highlight) }
-                    Button("遮盖（保存时转为图像 PDF）") { desk.markSelection(.cover) }
-                    if desk.selectedQuery != nil { Button("查找所选文字") { desk.openSearch() } }
-                } label: { Image(systemName:"ellipsis.circle") }
-                    .menuStyle(.borderlessButton).fixedSize()
+        HStack(spacing:0) {
+            IconButton("doc.on.doc","拷贝所选文字 ⌘C") { desk.copySelection() }
+            if desk.canEditSelection {
+                IconButton("pencil","修改所选文字…") { desk.editSelection() }
             }
-        }
-        .background(Color.paperBG,in:RoundedRectangle(cornerRadius:8))
-    }
-    private var copy:some View {
-        IconButton("doc.on.doc","拷贝所选文字 ⌘C") { desk.copySelection() }
+            IconButton("highlighter","高亮所选文字，右键选择线型") { desk.markSelection(.highlight) }
+                .contextMenu {
+                    ForEach(NoteKind.markups,id:\.self) { kind in
+                        Button { desk.markSelection(kind) } label: { Label(kind.rawValue,systemImage:kind.symbol) }
+                    }
+                }
+            IconButton("text.bubble","添加批注或划线…") { desk.commentSelection() }
+            IconButton("rectangle.fill","遮盖所选文字，导出整份图像 PDF") { desk.markSelection(.cover) }
+            if desk.selectedQuery != nil {
+                IconButton("magnifyingglass","查找所选文字 ⌘F") { desk.openSearch() }
+            }
+        }.fixedSize().background(Color.paperBG,in:RoundedRectangle(cornerRadius:8))
     }
 }

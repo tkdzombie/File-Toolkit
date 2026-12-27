@@ -248,7 +248,10 @@ struct PreviewArea: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(spacing: 5) {
-                if let proof {
+                if desk.selectedText != nil {
+                    SelectionActions()
+                    IconButton("xmark","取消选区 Esc") { desk.clearSelection() }
+                } else if let proof {
                     IconButton("chevron.left","上一张") { desk.showProofSide(proof.number - 1) }.disabled(proof.number == 0)
                     JumpCounter(position:proof.number+1,count:proof.total,sheets:true)
                     IconButton("chevron.right","下一张") { desk.showProofSide(proof.number + 1) }.disabled(proof.number + 1 >= proof.total)
@@ -258,8 +261,7 @@ struct PreviewArea: View {
                     IconButton("chevron.right", "下一页") { desk.select(desk.index + 1) }.disabled(desk.index >= desk.pages.count - 1)
                 } else { Text("拼接预览").padding(.leading, 6) }
                 Spacer()
-                if desk.selectedText != nil { SelectionActions(); Spacer() }
-                else if desk.supportsArea {
+                if desk.selectedText == nil && desk.supportsArea {
                     Button { desk.toggleArea() } label: {
                         Label(desk.area == nil ? "框选" : "退出框选",systemImage:"rectangle.dashed")
                             .foregroundStyle(desk.area == nil ? Color.ink:Color.linkInk)

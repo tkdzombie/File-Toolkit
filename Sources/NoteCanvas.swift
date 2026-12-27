@@ -30,7 +30,7 @@ struct NoteSurface {
         case .ink, .arrow:
             if hypot(dx,dy) < 2 { return nil }
             box = box.insetBy(dx: -1/full.width, dy: -1/full.height).intersection(crop)
-        case .highlight, .cover, .frame:
+        case .highlight, .underline, .strike, .wave, .cover, .frame:
             if min(dx, dy) < 2 { return nil }
         case .text, .stamp, .tick, .cross:
             var h = max(3, side * brush.size / 595)

@@ -38,6 +38,17 @@ enum FindTests {
         try expect(PDFDocument(url:out)?.string?.contains("abc102") == true, "高亮保留文字层")
         desk.undo()
         try expect(desk.pages.allSatisfy(\.notes.isEmpty),"一次撤销全部")
+        for kind in [NoteKind.underline,.strike,.wave] {
+            desk.searchPages()
+            try await BatchTests.wait(desk)
+            desk.applyFound(kind,all:true)
+            let marked=desk.pages.flatMap(\.notes)
+            try expect(marked.count==2 && marked.allSatisfy { $0.kind==kind && $0.color==kind.defaultColor },"所有匹配项批量添加\(kind.rawValue)")
+            desk.searchPages()
+            try await BatchTests.wait(desk)
+            try expect(desk.find.hits.count==2 && !desk.find.hits.contains(where:\.ocr),"添加标注后仍搜索原文")
+            desk.undo()
+        }
         desk.options.range = "1"
         desk.find.term = "客户"
         desk.searchPages()

@@ -24,6 +24,67 @@ enum ReviewTests {
         try expect(try Data(contentsOf:original)==before && output.page(at:1)?.annotations.isEmpty==true,"原稿和第二页保持不变")
         print("OK  one standard PDF highlight with three separate quadrilaterals, original text intact")
         try verifyGeometry(f,original)
+        try verifyMarks(desk,f)
+        try verifyComment(desk,f)
+    }
+    @MainActor static func verifyComment(_ desk:Desk,_ f:TestFiles) throws {
+        let page=desk.pages[0]
+        guard let word=try PageText(page)?.word(at:.init(x:0.126,y:0.12)) else { throw DeskError("缺少单词") }
+        desk.selection=word
+        desk.commentSelection()
+        guard let draft=desk.commentDraft else { throw DeskError("未打开批注") }
+        try expect(draft.quote=="Alpha" && desk.history.isEmpty && !desk.canReceive,"预览选择并阻止拖入")
+        desk.commentDraft=nil
+        try expect(desk.selection==word && desk.pages[0].notes.isEmpty,"取消时保留选区")
+        desk.commentSelection()
+        guard let fresh=desk.commentDraft else { throw DeskError("未重新打开批注") }
+        try expect(desk.saveComment(draft,kind:.wave,color:.red,text:"旧值") != nil,"过期编辑器禁止提交")
+        try expect(desk.saveComment(fresh,kind:.underline,color:.green,text:String(repeating:"字",count:6000)) != nil,"限制超长内容")
+        try expect(desk.saveComment(fresh,kind:.underline,color:.green,text:comment)==nil,"保存评论")
+        guard let note=desk.current?.notes.first else { throw DeskError("没有新标注") }
+        try expect(note.kind == .underline && note.comment==comment && note.color == .green && desk.history.count==1,"保存为单次修改")
+        desk.editComment(note)
+        guard let editing=desk.commentDraft else { throw DeskError("未打开修改") }
+        try expect(editing.item.comment==comment && desk.saveComment(editing,kind:.strike,color:.blue,text:"更正")==nil,"再次编辑")
+        try expect(desk.pages[0].notes.count==1 && desk.pages[0].notes[0].id==note.id && desk.pages[0].notes[0].kind == .strike,"修改不复制批注")
+        desk.undo()
+        try expect(desk.pages[0].notes==[note],"撤销恢复原批注")
+        desk.undo()
+        try expect(desk.pages[0].notes.isEmpty,"再撤销恢复原页面")
+        print("OK  create and revise a text comment, cancellation, stale draft, length validation and undo")
+    }
+    @MainActor static func verifyMarks(_ desk:Desk,_ f:TestFiles) throws {
+        let kinds = [("下划线","Underline"),("删除线","StrikeOut"),("波浪线","Squiggly")]
+        desk.undo()
+        let focus = CGPoint(x:0.126,y:0.12)
+        guard let word=try PageText(desk.pages[0])?.word(at:focus) else { throw DeskError("未找到测试词") }
+        var sheets=[Sheet]()
+        for (title,type) in kinds {
+            guard let kind=NoteKind(rawValue:title), NSImage(systemSymbolName:kind.symbol,accessibilityDescription:nil) != nil
+            else { throw DeskError("缺少文字标注工具 \(title)") }
+            desk.selection = word
+            desk.markSelection(kind)
+            var sheet=desk.pages[0]
+            try expect(sheet.notes.count==1 && sheet.notes.first?.kind==kind && desk.canSelectText,"添加\(title)后可继续选字")
+            sheet.notes[0].comment=comment
+            for _ in 0..<4 {
+                sheets.append(sheet.duplicate())
+                sheet.rotateClockwise()
+            }
+            desk.undo()
+            try expect(desk.pages[0].notes.isEmpty,"撤销\(title)")
+            let single=f("\(type).pdf")
+            try save([sheet],single)
+            let doc=try PDFEngine.openPDF(single)
+            try expect(doc.page(at:0)?.annotations.first?.type==type,"\(title)保留标准类型 \(String(describing:doc.page(at:0)?.annotations.first?.type))")
+        }
+        try save(sheets,f("all-marks.pdf"))
+        let doc=try PDFEngine.openPDF(f("all-marks.pdf"))
+        try expect(doc.pageCount==12 && (0..<12).allSatisfy { i in
+            guard let a=doc.page(at:i)?.annotations.first else { return false }
+            return a.contents==comment && a.type==kinds[i/4].1
+        },"各类文字标注随页面旋转")
+        print("OK  underline, strike-out and squiggly on four rotations, undo and original selection preserved")
     }
 
     static func save(_ pages:[Sheet],_ file:URL) throws {

@@ -23,6 +23,11 @@ q="$PWD/.build/qpdf/bin/qpdf"
 cd "$work"
 "$q" --empty --pages "$qa/材料.pdf" 1 -- input.pdf
 ./edit list input.pdf > objects.json
+./edit ink "$qa/review.pdf" 1 0 > ink
+test "$(stat -f %z ink)" -gt 100000
+./edit ink "$qa/nested.pdf" 0 3 > nested-ink
+if ./edit ink input.pdf 0 4 >/dev/null 2>&1; then exit 1; fi
+if ./edit ink input.pdf 10 0 >/dev/null 2>&1; then exit 1; fi
 ./edit list "$qa/art-trimmed.pdf" > art.json
 grep -q '"image":' art.json
 ./edit list "$qa/reflow.pdf" > paragraph.json

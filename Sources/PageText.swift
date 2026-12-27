@@ -117,6 +117,55 @@ struct PageText {
         return TextSpan(page:id,text:text.substring(with:range),boxes:boxes,turns:turns)
     }
     var all:TextSpan { span(0,glyphs.count-1) }
+    /// Never use the envelope of a multi-line annotation. It may include
+    /// unselected columns, paragraphs or a covered field.
+    func excerpt(_ regions:[CGRect],ink:VisibleInk) throws -> String {
+        guard !regions.isEmpty else { return "" }
+        let frame=regions.reduce(CGRect.null){ $0.union($1) }
+        var hits=[Int]()
+        var tests=0
+        for (i,glyph) in glyphs.enumerated() {
+            if i%128==0 { try Task.checkCancellation() }
+            let box=glyph.box
+            let center=CGPoint(x:box.midX,y:box.midY)
+            guard frame.contains(center) else { continue }
+            tests+=regions.count
+            if tests>8_000_000 { return "" }
+            guard regions.contains(where:{ $0.contains(center) }) else { continue }
+            hits.append(i)
+        }
+        // When a second string sits on top of an earlier one, either can
+        // account for the same visible pixels. Keep the rendered clip only.
+        let byX=hits.sorted { glyphs[$0].box.minX<glyphs[$1].box.minX }
+        for (index,i) in byX.enumerated() {
+            let a=glyphs[i].box
+            for j in byX.dropFirst(index+1) {
+                let b=glyphs[j].box
+                if b.minX>=a.maxX { break }
+                tests+=1
+                if tests>8_000_000 { return "" }
+                let overlap=a.intersection(b)
+                if overlap.width>=min(a.width,b.width)*0.4 &&
+                    overlap.height>=min(a.height,b.height)*0.4 { return "" }
+            }
+        }
+        var result=""
+        var prior:Int?
+        for i in hits {
+            let glyph=glyphs[i]
+            guard ink.contains(glyph.box) else { continue }
+            if let p=prior {
+                if p+1 != i || glyphs[p].line != glyph.line { result+="\n" }
+                else {
+                    let start=NSMaxRange(glyphs[p].range)
+                    result+=text.substring(with:NSRange(location:start,length:glyph.range.location-start))
+                }
+            }
+            result+=text.substring(with:glyph.range)
+            prior=i
+        }
+        return result
+    }
     func paragraph(around item:EditableContent.Item,in layer:EditableContent) throws -> ParagraphRegion {
         let point = CGPoint(x:item.box.midX,y:item.box.midY)
         let problem = DeskError("无法独立定位这一行。请用“修改文字”或手动选取完整行。")

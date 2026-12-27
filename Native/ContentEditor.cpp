@@ -1,4 +1,4 @@
-// A short-lived process that operates on a disposable, isolated one-page PDF.
+// Changes use a disposable one-page PDF. The ink probe is read-only.
 // PDFium is initialized without a script engine. A second pass in Swift checks
 // the modified page with an independent renderer before adopting it.
 #include <fpdf_edit.h>
@@ -15,6 +15,7 @@
 #include <sstream>
 #include <vector>
 #include "ContentParts.hpp"
+#include "VisibleInk.hpp"
 #include <qpdf/JSON.hh>
 
 namespace {
@@ -142,6 +143,15 @@ int main(int argc, char** argv) {
         QPDF pdf, extra;
         pdf.processFile(argv[2]);
         require(!pdf.isEncrypted() && pdf.allowExtractAll() && pdf.allowModifyAll());
+        if (argc == 5 && std::string(argv[1])=="ink") {
+            Engine sdk;
+            auto index=[](std::string const& value) {
+                require(!value.empty() && value.size()<=8 && value.find_first_not_of("0123456789")==std::string::npos);
+                return std::stoi(value);
+            };
+            ink::mask(argv[2],index(argv[3]),index(argv[4]));
+            return 0;
+        }
         auto pages = QPDFPageDocumentHelper(pdf).getAllPages();
         require(pages.size() == 1);
         auto& page = pages[0];

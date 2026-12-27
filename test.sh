@@ -22,6 +22,11 @@ if [ ! -x "$out" ] || [ test.sh -nt "$out" ] || [ -n "$(find Sources Tests -name
     name="$(basename "$out")"
     swiftc -D TESTING -swift-version 5 -target "$(uname -m)-apple-macosx15.0" -whole-module-optimization "${flags[@]}" \
         Sources/*.swift Tests/*.swift -o "$scratch/$name"
+    # Keep Swift's matching debug symbols with a successful sanitizer build.
+    if [ -d "$scratch/$name.dSYM" ]; then
+        if [ -e "$out.dSYM" ] || [ -L "$out.dSYM" ]; then mv "$out.dSYM" "$scratch/previous.dSYM"; fi
+        mv "$scratch/$name.dSYM" "$out.dSYM"
+    fi
     mv -f "$scratch/$name" "$out"
     rm -rf "$scratch"
     trap - EXIT

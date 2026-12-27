@@ -24,6 +24,9 @@ while [ "$1" != "-o" ]; do shift; done
 echo 'compiled' >> calls
 printf '#!/bin/bash\nexit 0\n' > "$2"
 chmod +x "$2"
+case "$2" in
+    *-asan) mkdir "$2.dSYM"; printf '%s' "$SIMULATED_EXIT" > "$2.dSYM/version" ;;
+esac
 exit "$SIMULATED_EXIT"
 COMPILER
 chmod +x mock/swiftc
@@ -35,4 +38,13 @@ for script in ./test.sh Scripts/test-layout.sh; do
     SIMULATED_EXIT=0 "$script" >/dev/null
     test "$(wc -l < calls)" -eq 2
 done
+SIMULATED_EXIT=0 TOOLKIT_TEST_CONFIG=asan ./test.sh
+symbols=.build/ToolkitTests-asan.dSYM
+test "$(cat "$symbols/version")" = 0
+printf 'old' > "$symbols/version"
+touch Sources/View.swift
+if SIMULATED_EXIT=1 TOOLKIT_TEST_CONFIG=asan ./test.sh; then exit 1; fi
+test "$(cat "$symbols/version")" = old
+SIMULATED_EXIT=0 TOOLKIT_TEST_CONFIG=asan ./test.sh
+test "$(cat "$symbols/version")" = 0
 echo "PASS  failed builds never replace test or layout executables, successful builds are reused"

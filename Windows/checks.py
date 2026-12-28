@@ -1,0 +1,252 @@
+"""Exercise the same frozen application, using synthetic documents in a private directory."""
+import hashlib
+import os
+import platform
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import time
+import traceback
+from zipfile import ZipFile
+
+from PIL import Image, ImageDraw
+from pypdf import PdfReader, PdfWriter
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtWidgets import QFileDialog
+
+from engine import Options, ROOT, TOOLS, Workspace, office_path, publish, selection, page_image
+from quickwheel import sector
+from ui import Toolkit
+
+
+def word_sample(path):
+    with ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", '''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>''')
+        z.writestr("_rels/.rels", '''<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>''')
+        z.writestr("word/document.xml", '''<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+        <w:p><w:r><w:t>File Toolkit Alpha</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p>
+        <w:p><w:r><w:t>File Toolkit Beta</w:t></w:r></w:p></w:body></w:document>''')
+
+
+def test(app, root, log, output):
+    def passed(message):
+        log.write("PASS  " + message + "\n")
+        log.flush()
+
+    def wait():
+        limit = time.monotonic() + 185
+        while window.job or window.timer.isActive():
+            app.processEvents()
+            time.sleep(.012)
+            assert time.monotonic() < limit, "UI timeout"
+        app.processEvents()
+
+    def snap(widget, name):
+        app.processEvents()
+        shot = widget.grab()
+        assert not shot.isNull() and shot.width() >= 300
+        if output:
+            assert shot.save(str(output / (name+".png")))
+
+    def drop(widget, paths, point):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+        enter = QDragEnterEvent(point, Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+        app.sendEvent(widget, enter)
+        assert enter.isAccepted(), "drag rejected"
+        evt = QDropEvent(QPointF(point), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+        app.sendEvent(widget, evt)
+        assert evt.isAccepted(), "drop rejected"
+        wait()
+
+    source = root / "客户 资料 #1"
+    source.mkdir()
+    target = root / "交付 文件"
+    target.mkdir()
+    a, b = source / "封面.jpg", source / "清单.png"
+    for path, color in [(a, "#5053ce"), (b, "#0f816a")]:
+        photo = Image.new("RGB", (800, 1060), "white")
+        art = ImageDraw.Draw(photo)
+        art.rectangle((0, 0, 800, 272), color)
+        art.text((55, 60), "FILE TOOLKIT", fill="white", font_size=56)
+        art.text((55, 153), "2026   /   Project report", fill="white", font_size=32)
+        for i, text in enumerate(["Overview", "Deliverables", "Timeline", "Notes"]):
+            y = 334 + 168*i
+            art.text((55, y), f"0{i+1}     {text}", fill=color, font_size=36)
+            art.rectangle((55, y+70, 720-i*42, y+83), "#dfe3ed")
+            art.rectangle((55, y+105, 560, y+118), "#e9ebf4")
+        photo.save(path)
+    doc = source / "季度计划.docx"
+    word_sample(doc)
+    originals = {p: hashlib.sha256(p.read_bytes()).digest() for p in source.iterdir()}
+    window = Toolkit()
+    window.show()
+    app.processEvents()
+    window.wheel.enable(False)
+    snap(window, "home")
+    passed("GUI started: "+app.platformName()+" / "+platform.platform()+" / "+platform.machine())
+    drop(window, [a,b], QPoint(320, 120))
+    assert window.product and window.product.count == 2, window.status.toolTip()
+    assert set(source.iterdir()) == set(originals)
+    window.preview.forward.click()
+    wait()
+    assert window.page == 1
+    window.inputs.setCurrentRow(1)
+    window.shift(-1)
+    wait()
+    assert window.files == [b,a]
+    snap(window, "editor")
+    window.confirm_button.click()
+    window.confirm_button.click()
+    wait()
+    pdf = window.saved
+    assert pdf and pdf.parent == source and len(PdfReader(pdf).pages) == 2
+    assert len(list(source.glob("*.pdf"))) == 1
+    red,green,blue = page_image(pdf, 0, 600).getpixel((8,8))
+    assert green > red and green > blue, "page order"
+    window.home()
+    passed("JPG + PNG drag, preview, reorder, duplicate confirmation and actual PDF pixels")
+    assert selection("2,1-2", 2) == [1,0,1]
+    for entry in ["0","3","1-0","-1","1,","1-x"]:
+        try:
+            selection(entry, 2)
+            raise AssertionError(entry)
+        except ValueError:
+            pass
+    passed("selection and invalid ranges")
+    work = Workspace()
+    for tool in TOOLS:
+        if tool == "text":
+            continue
+        result = work.build([pdf], Options(tool))
+        assert result.render(0).width > 0
+        path = publish(result, target)
+        if tool in {"png","jpg","split"}:
+            assert sorted(x.stem for x in path.iterdir()) == ["001", "002"]
+            if tool == "split":
+                assert len(PdfReader(path/"002.pdf").pages) == 1
+        elif tool == "long":
+            with Image.open(path) as im:
+                assert im.height > im.width*2
+        else:
+            reader = PdfReader(path)
+            assert len(reader.pages) == (1 if tool in {"join","grid"} else 2)
+            page = reader.pages[0]
+            if tool == "crop":
+                assert abs(float(page.cropbox.width)/float(page.mediabox.width) - .9) < .001
+            if tool == "join":
+                assert abs(float(page.mediabox.height)-1060) < .01
+            if tool == "rotate":
+                assert page.rotation == 90
+            if tool == "clean":
+                assert not reader.metadata
+            if tool == "reverse":
+                red,green,blue = page_image(path, 0, 600).getpixel((8,8))
+                assert blue > green and blue > red
+        passed(tool+" output read back")
+    result = work.build([pdf,pdf], Options("join","2,3", choice=1))
+    assert abs(float(PdfReader(result.source).pages[0].mediabox.width)-800) < .01
+    first = publish(result,target)
+    second = publish(result,target)
+    assert first != second and first.read_bytes() == second.read_bytes()
+    passed("horizontal join, mixed ranges and safe duplicate names")
+    protected = PdfWriter()
+    protected.add_blank_page(width=100,height=120)
+    protected.encrypt("test-document")
+    protected.write(str(root/"locked.pdf"))
+    try:
+        work.build([root/"locked.pdf"], Options())
+        raise AssertionError("encrypted input")
+    except ValueError:
+        pass
+    passed("encrypted PDF rejected")
+    wheel = window.wheel
+    assert [sector(*xy) for xy in [(0,-110),(110,0),(0,110),(-110,0),(0,0)]] == [0,2,4,6,None]
+    wheel.origin = QPoint(162,162)
+    wheel.show()
+    wheel.track(QPoint(162,52))
+    snap(wheel,"wheel")
+    drop(wheel, [a,b], QPoint(162,52))
+    assert window.quick and not window.isVisible() and window.card.isVisible()
+    window.card.preview.forward.click()
+    wait()
+    window.card.save.buttons[1].click()
+    assert window.place == 1
+    window.card.save.buttons[2].click()
+    assert window.place == 2
+    window.card.save.buttons[0].click()
+    assert window.directory == source
+    choose = QFileDialog.getExistingDirectory
+    try:
+        QFileDialog.getExistingDirectory = lambda *args: str(target)
+        window.card.save.buttons[3].click()
+        QFileDialog.getExistingDirectory = lambda *args: ""
+        window.card.save.buttons[3].click()
+    finally:
+        QFileDialog.getExistingDirectory = choose
+    assert window.directory == target and window.page == 1
+    snap(window.card,"preview")
+    window.card.details.click()
+    assert not window.quick and window.page == 1 and window.directory == target
+    window.home()
+    passed("wheel hit testing, Qt drag/drop, tray preview, quick destinations, chooser cancel and edit handoff")
+    window.start([pdf],"crop",True)
+    wait()
+    assert not window.isVisible() and window.product
+    window.directory = root/"missing"
+    window.card.confirm.click()
+    wait()
+    assert not window.saved and window.product
+    window.card.save.buttons[0].click()
+    window.card.confirm.click()
+    wait()
+    assert window.saved and window.saved.is_file() and not window.isVisible()
+    window.home()
+    passed("invalid folder, retry, confirm without opening editor")
+    if office_path():
+        drop(window.tiles["pdf"], [doc], QPoint(20,20))
+        assert window.product and window.product.count == 2, window.status.toolTip()
+        assert not doc.with_suffix(".pdf").exists()
+        window.confirm_button.click()
+        wait()
+        assert window.saved and window.saved.name == doc.stem+".pdf"
+        assert len(PdfReader(window.saved).pages) == 2
+        txt = work.build([window.saved], Options("text"))
+        text = txt.source.read_text(encoding="utf-8-sig")
+        assert "Alpha" in text and "Beta" in text
+        passed("DOCX to two-page PDF, extracted text, isolated Office profile and Unicode paths")
+    else:
+        try:
+            work.build([doc], Options())
+            raise AssertionError("Office required")
+        except ValueError as error:
+            assert "LibreOffice" in str(error)
+        passed("lite mode prompts for LibreOffice")
+    if (ROOT / "Office").is_dir():
+        assert office_path() and "Office" in Path(office_path()).parts
+    for path, digest in originals.items():
+        assert hashlib.sha256(path.read_bytes()).digest() == digest
+    work.close()
+    assert not work.root.exists()
+    window.quit()
+    passed("originals unchanged, temporary workspace removed")
+
+
+def run(app):
+    destination = os.environ.get("TOOLKIT_REPORT")
+    output = Path(destination).absolute() if destination else None
+    if output:
+        output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="ft-test-", ignore_cleanup_errors=True) as temp:
+        with ((output or Path(temp))/"results.txt").open("w", encoding="utf-8") as log:
+            try:
+                test(app, Path(temp), log, output)
+                log.write("OK\n")
+                return 0
+            except Exception:
+                traceback.print_exc(file=log)
+                return 1

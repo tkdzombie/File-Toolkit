@@ -328,3 +328,9 @@ footer nav { font-size: 14px; }
   .action:hover { transform: translateY(-2px); }
   .action:active { transform: translateY(0); }
 }
+
+.downloads > p.mac-heading { margin-top: 48px; }
+@media (max-width: 410px) {
+  .edition h3 { font-size: 16px; }
+  .edition a { font-size: 13px; padding: 10px 11px; }
+}

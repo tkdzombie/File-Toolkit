@@ -1,26 +1,26 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="Docs/Brand/cover-dark.png">
-    <img src="Docs/Brand/cover.png" width="100%" alt="File Toolkit · Mac 上的本地文档工具箱">
+    <img src="Docs/Brand/cover.png" width="100%" alt="File Toolkit · Windows 与 Mac 本地文档工具箱">
   </picture>
 </p>
 
 <p align="center">
   <strong>拖入 Word 或图片转成 PDF，拖入多份 PDF 合成一份。</strong><br>
-  42 项工具在 Mac 上运行，无需注册或上传文档。
+  Windows 版 16 项工具，Mac 版 42 项。无需注册，文件在本机处理。
 </p>
 
 <p align="center">
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip"><img src="Docs/Brand/full.png" width="146" alt="下载完整版"></a>&nbsp;&nbsp;
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64-lite.zip"><img src="Docs/Brand/lite.png" width="146" alt="下载轻量版"></a>
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
 </p>
 
 <p align="center">
-  Apple 芯片 · <a href="https://github.com/tkdzombie/File-Toolkit/releases/latest">v3.9.1</a> · 本地签名，未经 Apple 公证 · <a href="#安装">安装说明</a>
+  <a href="Windows/README.md">Windows 1.0.0</a> · <a href="Docs/Guide.md">macOS 3.9.1</a> · <a href="#安装">轻量版与安装说明</a>
 </p>
 
 <p align="center">
-  <a href="https://tkdzombie.github.io/File-Toolkit/">产品主页</a>　·　<a href="Docs/Guide.md">使用指南</a>　·　<a href="Docs/Tools.md">全部工具</a>　·　<a href="https://github.com/tkdzombie/File-Toolkit/issues">问题反馈</a>
+  <a href="https://tkdzombie.github.io/File-Toolkit/">产品主页</a>　·　<a href="Docs/Guide.md">使用指南</a>　·　<a href="Docs/Tools.md">Mac 工具</a>　·　<a href="https://github.com/tkdzombie/File-Toolkit/issues">问题反馈</a>
 </p>
 
 <p align="center">
@@ -32,7 +32,13 @@
   </a>
 </p>
 
-## 从拖放开始
+## Windows 快速操作
+
+把文件拖入窗口，或在资源管理器中拖起文件停半秒。将文件拖到快捷盘上的工具后松手，在托盘旁翻页、选保存位置，确认后另存。按住 Alt 拖动也可触发。
+
+[Windows 功能与限制](Windows/README.md) · [运行测试](https://github.com/tkdzombie/File-Toolkit/actions/workflows/windows.yml)
+
+## Mac 快速操作
 
 **[访达快捷盘](Docs/Guide.md#访达快捷盘)**　拖起文件停半秒，或按住 ⌥ 拖动。指向工具后松手，在菜单栏翻页、选保存位置，点「确认导出」即可。回圆心松手取消。
 
@@ -46,6 +52,14 @@
 
 ## 安装
 
+### Windows x64
+
+[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/SHA256SUMS)
+
+完整解压 ZIP，双击 **File Toolkit.exe**。建议需要 Word、Excel、PPT 转 PDF 的用户选择完整版。轻量版使用本机安装的 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
+
+### macOS
+
 Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖到「应用程序」。
 
 | 版本 | 大小 | 如何选择 |
@@ -56,6 +70,8 @@ Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖�
 发行包在 macOS 27.3.1 实测，采用本地临时签名，未经 Apple 公证。其他 Mac 可能阻止打开，可选择[在本机编译](Docs/Guide.md#从源码构建)。
 
 ## 从源码构建
+
+[Windows 构建与验证步骤](Windows/README.md#从源码构建)。
 
 在 Mac 上安装带 macOS 26 或更新 SDK 的 Xcode 命令行工具后，进入项目目录运行 `./build.sh --portable`。
 

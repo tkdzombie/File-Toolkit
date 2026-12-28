@@ -37,6 +37,20 @@ import PDFKit
         try expect(!key.trigger(at: top, time: 1, mode: .option, option: false), "仅快捷键")
         try expect(key.trigger(at: top, time: 1.1, mode: .option, option: true), "按键即时触发")
         let screen = CGRect(x: -1600, y: 32, width: 1600, height: 940)
+        let frame = CGRect(origin: .zero, size: WheelLayout.size)
+        var lifetime = WheelLifetime(pressTime: 0)
+        func step(_ now: TimeInterval, _ pressed: Bool, point: CGPoint = top, panel: CGRect? = frame,
+                  update: TimeInterval? = nil, finder: Bool = false) -> WheelLifetime.Step {
+            lifetime.step(now: now, pressed: pressed, point: point, panelFrame: panel,
+                          lastDragUpdate: update, finderFrontmost: finder)
+        }
+        try expect(step(0.3, true, panel: nil) == .stop, "非访达来源不触发")
+        try expect(step(0.5, true, panel: nil, finder: true) == .checkGesture, "从访达唤出")
+        try expect(step(1.5, true) == .wait && step(60, true) == .wait, "焦点转移后长时间悬停不收盘")
+        try expect(step(61, false) == .wait && step(61.1, true) == .wait && step(62, false) == .wait,
+                   "短暂松键信号恢复后重置宽限期")
+        try expect(step(62.4, false) == .stop, "松手且无拖放回调时清理")
+        try expect(step(63, true, point: CGPoint(x: -10, y: 100)) == .stop, "实际离开面板时收起")
         for x in [screen.minX, screen.maxX] {
             for y in [screen.minY, screen.maxY] {
                 try expect(screen.contains(WheelLayout.frame(at: CGPoint(x: x, y: y), in: screen)), "多屏四角")
@@ -70,7 +84,8 @@ import PDFKit
         let dragInfo = WheelTestDrag()
         defer { dragInfo.draggingPasteboard.releaseGlobally() }
         var presented = 0
-        let wheel = WheelDropView(desk: desk, onAccepted: { presented += 1 }, dismiss: {})
+        var dismissals = 0
+        let wheel = WheelDropView(desk: desk, onAccepted: { presented += 1 }, dismiss: { dismissals += 1 })
         wheel.configure([a], at: CGPoint(x: 50, y: 164))
         wheel.updateSelection(CGPoint(x: 52, y: 164))
         try expect(wheel.selected == nil, "贴边弹出不能预选工具")
@@ -84,9 +99,30 @@ import PDFKit
         try expect(!wheel.prepareForDragOperation(dragInfo), "中心取消")
         dragInfo.draggingLocation = top
         try expect(wheel.draggingUpdated(dragInfo) == .copy && wheel.selected == 0, "向上")
+        let beforeExit = dismissals
+        wheel.draggingExited(dragInfo)
+        try expect(dismissals == beforeExit, "指针还在快捷盘内，不能因为临时退出回调关盘")
+        try expect(wheel.draggingEntered(dragInfo) == .copy && wheel.selected == 0, "重新进入后保持选择")
+        try expect(wheel.wantsPeriodicDraggingUpdates(), "静止时持续跟踪拖放")
+        lifetime = WheelLifetime(pressTime: ProcessInfo.processInfo.systemUptime)
+        for i in 0..<30 {
+            try await Task.sleep(for: .milliseconds(100))
+            try expect(wheel.draggingUpdated(dragInfo) == .copy && wheel.selected == 0, "悬停保持高亮")
+            try expect(step(ProcessInfo.processInfo.systemUptime, i < 15, update: wheel.lastDragUpdate) == .wait,
+                       "访达失焦或触控板按键松开时，仍在进行的拖放不应被打断")
+            try expect(dismissals == beforeExit && presented == 0 && desk.busy == nil, "悬停不能关盘或提前执行")
+        }
+        dragInfo.draggingLocation = CGPoint(x: 274, y: 164)
+        try expect(wheel.draggingUpdated(dragInfo) == .copy && wheel.selected == 2,
+                   "长时间悬停后仍可切换工具")
         dragInfo.draggingLocation = center
         try expect(!wheel.performDragOperation(dragInfo) && desk.busy == nil && presented == 0, "移回中心无操作")
+        _ = wheel.draggingEntered(dragInfo)
         dragInfo.draggingLocation = top
+        try expect(wheel.draggingUpdated(dragInfo) == .copy, "重新拖入")
+        try await Task.sleep(for: .seconds(2))
+        try expect(step(ProcessInfo.processInfo.systemUptime, true, update: wheel.lastDragUpdate) == .wait,
+                   "无更新回调时按住也可继续悬停")
         try expect(wheel.performDragOperation(dragInfo) && !wheel.performDragOperation(dragInfo) && presented == 1, "仅执行一次")
         try await BatchTests.wait(desk)
         try expect(desk.quickResult && desk.result.flatMap { PDFDocument(url: $0)?.pageCount } == 3, desk.error ?? "合并结果")
@@ -109,6 +145,6 @@ import PDFKit
         try expect(desk.receiveWheel([b, a], tool: .organize), "手动预览")
         try await BatchTests.wait(desk)
         try expect(!desk.home && desk.result == nil && desk.pages.count == 3, "关闭拖入即导出后等待用户确认")
-        print("OK  Finder wheel gestures, geometry, types, isolated drag pasteboard, cancel, merge, crop and edit guard")
+        print("OK  Finder wheel holds, focus change, re-entry, cancellation, delayed drop, merge, crop and edit guard")
     }
 }

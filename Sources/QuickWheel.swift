@@ -81,6 +81,36 @@ struct WheelGesture {
     }
 }
 
+// Finder is the source, not necessarily the frontmost app after AppKit
+// has made our panel a drag destination.
+struct WheelLifetime {
+    enum Step { case wait, checkGesture, stop }
+    let pressTime: TimeInterval
+    private var releaseTime: TimeInterval?
+
+    init(pressTime: TimeInterval) { self.pressTime = pressTime }
+
+    mutating func step(now: TimeInterval, pressed: Bool, point: CGPoint, panelFrame: CGRect?,
+                       lastDragUpdate: TimeInterval?, finderFrontmost: @autoclosure () -> Bool) -> Step {
+        guard let panelFrame else {
+            guard pressed else { return .stop }
+            if finderFrontmost() { return .checkGesture }
+            return now - pressTime > 0.2 ? .stop : .wait
+        }
+        guard panelFrame.contains(point) else { return .stop }
+        // Trackpad drags may continue even when the physical button reads up.
+        // Native updates are delivered while hovering over a valid destination.
+        if pressed || lastDragUpdate.map({ now - $0 < 0.25 }) == true {
+            releaseTime = nil
+            return .wait
+        }
+        // Give the native drop a chance to complete if mouse-up arrived first.
+        if let releaseTime, now - releaseTime > 0.22 { return .stop }
+        if releaseTime == nil { releaseTime = now }
+        return .wait
+    }
+}
+
 extension Desk {
     var wheelReady: Bool {
         home && canReceive && window?.attachedSheet == nil && !hasPendingEdits
@@ -102,6 +132,7 @@ final class WheelDropView: NSView {
     private(set) var files: [URL] = []
     private(set) var tools: [Tool] = []
     private(set) var selected: Int?
+    private(set) var lastDragUpdate: TimeInterval?
     private var origin: CGPoint?
     private var armed = false
     private var accepted = false
@@ -142,16 +173,23 @@ final class WheelDropView: NSView {
         let point = convert(sender.draggingLocation, from: nil)
         if urls != files || origin == nil { configure(urls, at: point) }
         guard !tools.isEmpty else { dismiss(); return [] }
+        lastDragUpdate = ProcessInfo.processInfo.systemUptime
         window?.hasShadow = true
         updateSelection(point)
         return selected == nil ? [] : .copy
     }
+    override func wantsPeriodicDraggingUpdates() -> Bool { true }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard !tools.isEmpty, !accepted, desk.wheelReady, sender.draggingSourceOperationMask.contains(.copy) else { return [] }
+        lastDragUpdate = ProcessInfo.processInfo.systemUptime
         updateSelection(convert(sender.draggingLocation, from: nil))
         return selected == nil ? [] : .copy
     }
-    override func draggingExited(_ sender: NSDraggingInfo?) { dismiss() }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        // A window reorder can issue an exit followed by re-entry without
+        // pointer movement. FinderWheel checks the actual screen bounds.
+        lastDragUpdate = nil
+    }
     override func draggingEnded(_ sender: NSDraggingInfo) { dismiss() }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
         !draggingUpdated(sender).isEmpty && selected != nil
@@ -230,8 +268,7 @@ final class FinderWheel {
     private var timer: Timer?
     private var gesture: WheelGesture?
     private var panel: NSPanel?
-    private var releaseTime: TimeInterval?
-    private var pressTime: TimeInterval = 0
+    private var lifetime = WheelLifetime(pressTime: 0)
     private var previousDrag: Int?
     private var mode: WheelMode = .off
     private let onAccepted: () -> Void
@@ -252,7 +289,8 @@ final class FinderWheel {
     private func begin() {
         stop()
         guard desk.wheelReady else { return }
-        pressTime = ProcessInfo.processInfo.systemUptime
+        let pressTime = ProcessInfo.processInfo.systemUptime
+        lifetime = WheelLifetime(pressTime: pressTime)
         gesture = WheelGesture(at: NSEvent.mouseLocation, time: pressTime)
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" {
             previousDrag = NSPasteboard(name: .drag).changeCount
@@ -265,21 +303,15 @@ final class FinderWheel {
     }
     private func sample() {
         let now = ProcessInfo.processInfo.systemUptime
-        if NSEvent.pressedMouseButtons & 1 == 0 {
-            // Allow AppKit to deliver the final drop before removing its target.
-            if panel == nil || now - (releaseTime ?? now) > 0.22 { stop() }
-            else if releaseTime == nil { releaseTime = now }
-            return
-        }
         guard desk.wheelReady else { stop(); return }
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
-            if now - pressTime > 0.2 || panel != nil { stop() }
-            return
-        }
         let point = NSEvent.mouseLocation
-        if let panel {
-            if !panel.frame.contains(point) { stop() }
-            return
+        let targetUpdate = (panel?.contentView as? WheelDropView)?.lastDragUpdate
+        switch lifetime.step(now: now, pressed: NSEvent.pressedMouseButtons & 1 != 0,
+                             point: point, panelFrame: panel?.frame, lastDragUpdate: targetUpdate,
+                             finderFrontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder") {
+        case .stop: stop(); return
+        case .wait: return
+        case .checkGesture: break
         }
         guard gesture?.trigger(at: point, time: now, mode: mode, option: NSEvent.modifierFlags.contains(.option)) == true,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
@@ -322,7 +354,6 @@ final class FinderWheel {
         timer = nil
         gesture = nil
         previousDrag = nil
-        releaseTime = nil
         let old = panel
         panel = nil
         old?.orderOut(nil)

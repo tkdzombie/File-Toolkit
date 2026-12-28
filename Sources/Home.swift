@@ -221,6 +221,18 @@ struct Home: View {
                     }.buttonStyle(.plain).foregroundStyle(Color.dim).help("粘贴文件或截图  ⌘V")
                     Rectangle().fill(Color.line).frame(width: 1, height: 15).padding(.horizontal, 6)
                     DestinationPicker()
+                    Menu {
+                        Picker("访达快捷盘", selection: $desk.wheelMode) {
+                            ForEach(WheelMode.allCases) { mode in Text(mode.title).tag(mode) }
+                        }.pickerStyle(.inline)
+                        Divider()
+                        Text("访达拖起文件，指向工具后松手")
+                        Text("关闭窗口后仍可用 · ⌘Q 退出")
+                    } label: {
+                        Label("快捷盘", systemImage: "circle.grid.cross")
+                            .foregroundStyle(desk.wheelMode == .off ? Color.dim : Color.linkInk)
+                    }.menuStyle(.borderlessButton).fixedSize()
+                        .help("访达中拖起文件，停留半秒或按 ⌥，拖向工具后松手。移回圆心取消。")
                     IconButton("questionmark.circle", "帮助") { desk.help = true }
                 }.padding(.bottom, compact ? 12 : 17)
                 HStack(spacing: 0) {

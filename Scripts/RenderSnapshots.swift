@@ -55,6 +55,21 @@ import SwiftUI
             }
             return page
         }
+        for night in [false, true] {
+            let wheel = WheelDropView(desk: desk, dismiss: {})
+            let window = NSWindow(contentRect: wheel.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = wheel
+            window.appearance = NSAppearance(named: night ? .darkAqua : .aqua)
+            wheel.configure(night ? [doc, samples.appendingPathComponent("chapters.pdf")] : [doc],
+                            at: CGPoint(x: 164, y: 164))
+            wheel.updateSelection(night ? CGPoint(x: 164, y: 272) : CGPoint(x: 274, y: 164))
+            guard let bitmap = wheel.bitmapImageRepForCachingDisplay(in: wheel.bounds) else { throw DeskError("快捷盘画布无效") }
+            wheel.cacheDisplay(in: wheel.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]), png.count > 6000 else { throw DeskError("快捷盘为空") }
+            try png.write(to: folder.appendingPathComponent(night ? "wheel-dark.png" : "wheel.png"))
+            window.close()
+        }
         try await capture(Guide(),"guide",w:540,h:528)
         let sections=try await load(.outline,files:[samples.appendingPathComponent("chapters.pdf")])
         guard let first=sections.bookmarks.first,let item=desk.addBookmark("设备与材料",on:0,after:first.id) else {

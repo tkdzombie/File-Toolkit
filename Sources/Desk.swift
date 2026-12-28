@@ -191,6 +191,9 @@ final class Desk: ObservableObject {
         }
         UserDefaults.standard.set(pinned.map(\.rawValue), forKey: "pinned")
     }
+    @Published var wheelMode = WheelMode(rawValue: UserDefaults.standard.string(forKey: "wheelMode") ?? "") ?? .pause {
+        didSet { UserDefaults.standard.set(wheelMode.rawValue, forKey: "wheelMode") }
+    }
     @Published var automatic = UserDefaults.standard.object(forKey: "automatic") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic, forKey: "automatic") }
     }

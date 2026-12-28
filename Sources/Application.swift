@@ -1,9 +1,14 @@
 import AppKit
 import SwiftUI
+import Combine
 
 @MainActor
 final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let desk = Desk()
+    private lazy var wheel = FinderWheel(desk: desk) { [weak self] in
+        DispatchQueue.main.async { self?.showWindow() }
+    }
+    private var wheelSetting: AnyCancellable?
     var window: NSWindow!
     func applicationDidFinishLaunching(_ notification: Notification) {
         menus()
@@ -20,6 +25,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         window.delegate = self
         window.contentView = NSHostingView(rootView: Root().environmentObject(desk))
         desk.window = window
+        wheelSetting = desk.$wheelMode.sink { [weak self] in self?.wheel.apply($0) }
         window.center()
         #if DEBUG
         if CommandLine.arguments.contains("--compact") { window.setContentSize(window.contentMinSize); window.center() }
@@ -35,7 +41,17 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         desk.receive(urls)
         NSApp.reply(toOpenOrPrint: .success)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func showWindow() {
+        NSApp.unhide(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { desk.wheelMode == .off }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if desk.busy != nil { NSSound.beep(); return .terminateCancel }
         return canClose() ? .terminateNow : .terminateCancel
@@ -56,12 +72,12 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         alert.messageText = "结束当前编辑？"
         alert.informativeText = "未导出的页面调整会丢失，原文件不受影响。"
         alert.addButton(withTitle: "继续编辑")
-        alert.addButton(withTitle: "退出 File Toolkit")
+        alert.addButton(withTitle: "结束编辑")
         return alert.runModal() == .alertSecondButtonReturn
     }
-    func applicationWillTerminate(_ notification: Notification) { desk.cleanup() }
+    func applicationWillTerminate(_ notification: Notification) { wheel.apply(.off); desk.cleanup() }
 
-    @objc func openFile() { desk.chooseFiles() }
+    @objc func openFile() { showWindow(); desk.chooseFiles() }
     @objc func showTools() { desk.searchPresented = true }
     @objc func findInDocument() { desk.openSearch() }
     @objc func nextMatch() { desk.nextHit(1) }

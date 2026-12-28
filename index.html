@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>File Toolkit · Mac 上的本地文档工具箱</title>
+  <meta name="description" content="拖入 Word 或图片转 PDF，裁剪、拼接页面，从扫描件提取表格。42 项工具在 Mac 上运行，无需注册或上传文档。">
+  <link rel="canonical" href="https://tkdzombie.github.io/File-Toolkit/">
+  <link rel="icon" type="image/png" href="media/icon.png">
+  <meta property="og:title" content="File Toolkit · Mac 上的本地文档工具箱">
+  <meta property="og:description" content="转换 Office 和图片、编辑 PDF、识别文字、核对表格。42 项文档工具，在 Mac 上拖放使用。">
+  <meta property="og:image" content="https://tkdzombie.github.io/File-Toolkit/media/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="File Toolkit · Mac 上的本地文档工具箱">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:url" content="https://tkdzombie.github.io/File-Toolkit/">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="outside" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  </svg>
+  <a href="#main" class="skip">跳到主要内容</a>
+  <header class="wrap">
+    <a class="logo" href="#top"><img width="44" height="44" src="media/icon.png" alt="">File Toolkit</a>
+    <nav aria-label="主导航">
+      <a href="#preview">功能预览</a>
+      <a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Guide.md" class="guide">使用指南</a>
+      <a href="https://github.com/tkdzombie/File-Toolkit" class="github">GitHub <svg aria-hidden="true"><use href="#outside"/></svg></a>
+      <a class="nav-download" href="#download">下载</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="tagline">
+      <div class="intro">
+        <h1 id="tagline">处理文档，<br><span>拖进来就好。</span></h1>
+        <p>Word、图片转 PDF，裁剪、拼接、提取表格。<br>42 项工具都在 Mac 上运行，文件无需上传。</p>
+        <div class="actions">
+          <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载完整版</a>
+          <a class="action secondary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载轻量版</a>
+        </div>
+        <div class="meta"><a href="https://github.com/tkdzombie/File-Toolkit/releases/tag/v3.7.0">v3.7.0</a> · Apple 芯片 · <a href="#download">版本选择与安装</a></div>
+      </div>
+      <div class="illustration" aria-hidden="true">
+        <div class="rings"></div>
+        <img src="media/folder.png" width="640" height="520" fetchpriority="high" alt="">
+      </div>
+    </section>
+    <section class="wrap gallery" id="preview" aria-label="功能预览">
+      <div class="tabs" hidden>
+        <button type="button" data-image="home" data-dark="home-dark" data-caption="把文件拖到工具图标，或按 ⌘K 搜索工具。" data-alt="File Toolkit 首页的拖放区和常用工具">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6V4h2m4 0h3m4 0h2v2M4 10v3m0 4v2h2m4 0h1m8-9v1M10 9.5l4.5 12 1.8-4.7 5-2.1z"/></svg>拖放转换
+        </button>
+        <button type="button" data-image="photo" data-dark="photo-dark" data-caption="拖动缩略图排好顺序，合成一份 PDF。长截图还可以按 A4 分页。" data-alt="图片转 PDF 的页面顺序、纸张和页边距设置">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 4-4 3 3 5-6 5 5"/></svg>图片转 PDF
+        </button>
+        <button type="button" data-image="paragraph" data-dark="paragraph-dark" data-caption="选中 PDF 里连续的完整行，修改文字，预览字号和行距。" data-alt="PDF 段落编辑和排版预览">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M18 3a2.2 2.2 0 0 1 3 3l-9 9-4 1 1-4z"/></svg>编辑段落
+        </button>
+        <button type="button" data-image="grid" data-caption="按 ⇧⌘A 框选扫描件里的表格，对照原图校对，再存为 Excel。" data-alt="从扫描件框选表格并校对识别结果">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M7 8h10v8H7zM7 12h10m-6-4v8"/></svg>提取表格
+        </button>
+        <button type="button" data-image="compare" data-caption="按单号匹配两份清单，查看哪些数据有变动，哪些记录被新增或删除。" data-alt="两个月的表格逐项核对，变动的单元格标有不同颜色">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M12 4v16M6 14.5h3m6 0h3M16.5 13v3"/></svg>核对清单
+        </button>
+      </div>
+      <figure>
+        <div class="scene">
+          <a class="window" href="media/home.png" aria-label="查看大图">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="media/home-dark.png">
+              <img id="screen" src="media/home.png" alt="File Toolkit 首页的拖放区和常用工具">
+            </picture>
+          </a>
+        </div>
+        <figcaption>
+          <span aria-live="polite">把文件拖到工具图标，或按 ⌘K 搜索工具。</span>
+          <a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Tools.md">查看全部 42 项工具 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </figcaption>
+      </figure>
+    </section>
+    <section id="download" class="wrap downloads" aria-labelledby="versions">
+      <h2 id="versions">选一个适合你的版本</h2>
+      <p>适用于 Apple 芯片 Mac，已在 macOS 27.3.1 实测。</p>
+      <div class="edition">
+        <h3>完整版 <small>325 MB</small></h3>
+        <p>内置 LibreOffice，可离线将 Word、Excel 和 PPT 转成 PDF。</p>
+        <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载完整版</a>
+      </div>
+      <div class="edition">
+        <h3>轻量版 <small>12 MB</small></h3>
+        <p>适合 PDF、图片和表格处理。Office 转换与排版预览需另装 LibreOffice。</p>
+        <a class="action secondary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载轻量版</a>
+      </div>
+      <div class="install">
+        <p>解压后，将 <strong>File Toolkit.app</strong> 拖到「应用程序」。发行包使用本地临时签名，未经 Apple 公证。若系统阻止打开，可在本机从源码构建。</p>
+        <p><a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Guide.md#安装与版本选择">安装与构建指南</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/latest">全部发行文件</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/SHA256SUMS">SHA-256 校验值</a></p>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="logo" href="#top"><img src="media/icon.png" width="32" height="32" alt="">File Toolkit</a>
+    <nav aria-label="更多信息">
+      <a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Guide.md">使用指南</a>
+      <a href="https://github.com/tkdzombie/File-Toolkit/issues">反馈问题</a>
+      <a href="https://github.com/tkdzombie/File-Toolkit">GitHub</a>
+    </nav>
+  </footer>
+  <dialog aria-label="界面大图">
+    <form method="dialog"><button type="submit" aria-label="关闭大图" autofocus>×</button></form>
+    <img alt="">
+  </dialog>
+</body>
+</html>

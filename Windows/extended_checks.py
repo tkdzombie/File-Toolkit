@@ -21,6 +21,17 @@ def exercise(work, root, passed):
     passed(
         "searchable PDF retains identical pixels with an extractable Chinese text layer"
     )
+    mixed = work.build([result, fixture], Options("searchable"))
+    back = PdfReader(mixed.source)
+    assert len(back.pages) == 2 and all(
+        pg.extract_text().count("文档识别测试") == 1 for pg in back.pages
+    )
+    passed("mixed searchable + scan PDF adds one text layer per page")
+    from openpyxl import load_workbook
+
+    cells = load_workbook(work.build([fixture], Options("xlsx")).source).active
+    assert cells["A3"].value == "商品" and cells["B3"].value == "数量"
+    passed("image OCR to Excel preserves separate header cells")
     return result
 
 
@@ -39,7 +50,7 @@ def office_tests(work, root, pdf, passed):
         elif ext == "xlsx":
             assert "文档" in load_workbook(p.source).active["A1"].value
         elif ext == "rtf":
-            assert "\\u" in p.source.read_text()
+            assert "\\u" in p.source.read_text(encoding="utf-8")
         else:
             assert "文档" in p.source.read_text(encoding="utf-8-sig")
         passed("scan to editable " + ext)
@@ -177,7 +188,7 @@ def studio_tests(work, root, pdf, passed):
         elif tool == "highlights":
             assert "Original" in p.source.read_text(encoding="utf-8-sig")
         elif tool == "compare":
-            assert "Original" in p.source.read_text()
+            assert "Original" in p.source.read_text(encoding="utf-8")
         elif tool == "sign":
             assert "Signed" in PdfReader(p.source).pages[0].extract_text()
         passed(TOOLS[tool] + " · " + tool)

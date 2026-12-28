@@ -121,11 +121,39 @@ COLORS = [
 
 
 def symbol(i):
-    i %= len(COLORS)
-    color = COLORS[i]
+    key = list(TOOLS)[i]
+    color, path = {
+        "photo": ("#168b7b", PATHS[8]),
+        "docx": ("#2865d2", "M5 3h10l4 4v14H5z M8 10l2 7 2-5 2 5 2-7"),
+        "xlsx": ("#138454", "M4 4h16v16H4z M4 9h16 M4 14h16 M10 9v11"),
+        "pptx": ("#d75530", "M3 4h18v13H3z M12 17v4 M8 21h8 M10 8l5 3-5 3z"),
+        "searchable": (
+            "#7751cd",
+            "M16 19v2H4V3h11l4 4v4 M15 8V3 M18 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 17l5 5",
+        ),
+        "scan": (
+            "#078684",
+            "M4 9V4h5 M15 4h5v5 M4 15v5h5 M15 20h5v-5 M4 12h16 M9 8h6 M9 16h6",
+        ),
+        "text": (
+            "#5355ce",
+            "M3 8V3h5 M16 3h5v5 M3 16v5h5 M16 21h5v-5 M8 9V7h8v2 M12 7v10 M10 17h4",
+        ),
+        "mark": ("#347ade", "M12 3Q5 12 5 15a7 7 0 0 0 14 0Q19 12 12 3z M9 15q0 3 3 3"),
+        "protect": ("#b87520", "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"),
+        "resize": (
+            "#388a59",
+            "M5 9V4h5 M14 4h6v6 M4 14v6h6 M14 20h6v-6 M4 20l6-6 M20 4l-6 6",
+        ),
+        "codes": (
+            "#3d67b1",
+            "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14v3h3v3h3v-6",
+        ),
+        "redact": ("#424771", "M5 4h14v16H5z M8 8h8 M4 11h16v4H4z"),
+    }.get(key, (COLORS[i % len(COLORS)], PATHS[i % len(PATHS)]))
     xml = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
     <rect width="36" height="36" rx="10" fill="{color}" fill-opacity=".10"/>
-    <path transform="translate(6 6)" d="{PATHS[i]}" fill="none" stroke="{color}"
+    <path transform="translate(6 6)" d="{path}" fill="none" stroke="{color}"
           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'''
     pix = QPixmap(108, 108)
     pix.fill(Qt.transparent)
@@ -288,6 +316,15 @@ class Preview(QFrame):
         self.number = label("", "small")
         box = column(self, 12, 8)
         box.addWidget(self.picture, 1)
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setStyleSheet(
+            "background:white;border:1px solid #dfe1ed;border-radius:7px;padding:6px;"
+        )
+        self.transcript.setMaximumHeight(112)
+        self.transcript.setPlaceholderText("本页没有识别到文字")
+        self.transcript.hide()
+        box.addWidget(self.transcript)
         box.addLayout(line(None, self.back, self.number, self.forward, None))
         self.pixmap = None
 
@@ -805,6 +842,17 @@ class Toolkit(QWidget):
         note = NOTES.get(tool, "")
         self.note.setText(note)
         self.note.setVisible(bool(note))
+        if tool == "edit" and v == 2:
+            self.value.setPlaceholderText("要插入的文字")
+        if tool == "split":
+            self.value.setPlaceholderText(
+                {
+                    1: "每份页数",
+                    4: "每份上限 KB",
+                    5: "分成几份",
+                    6: "分组，如 1-3;4,6",
+                }.get(v, "")
+            )
         self.preview.picture.setCursor(
             Qt.CrossCursor if tool in BOX else Qt.ArrowCursor
         )
@@ -824,6 +872,23 @@ class Toolkit(QWidget):
     def add_region(self, area):
         if self.job:
             return
+        if self.tools.currentData() == "crop":
+            prior = dict(self.regions).get(self.page)
+            if not prior and (
+                not self.regions and self.variant.currentIndex() in (0, 2, 3)
+            ):
+                a, b, c, d = [item.value() / 100 for item in self.margins]
+                if self.page % 2 and self.variant.currentIndex() == 2:
+                    a, c = c, a
+                prior = (a, b, 1 - c, 1 - d)
+            if prior:
+                a, b, c, d = prior
+                area = (
+                    a + area[0] * (c - a),
+                    b + area[1] * (d - b),
+                    a + area[2] * (c - a),
+                    b + area[3] * (d - b),
+                )
         if self.tools.currentData() not in {"redact", "sign", "edit"}:
             self.regions = [item for item in self.regions if item[0] != self.page]
         self.regions.append((self.page, area))
@@ -895,7 +960,9 @@ class Toolkit(QWidget):
             self.draft = None
             self.product = self.saved = None
             self.controls()
-            self.timer.start(420)
+            self.timer.start(
+                800 if self.value.hasFocus() or self.more.hasFocus() else 350
+            )
 
     def prepare(self):
         if self.job or not self.files:
@@ -964,6 +1031,18 @@ class Toolkit(QWidget):
                 )
             )
         for preview in (self.preview, self.card.preview):
+            show = bool(
+                image
+                and self.product
+                and self.product.proof
+                and self.tools.currentData() in TEXT | {"codes"}
+            )
+            preview.transcript.setVisible(show)
+            preview.transcript.setPlainText(
+                self.product.proof[min(self.page, len(self.product.proof) - 1)]
+                if show
+                else ""
+            )
             preview.draw(
                 pixmap,
                 self.page,
@@ -1035,6 +1114,7 @@ class Toolkit(QWidget):
                 self.card.name.fontMetrics().elidedText(str(data), Qt.ElideMiddle, 350)
             )
             if self.quick:
+                self.card.preview.transcript.hide()
                 self.card.preview.draw(None, message="已保存到\n" + str(data.parent))
         else:
             if kind == "build":
@@ -1043,6 +1123,7 @@ class Toolkit(QWidget):
                     self.draft, self.product = self.product, None
                     self.draw(image)
                     self.set_status(issue)
+                    self.card.name.setText(issue)
                     self.note.setText(issue)
                     self.note.show()
                     self.controls()

@@ -21,3 +21,10 @@ Python https://www.python.org/   Pillow https://python-pillow.org/
 pypdf https://github.com/py-pdf/pypdf
 pypdfium2 and PDFium https://github.com/pypdfium2-team/pypdfium2
 PyInstaller https://pyinstaller.org/
+
+OCR uses bundled RapidOCR 1.4.4 and PaddleOCR PP-OCRv4 models via ONNX Runtime.
+https://github.com/RapidAI/RapidOCR
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/microsoft/onnxruntime
+RapidOCR and PaddleOCR are distributed under the Apache License 2.0.
+See Notices/Apache-2.0.txt. Additional library notices are in Notices.

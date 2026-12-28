@@ -3,6 +3,7 @@
 from functools import lru_cache
 from io import BytesIO
 import csv
+import hashlib
 import html
 import re
 import os
@@ -29,6 +30,41 @@ def recognizer():
 
 def recognize(image):
     """Return normalized top-left coordinates, text and confidence, in reading order."""
+    if max(image.size) > 2300 and max(image.size) > 2 * min(image.size):
+        vertical = image.height > image.width
+        length = max(image.size)
+        items = []
+        for start in range(0, length, 1600):
+            lo = max(0, start - 120)
+            hi = min(length, start + 1720)
+            tile = image.crop(
+                (0, lo, image.width, hi) if vertical else (lo, 0, hi, image.height)
+            )
+            for a, b, c, d, text, score in recognize(tile):
+                if vertical:
+                    b, d = ((lo + x * (hi - lo)) / length for x in (b, d))
+                    center = (b + d) * length / 2
+                else:
+                    a, c = ((lo + x * (hi - lo)) / length for x in (a, c))
+                    center = (a + c) * length / 2
+                if start <= center < start + 1600:
+                    items.append((a, b, c, d, text, score))
+        return items
+    if min(image.size) < 24 or max(image.size) > 6 * min(image.size):
+        from PIL import ImageOps
+
+        pad = max(24, int(max(image.size) / 10))
+        return [
+            (
+                (x * (image.width + 2 * pad) - pad) / image.width,
+                (y * (image.height + 2 * pad) - pad) / image.height,
+                (r * (image.width + 2 * pad) - pad) / image.width,
+                (b * (image.height + 2 * pad) - pad) / image.height,
+                t,
+                q,
+            )
+            for x, y, r, b, t, q in recognize(ImageOps.expand(image, pad, "white"))
+        ]
     lines, _ = recognizer()(image)
     boxes = []
     for points, text, confidence in lines or []:
@@ -111,10 +147,15 @@ def add_rows(sheet, data, numeric=False):
             ):
                 value = float(value)
             values.append(value)
-        sheet.append(values)
-        for cell in sheet[sheet.max_row][: len(values)]:
+        from openpyxl.cell import Cell
+
+        cells = []
+        for item in values:
+            cell = Cell(sheet, value=item)
             if cell.data_type in ("f", "e"):
                 cell.data_type = "s"
+            cells.append(cell)
+        sheet.append(cells)
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
 
@@ -237,12 +278,15 @@ def export_text(folder, ext, pages, variant=0, pdf=None):
 
 
 def read_pages(pdf, opt, cache):
-    key = (pdf.stat().st_size, __import__("hashlib").sha256(pdf.read_bytes()).digest())
+    with pdf.open("rb") as source:
+        key = hashlib.file_digest(source, "sha256").digest()
     pages, positions = [], []
     with pdfium.PdfDocument(pdf) as doc:
         for i in range(len(doc)):
             page = doc[i]
             textpage = page.get_textpage()
+            w, h = page.get_size()
+            edge = min(11000, max(2000, round(max(w, h) / max(1, min(w, h)) * 900)))
             area = dict(opt.regions).get(i)
             text = (
                 ""
@@ -251,13 +295,38 @@ def read_pages(pdf, opt, cache):
                 or (opt.tool in {"text", "searchable"} and opt.choice == 1)
                 else textpage.get_text_bounded().strip()
             )
+            if (
+                text
+                and opt.tool in {"xlsx", "csv", "docx", "md", "html"}
+                and not page.get_rotation()
+            ):
+                from pypdfium2 import raw
+
+                parts = []
+                for obj in page.get_objects(
+                    filter=[raw.FPDF_PAGEOBJ_TEXT], textpage=textpage
+                ):
+                    part = obj.extract().strip()
+                    if part:
+                        x, y, r, t = obj.get_bounds()
+                        parts.append((x, -t, r, -y, part, 1))
+                if parts and any("\t" in row for row in rows(parts).splitlines()):
+                    # Some PDFs store a word as a series of separate glyphs.
+                    # Keep native extraction when runs touch or overlap.
+                    runs = sorted(parts, key=lambda b: (round(b[1]), b[0]))
+                    crowded = any(
+                        abs(a[1] - b[1]) < 1 and b[0] - a[2] < (a[3] - a[1]) * 0.4
+                        for a, b in zip(runs, runs[1:])
+                    )
+                    if not crowded:
+                        text = rows(parts)
             textpage.close()
             page.close()
             boxes = []
             if not text and not (opt.tool == "text" and opt.choice == 2):
                 token = (key, i, area)
                 if token not in cache:
-                    image = page_image(pdf, i, 2000)
+                    image = page_image(pdf, i, edge)
                     if area:
                         image = image.crop(
                             tuple(int(v * d) for v, d in zip(area, image.size * 2))

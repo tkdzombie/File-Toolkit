@@ -247,6 +247,66 @@ def test(app, root, log, output):
     assert window.saved and window.saved.is_file() and not window.isVisible()
     window.home()
     passed("invalid folder, retry, confirm without opening editor")
+    from features import GROUPS
+    import sys
+
+    fixture = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fixture.png"
+    assert set(" ".join(GROUPS.values()).split()) == set(TOOLS)
+    window.search.setText("OCR")
+    assert "text" in window.matches and window.tiles["text"].isVisibleTo(
+        window.stack.widget(0)
+    )
+    window.category("常用")
+    sample = source / "中英识别样张.png"
+    sample.write_bytes(fixture.read_bytes())
+    fixture = sample
+    wheel.origin = QPoint(162, 162)
+    wheel.show()
+    wheel.track(QPoint(88, 88))
+    drop(wheel, [fixture], QPoint(88, 88))
+    assert window.quick and window.product and window.card.copy.isVisible(), (
+        window.status.toolTip()
+    )
+    assert "文档" in window.card.preview.transcript.toPlainText()
+    snap(window.card, "ocr-tray")
+    window.card.details.click()
+    wait()
+    assert window.review.isVisible()
+    snap(window, "ocr")
+    window.add_region((0, 0, 1, 0.31))
+    wait()
+    assert (
+        window.product
+        and "文档" in window.product.proof[0]
+        and "2026" not in window.product.proof[0]
+    ), window.status.toolTip()
+    window.undo.click()
+    wait()
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QPlainTextEdit
+
+    def proof():
+        modal = app.activeModalWidget()
+        if modal is not None:
+            modal.findChild(QPlainTextEdit).setPlainText("校对完成 2026")
+            modal.accept()
+
+    QTimer.singleShot(150, proof)
+    window.review.click()
+    wait()
+    assert window.product.source.read_text(encoding="utf-8-sig") == "校对完成 2026"
+    window.home()
+    passed(
+        "all tool groups, wheel OCR, tray text, region OCR, undo and edited TXT readback"
+    )
+    window.start([fixture], "redact")
+    wait()
+    assert window.draft and not window.product and not window.confirm_button.isEnabled()
+    window.add_region((0, 0, 0.5, 0.5))
+    wait()
+    assert window.product and window.confirm_button.isEnabled()
+    window.home()
+    passed("redaction cannot export before selecting a region")
     if office_path():
         drop(window.tiles["pdf"], [doc], QPoint(20, 20))
         assert window.product and window.product.count == 2, window.status.toolTip()

@@ -1,6 +1,6 @@
 """Include redistributable component license texts from the build environment."""
 
-from importlib.metadata import distribution
+from importlib.metadata import distribution, distributions
 from pathlib import Path
 import shutil
 import sys
@@ -8,11 +8,7 @@ import sys
 base = Path(sys.argv[1]) / "Notices"
 shutil.copytree(Path(__file__).parent / "Licenses", base, dirs_exist_ok=True)
 shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", base / "Python.txt")
-for package in [
-    d.metadata["Name"]
-    for d in __import__("importlib.metadata").metadata.distributions()
-    if d.metadata["Name"]
-]:
+for package in [d.metadata["Name"] for d in distributions() if d.metadata["Name"]]:
     dist = distribution(package)
     folder = base / f"{package}-{dist.version}"
     folder.mkdir(exist_ok=True)

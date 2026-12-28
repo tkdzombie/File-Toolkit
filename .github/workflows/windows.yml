@@ -19,10 +19,9 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r Windows/requirements.txt
       - name: Build portable x64 packages
-        run: ./Windows/build.ps1
-      - name: Run both extracted executables on Windows Server 2025
+        run: ./Windows/build.ps1 -TestLite
+      - name: Run the extracted full edition on Windows Server 2025
         run: |
-          ./Windows/test-package.ps1 -Archive Releases/Windows/File-Toolkit-1.0.0-win-x64-lite.zip -Report reports/lite
           ./Windows/test-package.ps1 -Archive Releases/Windows/File-Toolkit-1.0.0-win-x64.zip -Report reports/full
       - uses: actions/upload-artifact@v4
         if: always()

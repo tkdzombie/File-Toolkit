@@ -1,3 +1,4 @@
+param([switch]$TestLite)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 $work = Join-Path $PWD ".build\win-package"
@@ -18,6 +19,9 @@ function New-ToolkitZip([string]$Name) {
     Write-Host "Packaged $Name"
 }
 New-ToolkitZip 'File-Toolkit-1.0.0-win-x64-lite.zip'
+if ($TestLite) {
+    & "$PSScriptRoot\test-package.ps1" -Archive "$out\File-Toolkit-1.0.0-win-x64-lite.zip" -Report reports/lite
+}
 $office = Join-Path $target 'Office'
 & "$PSScriptRoot\office.ps1" -Destination $office
 Remove-Item -LiteralPath "$office\LibreOffice_26.8.4_Win_x86-64.msi" -ErrorAction SilentlyContinue

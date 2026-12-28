@@ -141,6 +141,32 @@ def test(app, root, log, output):
     passed(
         "JPG + PNG drag, preview, reorder, duplicate confirmation and actual PDF pixels"
     )
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QListWidget, QPushButton
+
+    window.start([pdf], "merge")
+    wait()
+
+    def order():
+        modal = app.activeModalWidget()
+        if modal:
+            view = modal.findChild(QListWidget)
+            view.setCurrentRow(1)
+            for title in ("右转", "复制"):
+                next(
+                    b for b in modal.findChildren(QPushButton) if b.text() == title
+                ).click()
+            snap(modal, "board")
+            modal.accept()
+
+    QTimer.singleShot(250, order)
+    window.arrange.click()
+    wait()
+    assert window.product.count == 3 and [
+        p.rotation for p in PdfReader(window.product.source).pages
+    ] == [0, 90, 90]
+    window.home()
+    passed("page board duplicate, rotation and applied PDF page order")
     assert selection("2,1-2", 2) == [1, 0, 1]
     for entry in ["0", "3", "1-0", "-1", "1,", "1-x"]:
         try:
@@ -299,6 +325,11 @@ def test(app, root, log, output):
     passed(
         "all tool groups, wheel OCR, tray text, region OCR, undo and edited TXT readback"
     )
+    window.start([fixture, fixture], "searchable")
+    window.home()
+    wait()
+    assert not window.files and not window.saved
+    passed("OCR cancellation leaves no result")
     window.start([fixture], "redact")
     wait()
     assert window.draft and not window.product and not window.confirm_button.isEnabled()

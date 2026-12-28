@@ -283,6 +283,10 @@ def read_pages(pdf, opt, cache):
     pages, positions = [], []
     with pdfium.PdfDocument(pdf) as doc:
         for i in range(len(doc)):
+            if getattr(cache, "cancelled", False):
+                raise InterruptedError("已取消识别")
+            if getattr(cache, "progress", None):
+                cache.progress(i + 1, len(doc))
             page = doc[i]
             textpage = page.get_textpage()
             w, h = page.get_size()

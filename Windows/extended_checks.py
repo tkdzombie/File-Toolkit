@@ -214,3 +214,27 @@ def studio_tests(work, root, pdf, passed):
     passed(
         "alternative variants including OCR scan, booklet, flatten, trim and size splitting"
     )
+    from delivery import finish, Delivery
+
+    joined = work.build([text, fixture], Options("merge"))
+    final = finish(
+        joined, Delivery("内部", True, True, True, True, False, "sample"), work.latest
+    )
+    reader = PdfReader(final.source)
+    assert reader.decrypt("sample") and not reader.metadata
+    assert (
+        "内部" not in reader.pages[0].extract_text()
+        and "内部" in reader.pages[1].extract_text()
+    )
+    assert final.render(1).width
+    flat = finish(
+        work.build([text], Options()), Delivery(flat=True, clean=True), work.latest
+    )
+    assert not PdfReader(flat.source).pages[0].extract_text()
+    passed(
+        "combined delivery: skip cover, page numbers, watermark, optimize, clean, flatten and password"
+    )
+    for v in (1, 2, 3, 4, 5):
+        resized = work.build([fixture], Options("resize", choice=v, value="240x160"))
+        assert resized.render(0).width == 240
+    passed("JPG crop, PNG pad, TIFF and HEIC codecs")

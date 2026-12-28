@@ -50,6 +50,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtWidgets import QDialog, QPlainTextEdit, QRubberBand
 from features import GROUPS, BOX, TEXT, DIRECT, FIELDS, VARIANTS, NOTES
 from engine import ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
+from board import arrange
+from delivery import finish, Delivery, ELIGIBLE
 from quickwheel import Wheel, auto_tool, dropped
 
 STYLE = """
@@ -419,6 +421,8 @@ class Card(QWidget):
 
 
 class Toolkit(QWidget):
+    progress = Signal(int, int)
+
     def __init__(self):
         super().__init__()
         self.setObjectName("paper")
@@ -429,6 +433,7 @@ class Toolkit(QWidget):
         self.files = []
         self.place = 0
         self.regions = []
+        self.rotations = ()
         self.corrections = ()
         self.draft = None
         self.directory = Path.home()
@@ -444,6 +449,7 @@ class Toolkit(QWidget):
         self.timer.timeout.connect(self.prepare)
         self.stack = QStackedWidget()
         column(self, 0, 0).addWidget(self.stack)
+        self.progress.connect(self.recognition_progress, Qt.QueuedConnection)
         self.make_home()
         self.make_editor()
         self.card = Card(self)
@@ -566,9 +572,13 @@ class Toolkit(QWidget):
         self.status.setMinimumWidth(0)
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.reveal = button("打开文件夹", self.reveal_file)
+        self.cancel = button("取消识别", self.home)
+        self.cancel.hide()
         back = button("‹  返回", self.home)
         back.setFixedWidth(88)
-        top = line(back, label("File Toolkit", "title"), self.status, self.reveal)
+        top = line(
+            back, label("File Toolkit", "title"), self.status, self.cancel, self.reveal
+        )
         top.setStretch(2, 1)
         self.status.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
         box.addLayout(top)
@@ -600,7 +610,9 @@ class Toolkit(QWidget):
         self.pages = QLineEdit()
         self.pages.setPlaceholderText("全部页面，或输入 1,3-5")
         self.page_title = label("页码范围", "small")
-        settings.addWidget(self.page_title)
+        self.arrange = button("整理页面", lambda: arrange(self))
+        self.arrange.setStyleSheet("padding:3px 8px;font-size:12px;")
+        settings.addLayout(line(self.page_title, None, self.arrange))
         settings.addWidget(self.pages)
         self.variant = QComboBox()
         settings.addWidget(self.variant)
@@ -633,6 +645,11 @@ class Toolkit(QWidget):
         self.new_value.textChanged.connect(self.changed)
         self.more.textChanged.connect(self.changed)
         self.force.toggled.connect(self.changed)
+        self.delivery = Delivery()
+        self.delivery_button = button("导出选项", self.configure_delivery)
+        self.pen = button("手写签名…", self.handwrite)
+        self.pen.hide()
+        settings.addWidget(self.pen)
         self.undo = button("撤销框选", self.undo_region)
         self.review = button("校对", self.proofread)
         self.copy = button("复制文字", self.copy_text)
@@ -648,7 +665,13 @@ class Toolkit(QWidget):
         self.confirm_button = button("确认导出", self.confirm, "primary")
         box.addLayout(
             line(
-                self.save, None, self.undo, self.copy, self.review, self.confirm_button
+                self.save,
+                None,
+                self.undo,
+                self.copy,
+                self.review,
+                self.delivery_button,
+                self.confirm_button,
             )
         )
         self.tools.currentIndexChanged.connect(self.tool_changed)
@@ -718,6 +741,7 @@ class Toolkit(QWidget):
 
     def sync_inputs(self, index=0):
         self.regions.clear()
+        self.rotations = ()
         self.inputs.clear()
         for f in self.files:
             self.inputs.addItem(f.name)
@@ -757,6 +781,7 @@ class Toolkit(QWidget):
                 self.tray.showMessage("File Toolkit", str(error))
             return
         self.work = Workspace()
+        self.work.ocr.progress = self.progress.emit
         self.quick = quick
         self.place = self.page = 0
         self.files = list(files)
@@ -784,7 +809,113 @@ class Toolkit(QWidget):
             self.show()
         self.prepare()
 
+    def configure_delivery(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("PDF 导出选项")
+        dialog.setMinimumWidth(370)
+        box = column(dialog)
+        preset = self.delivery
+        stamp = QLineEdit(preset.watermark)
+        stamp.setPlaceholderText("文字水印（可选）")
+        password = QLineEdit(preset.password)
+        password.setEchoMode(QLineEdit.Password)
+        password.setPlaceholderText("打开密码（仅本次任务）")
+        box.addWidget(stamp)
+        toggles = []
+        for name, state in [
+            ("连续页码", preset.number),
+            ("水印和页码跳过封面", preset.skip),
+            ("移除文档属性", preset.clean),
+            ("压缩插图", preset.optimize),
+            ("转为扫描版（无法选字）", preset.flat),
+        ]:
+            check = QCheckBox(name)
+            check.setChecked(state)
+            box.addWidget(check)
+            toggles.append(check)
+        box.addWidget(password)
+
+        def clear():
+            for item in toggles:
+                item.setChecked(False)
+            stamp.clear()
+            password.clear()
+
+        box.addLayout(
+            line(
+                button("重置", clear),
+                None,
+                button("取消", dialog.reject),
+                button("应用", dialog.accept, "primary"),
+            )
+        )
+        if dialog.exec():
+            self.delivery = Delivery(
+                stamp.text(), *(item.isChecked() for item in toggles), password.text()
+            )
+            self.delivery_button.setText(
+                "导出选项 ✓" if self.delivery != Delivery() else "导出选项"
+            )
+            self.changed()
+
+    def handwrite(self):
+        from PySide6.QtGui import QPen, QColor
+
+        class Pad(QLabel):
+            def __init__(self):
+                super().__init__()
+                self.setFixedSize(540, 230)
+                self.setStyleSheet("background:white;border:1px solid #dfe1ed;")
+                self.setCursor(Qt.CrossCursor)
+                self.clear()
+
+            def clear(self):
+                self.sheet = QPixmap(self.size())
+                self.sheet.fill(Qt.transparent)
+                self.setPixmap(self.sheet)
+                self.bounds = QRect()
+
+            def mousePressEvent(self, event):
+                self.point = event.position().toPoint()
+
+            def mouseMoveEvent(self, event):
+                if event.buttons() & Qt.LeftButton:
+                    point = event.position().toPoint()
+                    painter = QPainter(self.sheet)
+                    painter.setRenderHint(QPainter.Antialiasing)
+                    painter.setPen(
+                        QPen(QColor("#152543"), 3, Qt.SolidLine, Qt.RoundCap)
+                    )
+                    painter.drawLine(self.point, point)
+                    painter.end()
+                    self.setPixmap(self.sheet)
+                    self.bounds = self.bounds.united(
+                        QRect(self.point, point).normalized().adjusted(-5, -5, 5, 5)
+                    )
+                    self.point = point
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("手写签名")
+        box = column(dialog)
+        pad = Pad()
+        box.addWidget(pad)
+        box.addLayout(
+            line(
+                button("重写", pad.clear),
+                None,
+                button("取消", dialog.reject),
+                button("使用签名", dialog.accept, "primary"),
+            )
+        )
+        if dialog.exec() and not pad.bounds.isEmpty():
+            path = self.work.root / "signature.png"
+            if pad.sheet.copy(pad.bounds.intersected(pad.rect())).save(str(path)):
+                self.value.setText(str(path))
+                self.changed()
+
     def tool_changed(self):
+        self.delivery = Delivery()
+        self.delivery_button.setText("导出选项")
         tool = self.tools.currentData()
         self.variant.blockSignals(True)
         self.variant.clear()
@@ -792,6 +923,7 @@ class Toolkit(QWidget):
         self.variant.blockSignals(False)
         self.variant.setVisible(tool in VARIANTS)
         self.regions.clear()
+        self.rotations = ()
         self.value.clear()
         self.new_value.clear()
         self.more.clear()
@@ -801,6 +933,11 @@ class Toolkit(QWidget):
     def update_fields(self):
         tool = self.tools.currentData()
         v = self.variant.currentIndex()
+        self.arrange.setVisible(
+            tool in {"pdf", "extract"} or (tool == "merge" and v == 0)
+        )
+        self.delivery_button.setVisible(tool in ELIGIBLE)
+        self.pen.setVisible(tool == "sign" and v == 3)
         self.crop.setVisible(tool == "crop" and v != 1)
         has_pages = tool not in DIRECT | {
             "compare",
@@ -867,6 +1004,7 @@ class Toolkit(QWidget):
 
     def reset_selection(self):
         self.regions.clear()
+        self.rotations = ()
         self.changed()
 
     def add_region(self, area):
@@ -987,14 +1125,18 @@ class Toolkit(QWidget):
             tuple(self.regions),
             not self.force.isHidden() and self.force.isChecked(),
             self.corrections,
+            self.rotations if not self.arrange.isHidden() else (),
         )
         files = list(self.files)
         work = self.work
+        delivery = self.delivery
 
         def build():
             issue = ""
             try:
                 product = work.build(files, options)
+                if tool in ELIGIBLE:
+                    product = finish(product, delivery, work.latest)
             except ValueError as exc:
                 if tool not in BOX | {"mark", "outline", "form", "protect", "find"}:
                     raise
@@ -1052,6 +1194,9 @@ class Toolkit(QWidget):
 
     def controls(self):
         idle = not self.job
+        self.arrange.setEnabled(idle and bool(self.product))
+        self.delivery_button.setEnabled(idle)
+        self.pen.setEnabled(idle)
         for control in (
             self.value,
             self.new_value,
@@ -1074,7 +1219,9 @@ class Toolkit(QWidget):
         self.pages.setEnabled(idle)
         self.crop.setEnabled(idle)
         self.reveal.setVisible(bool(self.saved))
-        self.card.close_button.setEnabled(idle)
+        reading = self.job == "build" and self.tools.currentData() in TEXT
+        self.card.close_button.setEnabled(idle or reading)
+        self.cancel.setVisible(reading)
         self.card.details.setEnabled(idle)
         self.card.details.setText("完成" if self.saved else "详细编辑")
         for save in (self.save, self.card.save):
@@ -1100,6 +1247,9 @@ class Toolkit(QWidget):
     @Slot(object, str)
     def finished(self, data, error):
         kind, self.job = self.job, None
+        if self.work and self.work.ocr.cancelled:
+            self.home()
+            return
         if error:
             self.set_status(error)
             if kind == "build":
@@ -1188,7 +1338,17 @@ class Toolkit(QWidget):
         self.stack.setCurrentIndex(1)
         self.restore()
 
+    @Slot(int, int)
+    def recognition_progress(self, n, count):
+        if self.job == "build" and self.work and not self.work.ocr.cancelled:
+            self.draw(None, f"正在读取文字  {n} / {count}")
+            self.set_status(f"正在读取文字  {n} / {count}")
+
     def home(self):
+        if self.job == "build" and self.tools.currentData() in TEXT:
+            self.work.ocr.cancelled = True
+            self.draw(None, "正在取消…")
+            return
         if self.job:
             self.set_status("任务进行中，请稍候。")
             return
@@ -1197,9 +1357,11 @@ class Toolkit(QWidget):
         self.stack.setCurrentIndex(0)
         self.draw(None)
         self.files = []
+        self.delivery = Delivery()
         self.draft = None
         self.corrections = ()
         self.regions.clear()
+        self.rotations = ()
         self.value.clear()
         self.more.clear()
         self.inputs.clear()

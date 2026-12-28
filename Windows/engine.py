@@ -230,6 +230,7 @@ class Options:
     regions: tuple = ()
     force: bool = False
     proof: tuple = ()
+    rotations: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -251,6 +252,11 @@ class Product:
         return page_image(file, index if len(self.views) == 1 else 0)
 
 
+class RecognitionCache(dict):
+    progress = None
+    cancelled = False
+
+
 class Workspace:
     def __init__(self):
         self.temp = tempfile.TemporaryDirectory(
@@ -258,7 +264,7 @@ class Workspace:
         )
         self.root = Path(self.temp.name)
         self.cache = {}
-        self.ocr = {}
+        self.ocr = RecognitionCache()
         self.latest = None
 
     def close(self):
@@ -367,6 +373,12 @@ class Workspace:
                 for i in indices:
                     subset.add_page(writer.pages[i])
                 writer = subset
+            if options.rotations:
+                if len(options.rotations) != len(writer.pages):
+                    raise ValueError("页数已变化，请重新整理。")
+                for p, angle in zip(writer.pages, options.rotations):
+                    if angle:
+                        p.rotate(angle)
             if tool == "clean":
                 writer.metadata = None
             for page in writer.pages:

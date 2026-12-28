@@ -1,85 +1,60 @@
-# File Toolkit
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Brand/cover-dark.png">
+    <img src="Docs/Brand/cover.png" width="100%" alt="File Toolkit · Mac 上的本地文档工具箱">
+  </picture>
+</p>
 
-在 Mac 上拖入文件，直接得到结果。默认另存到第一份原件所在的文件夹，同名自动编号。
+<p align="center">
+  <strong>拖入 Word 或图片转成 PDF，拖入多份 PDF 合成一份。</strong><br>
+  42 项工具在 Mac 上运行，无需注册或上传文档。
+</p>
 
-**[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip)** · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip) · [全部发行文件与校验值](https://github.com/tkdzombie/File-Toolkit/releases/latest)
+<p align="center">
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip"><img src="Docs/Brand/full.png" width="146" alt="下载完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip"><img src="Docs/Brand/lite.png" width="146" alt="下载轻量版"></a>
+</p>
 
-Apple 芯片版 · 在 macOS 27.3.1 实测 · 完整版内置 LibreOffice · 本地签名，未经 Apple 公证。请参阅[安装说明](#安装)。
+<p align="center">
+  Apple 芯片 · <a href="https://github.com/tkdzombie/File-Toolkit/releases/latest">v3.7.0</a> · 本地签名，未经 Apple 公证 · <a href="#安装">安装说明</a>
+</p>
 
-![File Toolkit 的拖放区、常用工具和分类入口](Docs/Home.png)
+<p align="center">
+  <a href="https://tkdzombie.github.io/File-Toolkit/">产品主页</a>　·　<a href="Docs/Guide.md">使用指南</a>　·　<a href="Docs/Tools.md">全部工具</a>　·　<a href="https://github.com/tkdzombie/File-Toolkit/issues">问题反馈</a>
+</p>
 
-| 拖到首页或应用图标 | 默认结果 |
-| --- | --- |
-| Word、Excel、PPT | 各自转成 PDF |
-| JPG、PNG、HEIC 等图片 | 合成一份多页 PDF |
-| 多份 PDF 或混合文件 | 按顺序合并为 PDF |
-| 一份 PDF | 打开编辑，可直接改字、裁剪、重排 |
-| 文件夹 | 按文件名自然顺序读取当前层支持的文件 |
+<p align="center">
+  <a href="https://tkdzombie.github.io/File-Toolkit/#preview">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="Docs/Brand/window-dark.png">
+      <img src="Docs/Brand/window.png" width="100%" alt="File Toolkit 的拖放区和常用工具，点击切换更多界面预览">
+    </picture>
+  </a>
+</p>
 
-**指定操作**　直接拖到工具图标。点击图标可先预览。⌘K 搜索，右键可固定到常用。
+## 从拖放开始
 
-**文档拆合**　把多份同格式的 Word、Excel 或 PPT 拖到「Office → 文档拆合」，直接合成可编辑的副本。单份会先列出章节、工作表或幻灯片，勾选后按 ⌘S。
+直接把文件拖到应用图标，结果默认另存到原文件夹。想先看效果，关掉「拖入即导出」。要指定操作，把文件拖到对应工具上。
 
-**多级书签**　「审阅 → 书签目录」里选页输入标题，点「＋」可给同一页再加标题。合并 PDF 保留内部目录，「拆分 → 按书签」可选拆到哪一级。
+- **[整理 PDF](Docs/Guide.md#pdf-编辑与整理)**　改字、裁剪、拼接页面，或按目录把整本资料拆成章节。
+- **[处理扫描件](Docs/Guide.md#图片和扫描件)**　框选一张表，校对识别结果后存成 Excel。长截图可以按 A4 分页。
+- **[核对表格](Docs/Guide.md#office-文档与表格)**　按单号匹配两份清单，查看新增、删除和变更的字段。
 
-**表格汇总**　把 XLSX、CSV、TSV 拖到「Office → 表格汇总」。同结构的简单清单可按列名直接合并。点击工具可先选区域、去重、按部门分发，或按编号匹配和核对两张表。结果是只含数据的新 XLSX。
-
-**文档瘦身**　DOCX、XLSX、PPTX 拖到「压缩」会缩小里面的图片，保留原格式。要指定大小或比较画质，点「转换」里的「文档瘦身」。
-
-**提取图片**　PDF、DOCX、XLSX、PPTX 一起拖到「图片与识别 → 提取图片」。可以按尺寸筛选、去重。勾选后按 ⌘S。原图可能含裁切区外的内容和拍摄信息。
-
-**选字**　单份 PDF 打开后直接拖选，双击选词，三击选行。点铅笔修改所选原文。选中同一段里的连续完整行，可预览并调整排版。⌘C 拷贝，⌘F 查找。右键可高亮或遮盖。
-
-**批注**　选中文字后点气泡，写下备注。把已标注的 PDF 拖到「审阅」里的「导出重点」，直接得到 Word 摘录。点击工具可编辑已有批注，另存 PDF 或导出 Excel、TXT。
-
-**框选取字**　预览中按 ⇧⌘A，框住一块，点「提取文字」或「提取表格」。校对后可拷贝或保存 TXT、Excel。框选状态下 ⌘C 拷贝图片，⌘S 保存 PNG。
-
-**调整纸张**　PDF 和 Word 预览右侧可直接调整。也可按 ⌘K 输入 A5、B5 或「自定义纸张」。等比缩放并居中，支持按毫米设置宽高。
-
-**一次导出**　在右下角点「导出选项」，可一起选画质、扫描版、清理属性、水印、页码和打开密码。点「原稿」「效果」对比，双击放大。多个文件的页码分别计算。
-
-**连续处理**　把结果栏里的文件名拖到下一项工具。也可以点「继续处理」或按 ⌘C 拷贝文件。批量导出写入新文件夹。
-
-**改变默认值**　右上角选择保存位置。关闭「拖入即导出」可总是预览。点击闪电可记住支持的设置，右键工具可清除。
-
-**长截图**　拖入后点「调整」→「长图分页 · A4」，可按空白处分页。点闪电记住后，只对长边至少是短边 2.4 倍的图片自动分页。
+[查看界面演示](https://tkdzombie.github.io/File-Toolkit/#preview) · [快捷键](Docs/Guide.md#快捷键) · [导出与隐私](Docs/Guide.md#导出与分享)
 
 ## 安装
 
-推荐解压完整版，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。完整版内置 LibreOffice。轻量版可直接拆合新版 Office 原件、提取图片和瘦身。转换或预览 Office、RTF、OpenDocument、CSV 和 TSV 的页面时需单独安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
+Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖到「应用程序」。
 
-本地包针对 Apple 芯片，在 macOS 27.3.1 实机测试。使用本机临时签名，未经 Apple 公证。迁移到其他 Mac 时系统可能阻止启动。可从源码在目标 Mac 本地构建。
+| 版本 | 大小 | 如何选择 |
+| --- | ---: | --- |
+| [完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64.zip) | 325 MB | 内置 LibreOffice，适合将 Word、Excel 和 PPT 离线转成 PDF。 |
+| [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/File-Toolkit-3.7.0-arm64-lite.zip) | 12 MB | 适合 PDF、图片和表格处理。Office 页面转换与预览需另装 LibreOffice。 |
 
-## 常用操作
-
-| 快捷键 | 操作 |
-| --- | --- |
-| ⌘O · ⌘V | 选文件、粘贴文件或截图 |
-| ⌘K · ⌘F | 搜索工具、查找文档内容 |
-| ⌘1 · ⌘2 | 单页、页面总览 |
-| ⌘J · ⌘[ · ⌘] | 跳至指定页、上一页、下一页。拼版预览按输出纸张跳转 |
-| ⇧⌘A | 进入或退出框选提取，保留原页和导出范围 |
-| ⌘+ · ⌘− · ⌘0 | 放大、缩小、适合窗口。也可以双指缩放 |
-| ⌘D · ⌘R | 复制页、向右旋转 |
-| ⌘Z · ⇧⌘Z | 撤销、重做 |
-| ⌘S · ⇧⌘S | 快速导出、另存为 |
-| ⌘P · ⌘/ | 打印、帮助 |
-
-**隐私提示**　普通裁剪可以恢复框外内容。只想导出可见范围时，请勾选「只保留框内图像」。要移除敏感信息，请用「遮盖信息」，再检查导出的新文件及文件名。
-
-工作区随应用退出而关闭，请先导出。应用在本机处理文档，无需注册。文件若在云盘目录，仍可能由系统或云盘客户端同步。
-
-[42 项工具与适用范围](Docs/Tools.md) · [构建、测试与验证记录](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md)
+发行包在 macOS 27.3.1 实测，采用本地临时签名，未经 Apple 公证。其他 Mac 可能阻止打开，可选择[在本机编译](Docs/Guide.md#从源码构建)。
 
 ## 从源码构建
 
-需要 macOS 和带 macOS 26 或更新 SDK 的 Xcode 命令行工具。普通源码包首次构建需要联网下载依赖，脚本会按本机架构校验文件。
+在 Mac 上安装带 macOS 26 或更新 SDK 的 Xcode 命令行工具后，进入项目目录运行 `./build.sh --portable`。
 
-```sh
-./build.sh --portable
-Scripts/verify-app.sh ".build/portable/File Toolkit.app" full
-```
-
-网络不稳定时可用同架构的离线源码包（offline-build.zip）。解压进入 FileToolkit 目录，执行 `TOOLKIT_OFFLINE=1 ./build.sh --portable`。程序构建所需的四份第三方归档随包提供。独立测试使用的 Python 库与 Poppler 需另备。
-
-若已有独立的 LibreOffice，可执行 `./build.sh` 生成 `.build/File Toolkit.app`。软件不自动修改文件关联，也不会向 GitHub 发布构建。
+[构建指南](Docs/Guide.md#从源码构建) · [测试与验证](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md) · [SHA-256 校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.7.0/SHA256SUMS)

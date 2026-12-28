@@ -18,6 +18,9 @@ function activate(button) {
   shot.src = preview.href = 'media/' + image + '.png';
   shot.alt = alt;
   caption.textContent = text;
+  const tools = document.querySelector('figcaption a');
+  tools.href = 'https://github.com/tkdzombie/File-Toolkit/blob/main/' + (image === 'ocr' ? 'Windows/README.md' : 'Docs/Tools.md');
+  tools.firstChild.nodeValue = image === 'ocr' ? '查看 Windows 工具 ' : '查看 Mac 工具 ';
   preview.closest('figure').setAttribute('aria-labelledby', button.id);
 }
 

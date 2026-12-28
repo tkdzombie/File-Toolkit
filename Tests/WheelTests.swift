@@ -80,7 +80,23 @@ import PDFKit
             try expect(WheelLayout.options(for: urls).isEmpty, "忽略非本地或不支持的拖放")
         }
         let desk = Desk()
-        defer { desk.cleanup() }
+        let automatic = desk.automatic, path = desk.folderPath
+        defer {
+            desk.automatic = automatic
+            desk.folderPath = path
+            desk.wheelPreview?.work.cleanup()
+            desk.cleanup()
+        }
+        desk.folderPath = ""
+        desk.automatic = true
+        func listing() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(atPath: f.root.path))
+        }
+        func preview() async throws -> WheelPreview {
+            guard let preview = desk.wheelPreview else { throw DeskError("缺少菜单栏预览") }
+            try await BatchTests.wait(preview.work)
+            return preview
+        }
         let dragInfo = WheelTestDrag()
         defer { dragInfo.draggingPasteboard.releaseGlobally() }
         var presented = 0
@@ -123,13 +139,23 @@ import PDFKit
         try await Task.sleep(for: .seconds(2))
         try expect(step(ProcessInfo.processInfo.systemUptime, true, update: wheel.lastDragUpdate) == .wait,
                    "无更新回调时按住也可继续悬停")
+        let originalFiles = try listing()
         try expect(wheel.performDragOperation(dragInfo) && !wheel.performDragOperation(dragInfo) && presented == 1, "仅执行一次")
-        try await BatchTests.wait(desk)
-        try expect(desk.quickResult && desk.result.flatMap { PDFDocument(url: $0)?.pageCount } == 3, desk.error ?? "合并结果")
-        try expect(desk.pages.first?.source == b && desk.pages.last?.source == a, "按拖入次序合并")
+        let merge = try await preview()
+        try expect(try listing() == originalFiles && desk.home && desk.pages.isEmpty && merge.canConfirm, "首页自动导出不能影响快捷盘")
+        try expect(merge.work.pages.first?.source == b && merge.work.pages.last?.source == a, "按拖入次序合并")
+        desk.confirmWheel(merge)
+        desk.confirmWheel(merge)
+        try expect(!desk.receiveWheel([a], tool: .crop), "导出中不可替换任务")
+        try await BatchTests.wait(merge.work)
+        try expect(merge.work.result.flatMap { PDFDocument(url: $0)?.pageCount } == 3 &&
+                   desk.recent.first == merge.work.result && desk.result == nil, merge.work.error ?? "菜单栏合并结果")
+        desk.confirmWheel(merge)
+        try expect(try listing().count == originalFiles.count + 1 && merge.work.busy == nil, "重复确认只写一次")
         try expect(try Data(contentsOf: a) == before, "原件不变")
         try expect(desk.receiveWheel([a], tool: .crop), "可继续裁剪")
-        try await BatchTests.wait(desk)
+        let crop = try await preview()
+        try expect(!crop.canConfirm && desk.home && desk.editWheel(crop), "裁剪需主动打开详细编辑")
         try expect(desk.tool == .crop && !desk.home && desk.result == nil, "裁剪进入预览")
         try expect(!desk.receiveWheel([b], tool: .split) && desk.pages.count == 1, "保护编辑现场")
         desk.reset()
@@ -139,12 +165,44 @@ import PDFKit
         dragInfo.draggingPasteboard.clearContents()
         dragInfo.draggingPasteboard.writeObjects([a as NSURL])
         try expect(!wheel.performDragOperation(dragInfo) && desk.busy == nil, "来源切换后取消")
-        let automatic = desk.automatic
-        defer { desk.automatic = automatic }
         desk.automatic = false
         try expect(desk.receiveWheel([b, a], tool: .organize), "手动预览")
-        try await BatchTests.wait(desk)
-        try expect(!desk.home && desk.result == nil && desk.pages.count == 3, "关闭拖入即导出后等待用户确认")
-        print("OK  Finder wheel holds, focus change, re-entry, cancellation, delayed drop, merge, crop and edit guard")
+        let manual = try await preview()
+        manual.work.turnPreview(by: 1)
+        try expect(manual.page?.number == 1 && manual.page?.total == 3 && desk.home, "菜单栏独立翻页")
+        try expect(desk.editWheel(manual) && desk.index == 1 && desk.pages.count == 3 && desk.result == nil, "详细编辑接续当前页")
+        desk.reset()
+        try expect(desk.receiveWheel([f("不存在.pdf")], tool: .compress), "接收失效文件")
+        let broken = try await preview()
+        try expect(broken.work.error != nil && !broken.canConfirm && desk.error == nil, "错误留在菜单栏")
+        desk.discardWheel(broken)
+        if WordConverter.hasOffice {
+            desk.automatic = true
+            let (doc, _) = try AssemblyTests.sample(f.root)
+            let files = try listing()
+            try expect(desk.receiveWheel([doc], tool: .word), "Word 拖放")
+            let word = try await preview()
+            try expect(try listing() == files && desk.home && word.canConfirm, word.work.error ?? "Word 预览不能写入成品")
+            guard let proof = word.page, let source = word.work.current?.source else { throw DeskError("缺少 Word 页面") }
+            try expect(try proof.request.render().size.height > 0 && source.path.hasPrefix(word.work.temp.path + "/"), "渲染临时 PDF")
+            try expect(desk.editWheel(word) && desk.current?.source == source && desk.original(desk.pages[0]) == doc, "详细编辑复用 Word 排版")
+            word.work.cleanup()
+            try expect(try listing() == files && FileManager.default.fileExists(atPath: source.path), "移交后不重复转换、不输出")
+            desk.reset()
+            try expect(!FileManager.default.fileExists(atPath: source.path), "编辑完成后清理")
+            try expect(desk.receiveWheel([doc], tool: .word), "再次预览")
+            let cancel = try await preview()
+            desk.discardWheel(cancel)
+            desk.confirmWheel(cancel)
+            try expect(try listing() == files && !FileManager.default.fileExists(atPath: cancel.work.temp.path), "取消删除临时文件并拒绝过期确认")
+            try expect(desk.receiveWheel([doc], tool: .word), "确认导出 Word")
+            let save = try await preview()
+            desk.confirmWheel(save)
+            try await BatchTests.wait(save.work)
+            try expect(try listing().count == files.count + 1 && save.work.result.flatMap { PDFDocument(url: $0)?.pageCount } == proof.total &&
+                       desk.home && desk.pages.isEmpty, save.work.error ?? "确认生成与预览页数一致的 PDF")
+            print("OK  Word wheel preview, render, edit handoff, cancel, cleanup and confirmed PDF")
+        }
+        print("OK  Finder wheel holds, focus change, cancellation, delayed drop, preview, merge, crop and edit guard")
     }
 }

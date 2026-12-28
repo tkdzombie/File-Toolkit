@@ -173,7 +173,7 @@ struct PreviewArea: View {
         MagnifyGesture().updating($magnification) { value,state,_ in state = value.magnification }
             .onEnded { desk.zoomBy($0.magnification) }
     }
-    private var request: RenderRequest {
+    static func request(for page: Sheet, tool: Tool, desk: Desk) -> RenderRequest {
         if desk.area != nil { return RenderRequest(pages:[page],pixels:2600) }
         if (tool == .compress || tool == .officeSlim) && !desk.showOriginal, let preview = desk.compressed?.pages[page.id] {
             return RenderRequest(pages:[preview],pixels:2400)
@@ -204,7 +204,7 @@ struct PreviewArea: View {
                 ContentUnavailableView("选择两个版本",systemImage:tool.symbol,
                                        description:Text("拖入另一份文件，或选两页"))
             } else {
-            PreviewImage(request: proof?.request ?? request) { image in
+            PreviewImage(request: proof?.request ?? Self.request(for: page, tool: tool, desk: desk)) { image in
                 if tool == .crop || desk.area != nil {
                     GeometryReader { area in
                         let fit = max(0,min((area.size.width-44)/image.size.width,(area.size.height-44)/image.size.height))

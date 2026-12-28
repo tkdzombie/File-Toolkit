@@ -208,6 +208,48 @@ final class Desk: ObservableObject {
     }
     @Published private(set) var pending: [Request] = []
     @Published private(set) var recent: [URL] = []
+    @Published private(set) var wheelPreview: WheelPreview?
+    var wheelReady: Bool {
+        home && canReceive && busy == nil && pending.isEmpty && window?.attachedSheet == nil
+            && !hasPendingEdits && wheelPreview?.work.busy == nil
+    }
+    @discardableResult
+    func receiveWheel(_ files: [URL], tool: Tool) -> Bool {
+        guard wheelReady, WheelLayout.options(for: files).contains(tool) else { return false }
+        wheelPreview?.work.cleanup()
+        let work = Desk(presetStore: presetStore)
+        let preview = WheelPreview(work: work, files: files, tool: tool) { [weak self] in self?.remember($0) }
+        wheelPreview = preview
+        work.load(files, as: tool, direct: false)
+        return true
+    }
+    func discardWheel(_ preview: WheelPreview) {
+        guard wheelPreview === preview, preview.work.busy == nil else { return }
+        wheelPreview = nil
+        preview.work.cleanup()
+    }
+    func confirmWheel(_ preview: WheelPreview) {
+        guard wheelPreview === preview, preview.canConfirm else { return }
+        preview.work.quickSave()
+    }
+    func editWheel(_ preview: WheelPreview) -> Bool {
+        let work = preview.work
+        guard wheelPreview === preview, wheelReady, let tool = work.tool,
+              !work.pages.isEmpty, work.result == nil else { return false }
+        reset()
+        // Transfer the converted document and its session together. Only the editor owns them now.
+        temp = work.temp
+        work.temp = Desk.newTemp()
+        originals = work.originals
+        pages = work.pages
+        selected = work.selected
+        changeTool(tool)
+        options = work.options
+        rowWork = work.rowWork
+        proofIndex = work.proofIndex
+        wheelPreview = nil
+        return true
+    }
     var canReceive: Bool {
         proof == nil && pendingProof == nil && activeDraft == nil && review == nil && form == nil && mediaFocus==nil && assemblyProof==nil && !codeMaker && !searchPresented && !help && !confirmReset
             && deliveryDraft == nil && !exportOnDismiss && error == nil && (busy == nil || (directPending && automatic))
@@ -882,6 +924,9 @@ final class Desk: ObservableObject {
             (!history.isEmpty && Set(job.pages.map(\.id)) != Set(pages.map(\.id)))
         receipt = next
         result = file
+        remember(file)
+    }
+    private func remember(_ file: URL) {
         recent = [file] + recent.filter { $0 != file }.prefix(11)
     }
     func copyText() {

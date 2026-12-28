@@ -5,8 +5,9 @@ import Combine
 @MainActor
 final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let desk = Desk()
+    private lazy var status = WheelStatus(desk: desk) { [weak self] in self?.showWindow() }
     private lazy var wheel = FinderWheel(desk: desk) { [weak self] in
-        DispatchQueue.main.async { self?.showWindow() }
+        DispatchQueue.main.async { self?.status.show() }
     }
     private var wheelSetting: AnyCancellable?
     var window: NSWindow!
@@ -25,7 +26,10 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         window.delegate = self
         window.contentView = NSHostingView(rootView: Root().environmentObject(desk))
         desk.window = window
-        wheelSetting = desk.$wheelMode.sink { [weak self] in self?.wheel.apply($0) }
+        wheelSetting = desk.$wheelMode.sink { [weak self] mode in
+            self?.wheel.apply(mode)
+            self?.status.update(mode)
+        }
         window.center()
         #if DEBUG
         if CommandLine.arguments.contains("--compact") { window.setContentSize(window.contentMinSize); window.center() }
@@ -53,7 +57,7 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { desk.wheelMode == .off }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if desk.busy != nil { NSSound.beep(); return .terminateCancel }
+        if desk.busy != nil || desk.wheelPreview?.work.busy != nil { NSSound.beep(); return .terminateCancel }
         return canClose() ? .terminateNow : .terminateCancel
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -75,7 +79,12 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         alert.addButton(withTitle: "结束编辑")
         return alert.runModal() == .alertSecondButtonReturn
     }
-    func applicationWillTerminate(_ notification: Notification) { wheel.apply(.off); desk.cleanup() }
+    func applicationWillTerminate(_ notification: Notification) {
+        wheel.apply(.off)
+        status.hide()
+        desk.wheelPreview?.work.cleanup()
+        desk.cleanup()
+    }
 
     @objc func openFile() { showWindow(); desk.chooseFiles() }
     @objc func showTools() { desk.searchPresented = true }

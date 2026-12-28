@@ -111,18 +111,6 @@ struct WheelLifetime {
     }
 }
 
-extension Desk {
-    var wheelReady: Bool {
-        home && canReceive && window?.attachedSheet == nil && !hasPendingEdits
-    }
-    @discardableResult
-    func receiveWheel(_ files: [URL], tool: Tool) -> Bool {
-        guard wheelReady, WheelLayout.options(for: files).contains(tool) else { return false }
-        receive(files, as: tool)
-        return true
-    }
-}
-
 // A non-activating drop destination. Only a validated native drop can start a job.
 @MainActor
 final class WheelDropView: NSView {
@@ -245,10 +233,8 @@ final class WheelDropView: NSView {
         let detail: String
         if let selected {
             let tool = tools[selected]
-            let direct = desk.automatic && (Tool.shouldRun(tool, files: files) ||
-                (desk.presets[Tool.resolved(tool, files: files)] != nil && !(tool == .organize && files.count == 1)))
             title = tool.title
-            detail = direct ? "松开导出" : "松开预览"
+            detail = "松开预览"
         } else {
             title = "\(files.count) 个文件"
             detail = armed ? "松开取消" : "拖向工具"

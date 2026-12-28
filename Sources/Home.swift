@@ -191,7 +191,7 @@ struct Home: View {
             Rectangle().fill(Color.line).frame(width: 1, height: 16).padding(.horizontal, 13)
             Toggle("拖入即导出", isOn: $desk.automatic)
                 .toggleStyle(.switch).controlSize(.small)
-                .help("把文件拖到工具上直接另存。需要设置时会先预览。")
+                .help("拖到首页或应用图标可直接另存。访达快捷盘始终先在菜单栏预览。")
         }.font(.system(size: 13, weight: .medium)).padding(.trailing, 6)
     }
     var body: some View {
@@ -226,13 +226,13 @@ struct Home: View {
                             ForEach(WheelMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }.pickerStyle(.inline)
                         Divider()
-                        Text("访达拖起文件，指向工具后松手")
+                        Text("松手在菜单栏预览，确认后导出")
                         Text("关闭窗口后仍可用 · ⌘Q 退出")
                     } label: {
                         Label("快捷盘", systemImage: "circle.grid.cross")
                             .foregroundStyle(desk.wheelMode == .off ? Color.dim : Color.linkInk)
                     }.menuStyle(.borderlessButton).fixedSize()
-                        .help("访达中拖起文件，停留半秒或按 ⌥，拖向工具后松手。移回圆心取消。")
+                        .help("在访达拖起文件，停留半秒或按 ⌥。指向工具松手，在菜单栏预览。回圆心取消。")
                     IconButton("questionmark.circle", "帮助") { desk.help = true }
                 }.padding(.bottom, compact ? 12 : 17)
                 HStack(spacing: 0) {

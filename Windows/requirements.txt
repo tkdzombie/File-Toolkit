@@ -1,0 +1,6 @@
+PySide6-Essentials==6.10.2
+shiboken6==6.10.2
+pypdf==6.21.4
+pypdfium2==5.13.0
+Pillow==13.0.0
+PyInstaller==6.19.0

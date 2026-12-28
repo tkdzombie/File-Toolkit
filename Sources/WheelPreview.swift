@@ -8,6 +8,8 @@ final class WheelPreview {
     let files: [URL]
     let tool: Tool
     private var receipt: AnyCancellable?
+    private(set) var choosingFolder = false
+    private var attemptedExport = false
 
     init(work: Desk, files: [URL], tool: Tool, remember: @escaping (URL) -> Void) {
         self.work = work
@@ -17,10 +19,36 @@ final class WheelPreview {
     }
 
     var canConfirm: Bool {
-        guard work.busy == nil, work.error == nil, work.result == nil, work.tool == tool,
+        guard !choosingFolder, work.busy == nil, work.error == nil, work.result == nil, work.tool == tool,
               !work.pages.isEmpty, work.rowWork?.automatic != false else { return false }
         let preset = work.presets[tool] != nil && !(tool == .organize && files.count == 1)
         return (preset || Tool.shouldRun(tool, files: files)) && (try? work.job()) != nil
+    }
+
+    var exportFailed: Bool { attemptedExport && work.error != nil }
+
+    func export() {
+        guard canConfirm else { return }
+        attemptedExport = true
+        work.quickSave()
+    }
+
+    func selectDestination(_ path: String) {
+        guard !choosingFolder, work.busy == nil, work.result == nil else { return }
+        work.folderPath = path
+        if exportFailed { work.error = nil }
+    }
+
+    func beginChoosingFolder() -> Bool {
+        guard !choosingFolder, work.busy == nil, work.result == nil else { return false }
+        choosingFolder = true
+        return true
+    }
+
+    func finishChoosingFolder(_ folder: URL?) {
+        guard choosingFolder else { return }
+        choosingFolder = false
+        if let folder { selectDestination(folder.path) }
     }
 
     var page: PagedPreview? {
@@ -41,6 +69,7 @@ struct WheelCard: View {
     let preview: WheelPreview
     let close: () -> Void
     let edit: () -> Void
+    let chooseFolder: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -114,21 +143,23 @@ struct WheelCard: View {
                     Button("关闭", action: close).buttonStyle(FilledButton(height: 36))
                 } else {
                     let ready = preview.canConfirm
-                    if ready {
-                        Label("保存到 \(work.directoryTitle)", systemImage: "folder")
-                            .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.dim).help(work.directory.path)
+                    if ready || preview.exportFailed {
+                        destinations
                     } else {
                         Text(owner.wheelReady ? "在详细编辑中完成设置" : "请先结束主窗口的操作")
                             .foregroundStyle(Color.dim)
                     }
                     HStack(spacing: 10) {
-                        if ready {
+                        if ready || preview.exportFailed {
                             Button(action: edit) {
                                 Text("详细编辑").frame(maxWidth: .infinity, minHeight: 36)
                                     .background(Color.pale, in: RoundedRectangle(cornerRadius: 10))
                             }.buttonStyle(.plain).disabled(!owner.wheelReady)
-                            Button { owner.confirmWheel(preview) } label: {
-                                Text("确认导出").frame(maxWidth: .infinity)
+                            Button {
+                                if preview.exportFailed { work.error = nil }
+                                owner.confirmWheel(preview)
+                            } label: {
+                                Text(ready ? "确认导出" : "重试导出").frame(maxWidth: .infinity)
                             }.buttonStyle(FilledButton(height: 36))
                         } else {
                             Button(action: edit) { Text("详细编辑").frame(maxWidth: .infinity) }
@@ -142,6 +173,37 @@ struct WheelCard: View {
         .padding(16).frame(width: Self.size.width, height: Self.size.height)
         .background(Color.paperBG, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.line))
+    }
+
+    private var destinations: some View {
+        let desktop = URL.desktopDirectory.path
+        let downloads = URL.downloadsDirectory.path
+        let path = work.folderPath
+        let custom = !path.isEmpty && path != desktop && path != downloads
+        return HStack(spacing: 3) {
+            Text("保存到").font(.system(size: 12)).foregroundStyle(Color.dim).padding(.trailing, 4)
+            choice("原文件夹", selected: path.isEmpty) { preview.selectDestination("") }
+            choice("桌面", selected: path == desktop) { preview.selectDestination(desktop) }
+            choice("下载", selected: path == downloads) { preview.selectDestination(downloads) }
+            choice(custom ? work.directoryTitle : "其他…", selected: custom, flexible: true, action: chooseFolder)
+        }.help(work.directory.path)
+    }
+
+    private func choice(_ name: String, selected: Bool, flexible: Bool = false,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if flexible { Image(systemName: "folder") }
+                Text(name).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.system(size: 12, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Color.linkInk : Color.ink)
+            .padding(.horizontal, 8).frame(maxWidth: flexible ? .infinity : nil, minHeight: 29)
+            .background(selected ? Color.linkInk.opacity(0.12) : Color.pale, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).fixedSize(horizontal: !flexible, vertical: true)
+            .accessibilityLabel(flexible ? "选择其他保存位置，\(name)" : "保存到\(name)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func message(_ symbol: String, _ text: String) -> some View {
@@ -163,6 +225,7 @@ final class WheelStatus: NSObject {
     private let openEditor: () -> Void
     private var item: NSStatusItem?
     private var panel: NSPanel?
+    private var picker: NSOpenPanel?
     private var outside: Any?
     private var local: Any?
 
@@ -200,6 +263,7 @@ final class WheelStatus: NSObject {
 
     @objc private func open() { openEditor() }
     @objc private func toggle() {
+        if let picker { picker.orderFrontRegardless(); return }
         if panel != nil { hide() } else { show() }
     }
     func hide() {
@@ -219,6 +283,26 @@ final class WheelStatus: NSObject {
         hide()
         update(desk.wheelMode)
         if edit { openEditor() }
+    }
+    private func chooseFolder(_ preview: WheelPreview) {
+        guard desk.wheelPreview === preview, preview.beginChoosingFolder() else { return }
+        // A native chooser lives in another window. Suspend outside-click dismissal until it returns.
+        hide()
+        let dialog = NSOpenPanel()
+        picker = dialog
+        dialog.canChooseFiles = false
+        dialog.canChooseDirectories = true
+        dialog.canCreateDirectories = true
+        dialog.allowsMultipleSelection = false
+        dialog.directoryURL = preview.work.directory
+        dialog.prompt = "保存到这里"
+        dialog.level = .floating
+        dialog.begin { [weak self, weak dialog] response in
+            preview.finishChoosingFolder(response == .OK ? dialog?.url : nil)
+            self?.picker = nil
+            if self?.desk.wheelPreview === preview { self?.show() }
+        }
+        dialog.orderFrontRegardless()
     }
     func show() {
         hide()
@@ -246,7 +330,8 @@ final class WheelStatus: NSObject {
         popup.animationBehavior = .none
         popup.contentView = WheelHostingView(rootView: WheelCard(owner: desk, work: preview.work, preview: preview,
             close: { [weak self] in self?.finish(preview, edit: false) },
-            edit: { [weak self] in self?.finish(preview, edit: true) }))
+            edit: { [weak self] in self?.finish(preview, edit: true) },
+            chooseFolder: { [weak self] in self?.chooseFolder(preview) }))
         panel = popup
         popup.orderFrontRegardless()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]

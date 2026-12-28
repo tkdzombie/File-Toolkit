@@ -197,8 +197,18 @@ final class Desk: ObservableObject {
     @Published var automatic = UserDefaults.standard.object(forKey: "automatic") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automatic, forKey: "automatic") }
     }
-    @Published var folderPath = UserDefaults.standard.string(forKey: "folderPath") ?? "" {
-        didSet { UserDefaults.standard.set(folderPath, forKey: "folderPath") }
+    @Published private var savedFolder = UserDefaults.standard.string(forKey: "folderPath") ?? ""
+    // nil uses the persistent preference. An empty string explicitly selects the source folder.
+    @Published private var wheelFolder: String?
+    var folderPath: String {
+        get { wheelFolder ?? savedFolder }
+        set {
+            if wheelFolder != nil { wheelFolder = newValue }
+            else {
+                savedFolder = newValue
+                UserDefaults.standard.set(newValue, forKey: "folderPath")
+            }
+        }
     }
     @Published var quickResult = false
     struct Request {
@@ -211,26 +221,27 @@ final class Desk: ObservableObject {
     @Published private(set) var wheelPreview: WheelPreview?
     var wheelReady: Bool {
         home && canReceive && busy == nil && pending.isEmpty && window?.attachedSheet == nil
-            && !hasPendingEdits && wheelPreview?.work.busy == nil
+            && !hasPendingEdits && wheelPreview?.work.busy == nil && wheelPreview?.choosingFolder != true
     }
     @discardableResult
     func receiveWheel(_ files: [URL], tool: Tool) -> Bool {
         guard wheelReady, WheelLayout.options(for: files).contains(tool) else { return false }
         wheelPreview?.work.cleanup()
         let work = Desk(presetStore: presetStore)
+        work.wheelFolder = savedFolder
         let preview = WheelPreview(work: work, files: files, tool: tool) { [weak self] in self?.remember($0) }
         wheelPreview = preview
         work.load(files, as: tool, direct: false)
         return true
     }
     func discardWheel(_ preview: WheelPreview) {
-        guard wheelPreview === preview, preview.work.busy == nil else { return }
+        guard wheelPreview === preview, preview.work.busy == nil, !preview.choosingFolder else { return }
         wheelPreview = nil
         preview.work.cleanup()
     }
     func confirmWheel(_ preview: WheelPreview) {
         guard wheelPreview === preview, preview.canConfirm else { return }
-        preview.work.quickSave()
+        preview.export()
     }
     func editWheel(_ preview: WheelPreview) -> Bool {
         let work = preview.work
@@ -240,6 +251,7 @@ final class Desk: ObservableObject {
         // Transfer the converted document and its session together. Only the editor owns them now.
         temp = work.temp
         work.temp = Desk.newTemp()
+        wheelFolder = work.wheelFolder
         originals = work.originals
         pages = work.pages
         selected = work.selected
@@ -400,6 +412,7 @@ final class Desk: ObservableObject {
     }
     func reset() {
         overview = false
+        wheelFolder = nil
         cleanup()
         temp = Desk.newTemp()
         quickResult = false

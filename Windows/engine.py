@@ -5,12 +5,14 @@ import contextlib
 import math
 import os
 import re
+import warnings
 import shutil
 import subprocess
 import sys
 import tempfile
 
 from PIL import Image, ImageOps, ImageSequence
+warnings.simplefilter("error", Image.DecompressionBombWarning)
 from pypdf import PdfReader, PdfWriter, PageObject, Transformation
 from pypdf.generic import RectangleObject
 import pypdfium2 as pdfium
@@ -263,7 +265,8 @@ class Workspace:
             writer.write(str(pdf))
             count = len(writer.pages)
             stem = files[0].stem[:110]
-            name = stem + ("-" + TOOLS[tool] if tool != "pdf" or len(files) > 1 else "")
+            suffix = "合并" if tool == "pdf" and len(files) > 1 else TOOLS[tool]
+            name = stem + ("-" + suffix if tool != "pdf" or len(files) > 1 else "")
             if tool in {"split", "png", "jpg"}:
                 batch = folder / "batch"
                 batch.mkdir()

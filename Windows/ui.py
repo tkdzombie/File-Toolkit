@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 import sys
 from functools import partial
@@ -13,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QSizePolicy, QSpinBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
                                QWidget)
 
-from engine import IMAGES, OFFICE, ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
+from engine import ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
 from quickwheel import Wheel, auto_tool, dropped
 
 STYLE = """
@@ -346,7 +345,12 @@ class Toolkit(QWidget):
         self.status.setMinimumWidth(0)
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.reveal = button("打开文件夹", self.reveal_file)
-        box.addLayout(line(button("‹  返回", self.home), label("File Toolkit", "title"), self.status, self.reveal))
+        back = button("‹  返回", self.home)
+        back.setFixedWidth(88)
+        top = line(back, label("File Toolkit", "title"), self.status, self.reveal)
+        top.setStretch(2, 1)
+        self.status.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
+        box.addLayout(top)
         body = QHBoxLayout()
         body.setSpacing(18)
         box.addLayout(body, 1)

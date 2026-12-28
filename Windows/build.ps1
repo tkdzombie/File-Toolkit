@@ -5,7 +5,7 @@ $dist = Join-Path $work "dist"
 $target = Join-Path $dist "File Toolkit"
 $out = Join-Path $PWD "Releases\Windows"
 New-Item -ItemType Directory -Path $out -Force | Out-Null
-python -m PyInstaller --noconfirm --noupx --windowed --onedir --name "File Toolkit" --icon Site/media/icon.png --distpath "$dist" --workpath "$work\bundle" --specpath "$work" --collect-all pypdfium2_raw --collect-all pypdfium2 --hidden-import PySide6.QtSvg Windows/main.py
+python -m PyInstaller --noconfirm --noupx --windowed --onedir --name "File Toolkit" --icon "$PWD/Site/media/icon.png" --distpath "$dist" --workpath "$work\bundle" --specpath "$work" --collect-all pypdfium2_raw --collect-all pypdfium2 --hidden-import PySide6.QtSvg Windows/main.py
 if ($LASTEXITCODE) { throw "Build failed" }
 Copy-Item Site/media/icon.png "$target\icon.png"
 Copy-Item Windows/Readme.txt "$target\Readme.txt"

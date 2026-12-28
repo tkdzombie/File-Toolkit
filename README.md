@@ -7,16 +7,16 @@
 
 <p align="center">
   <strong>拖入 Word 或图片转成 PDF，拖入多份 PDF 合成一份。</strong><br>
-  Windows 版 16 项工具，Mac 版 42 项。无需注册，文件在本机处理。
+  Windows 和 Mac 均支持离线 OCR、扫描件转表格和 PDF 编辑。无需注册，文件在本机处理。
 </p>
 
 <p align="center">
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
   <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
 </p>
 
 <p align="center">
-  <a href="Windows/README.md">Windows 1.0.0</a> · <a href="Docs/Guide.md">macOS 3.9.1</a> · <a href="#安装">轻量版与安装说明</a>
+  <a href="Windows/README.md">Windows 2.0.0</a> · <a href="Docs/Guide.md">macOS 3.9.1</a> · <a href="#安装">轻量版与安装说明</a>
 </p>
 
 <p align="center">
@@ -36,6 +36,13 @@
 
 把文件拖入窗口，或在资源管理器中拖起文件停半秒。将文件拖到快捷盘上的工具后松手，在托盘旁翻页、选保存位置，确认后另存。按住 Alt 拖动也可触发。
 
+**[离线 OCR](Windows/README.md#离线-ocr)**　把图片或扫描件拖向快捷盘左上角的 OCR，松手即可复制识别结果。也可直接拖到「转 Excel」并框选表格，校对后另存 XLSX。
+
+<p align="center">
+  <a href="Windows/README.md"><img src="Docs/Windows/ocr.png" alt="Windows 原图与中英文识别结果" width="63%"></a>&nbsp;
+  <a href="Windows/README.md"><img src="Docs/Windows/ocr-tray.png" alt="托盘 OCR 快速预览" width="31%"></a>
+</p>
+
 [Windows 功能与限制](Windows/README.md) · [运行测试](https://github.com/tkdzombie/File-Toolkit/actions/workflows/windows.yml)
 
 ## Mac 快速操作
@@ -54,9 +61,9 @@
 
 ### Windows x64
 
-[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/SHA256SUMS)
+[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/SHA256SUMS)
 
-完整解压 ZIP，双击 **File Toolkit.exe**。建议需要 Word、Excel、PPT 转 PDF 的用户选择完整版。轻量版使用本机安装的 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
+完整解压 ZIP，双击 **File Toolkit.exe**。两版都内置中英文 OCR。需要 Word、Excel、PPT 转 PDF 或 Office 格式互转，建议下载完整版。轻量版执行这些操作需安装 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
 
 ### macOS
 

@@ -1,67 +1,92 @@
-# File Toolkit · Windows
+# File Toolkit · Windows 2.0
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/SHA256SUMS)
 
-Windows x64 首版提供 16 个本地文档工具。完整解压 ZIP 后，双击 **File Toolkit.exe**，保留旁边的文件夹。无需安装 Python 或登录。应用没有商业代码签名，Windows 可能提示未知发布者。
+**完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
-- **完整版**包含 LibreOffice，可将 Word、Excel、PowerPoint 和 OpenDocument 文档转成 PDF。排版会受字体和格式兼容性影响。
-- **轻量版**可直接处理图片和 PDF。转换 Office 文档需要另装 [64 位 LibreOffice](https://www.libreoffice.org/download/download-libreoffice/)，使用默认安装目录。
+| 如何选择 | 完整版 | 轻量版 |
+| --- | --- | --- |
+| 中英文 OCR、可搜索 PDF、扫描件转 Word 和 Excel | 内置 | 内置 |
+| 图片与 PDF 工具、表格汇总、Office 拆合与瘦身 | 内置 | 内置 |
+| Word、Excel、PPT 转 PDF，Office 格式互转 | 内置 LibreOffice | 需另装 [64 位 LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) 到默认目录 |
 
-![Windows 工具首页](../Docs/Windows/home.png)
+![Windows 首页](../Docs/Windows/home.png)
 
-## 从拖放开始
+## 离线 OCR
 
-把文件拖入窗口，或直接拖到指定工具。先预览，点「确认导出」才会保存。默认写入第一份原件所在目录。重名时自动编号，原件保持不变。多个输入按列表顺序合成一份文档，拆分或批量转图片会创建独立文件夹。
+- **复制文字**　在资源管理器拖起文件停半秒，或按住 Alt 拖动，指向左上角「OCR」松手。右下角会显示原稿和识别文字，点「复制文字」即可复制全部。点「详细编辑」可框选、校对。未开启快捷盘时，在首页勾选「资源管理器快捷盘」。
+- **扫表格**　拖到「转 Excel」，可直接在原图上拖框识别局部。点「校对」，按 Tab 分列，换行分行。选择每页一张表或合并同表头清单。合并单元格和密集小字可能错列，请检查金额和编号。
+- **可搜索 PDF**　默认只识别没有文字的页，给扫描页加隐形文字层。已有文字层错误时选「整页重新识别」，会重绘页面并重建文字层，链接与交互内容可能丢失。校对后导出可编辑文字请使用「提取文字 OCR」等转换工具。
+- **识别照片**　倾斜或有阴影的纸张可以先用「扫描增强」。手写、竖排及低清照片的结果需要人工复核。模型随包提供，首次打开无需下载。
 
-**快捷盘**　首页勾选「资源管理器快捷盘」。从资源管理器或桌面拖起文件后停半秒，也可以按住 Alt 拖动。指向工具松手，回圆心松手取消。仅空闲时接收新任务，支持本地文件，不接收文件夹。
+<p align="center">
+  <img src="../Docs/Windows/ocr.png" width="63%" alt="中英文识别校对">
+  <img src="../Docs/Windows/ocr-tray.png" width="31%" alt="托盘 OCR">
+</p>
 
-**托盘预览**　在右下角翻页，点原文件夹、桌面、下载或其他文件夹。想调页码、裁剪边距或输出设置，点「详细编辑」继续，保留当前页和保存位置。点托盘图标收起或恢复，右键可退出。快捷盘开启时，关掉主窗口后程序仍可在后台运行。
+## 拖放和保存
+
+把文件拖入窗口、具体工具或快捷盘。Ctrl K 搜索，Ctrl O 打开，Ctrl S 导出。快捷盘回圆心松手取消。拖放、翻页和校对时只准备临时结果。点「确认导出」才会保存到原文件夹、桌面、下载或自选位置，重名自动编号。
+
+快捷盘开启时，关掉窗口后程序可以留在托盘。单击图标恢复任务，右键退出。快捷盘在空闲时接收本地文件，不接收文件夹。
 
 <p align="center">
   <img src="../Docs/Windows/wheel.png" alt="资源管理器快捷盘" width="300">
   <img src="../Docs/Windows/preview.png" alt="托盘预览和快捷保存" width="320">
 </p>
 
-## 操作速查
+## 47 个工具入口
 
-| 工具 | 用法 |
+| 任务 | 用法 |
 | --- | --- |
-| 转 PDF、合并整理 | 拖入 JPG、PNG、TIFF、BMP、WebP、PDF 和 Office 文档，按上下箭头排顺序。 |
-| 裁剪、拼接 | 分别设置左、上、右、下裁剪比例。拼接可选横向或纵向。裁剪只调整可见区域，不能用来永久删除敏感信息。 |
-| 拆分、提取页面、反转页序、旋转 | 选页留空处理全部。输入 `3,1-2` 可按 3、1、2 的顺序输出。拆分每页一份。 |
-| 多页合一 | 每张排 2、4 或 6 页。 |
-| 压缩、灰度 PDF | 选择质量档位。灰度输出及有效的有损压缩会将页面转为图片，文字无法选中。 |
-| 转 PNG、转 JPG、转长图 | 可逐页导出或拼成一张竖向长图。 |
-| 提取文字、清除元数据 | 提取现有文字层为 TXT。清除文档属性及页面元数据不能替代隐私审查。 |
+| 转 PDF、图片转 PDF | 接收 Office 文档、UTF-8 文本、常见图片及 HEIC。长图可按 A4 或 Letter 分页。 |
+| 转 Word、Excel、PPT | 提取可编辑文字、简单表格或幻灯片。Word 和 PPT 也可使用整页图片。 |
+| 提取文字 OCR、转 CSV、Markdown、RTF、网页 | 自动选择文字层或 OCR。CSV 会保护可能被解释成公式的内容，网页可离线打开。 |
+| 转 PNG、转 JPG、转长图 | 每页一张或横纵拼接，多个结果会保存到一个新文件夹。 |
+| 合并整理、提取页面、旋转、反转页序 | 可输入 `3,1-2` 重排。点「整理页面」拖动、右转、复制或移除。合并可交错排双面扫描、按文件名建书签或移除空白和重复页。 |
+| 拆分、裁剪、拼接、分割页面、多页合一 | 可按页数、奇偶、书签、体积、份数或范围拆分。支持去白边、镜像边距、对开分割、2/4/6/9 页拼版、纸张缩放和小册子。 |
+| 压缩、灰度 PDF、水印页码、设置密码、清除元数据 | 支持目标 KB 和无损优化。常用 PDF 工具的「导出选项」可组合插图压缩、扫描版、清理、水印、页码和密码。请自行保管密码。 |
+| 可搜索 PDF、扫描增强 | 添加 OCR 层，或自动找边、矫正透视，选择彩色、灰度、黑白。 |
+| 改图尺寸、智能抠图、证件排版 | 缩放、裁切、补边或输出 HEIC。去白底或框选主体换背景。证件正反面排 A4，一寸、二寸照片排六寸相纸。 |
+| 识别条码、提取图片 | 读二维码、条形码并存 CSV。图片可从 PDF 及新式 Office 文档提取、去重。 |
+| 编辑图文、填写签名、填写表单 | 修改独立的 PDF 文字对象，框选放图或插字。选签名图片后可手写。表单按 `字段名=值` 每行填写一项，可固定结果。 |
+| 遮盖信息、查找替换 | 逐个拖框遮盖，或按词标记、替换、遮盖。OCR 命中可能覆盖整行。遮盖会把整份文件转换为图片型 PDF。 |
+| 书签目录、导出重点 | 一行一个「页码 标题」，子级加 `>`，写入新目录。摘录高亮、划线和备注到 TXT、Word 或 Excel。 |
+| 文档比对、页面比对 | 两份原稿按列表顺序比较，分别输出 HTML 文字差异报告、并排标红的 PDF。 |
+| 格式互转、文档拆合、文档瘦身 | 在 Office 新版、97–2003、OpenDocument 同类格式间转换。合并同类型 DOCX、XLSX、PPTX，按标题、工作表或幻灯片拆分。瘦身保留原格式，可设 KB 上限。 |
+| 表格汇总 | 读取 XLSX、CSV、TSV，按列名对齐、去重、分类或分行拆表。匹配和核对接收两张表，多个匹配列用逗号隔开。含公式的表格请先另存为值。 |
 
-首版不支持加密 PDF、扫描件 OCR、PDF 原文改写或 Mac 版的表格核对。请保留原件，导出签名、表单、书签或批注文档后须核对结果。
+![页面整理](../Docs/Windows/board.png)
 
-![编辑页与保存位置](../Docs/Windows/editor.png)
+## 与 Mac 版的差异
+
+Windows 版按独立入口计数，例如 PNG 和 JPG 分列。覆盖 Mac 的 42 类工具，部分高级设置和交互仍有差异。
+
+- 原文替换适用于能独立定位的横排文字，字体可能变化。暂不支持 Mac 版完整段落重排、嵌套图文精细编辑和可视化多级书签拖动。框选放图会覆盖原区域。手写签名仅改变外观。
+- Office 拆合优先处理常规文档。带母版、主题、媒体、分节、跨表公式、图表或外链的复杂文件可能被拒绝或改变排版。表格汇总不保留公式和完整样式。扫描增强仅自动找边。
+- 暂不读取加密 PDF。普通裁剪、覆盖图片和清除属性都不适合脱敏。提取原图或拆分 Office 文件可能包含隐藏或被裁掉的内容。需要遮盖时另存图片型副本并逐页核对。保留原始签名文件，有损压缩或灰度输出可能丢失文字层、链接和表单。
 
 ## 从源码构建
 
-在 Windows x64 上使用 Python 3.12 和 PowerShell 7，在仓库根目录执行以下命令。完整版构建会下载固定版本的 LibreOffice MSI，核对 SHA-256，解包到发行目录。
+使用 Windows x64、Python 3.12 和 PowerShell 7，在仓库根目录执行。完整版会下载固定版本的 LibreOffice 并核对 SHA-256。依赖和模型说明见 [Readme.txt](Readme.txt) 和发行包内 Notices。
 
 ~~~powershell
 python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
-.\Windows\build.ps1
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-1.0.0-win-x64.zip -Report .build\full-check
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-1.0.0-win-x64-lite.zip -Report .build\lite-check
+.\Windows\build.ps1 -TestLite
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.0.0-win-x64.zip -Report .build\full-check
 ~~~
-
-产物在 `Releases\Windows`。组件说明见 [Readme.txt](Readme.txt) 和压缩包内随附的许可文件。
 
 ## Windows 实测记录
 
-[查看 1.0.0 构建和验证日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52283116248)
+[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52289057228)
 
-| GitHub 托管虚拟机 | 轻量版 | 完整版 |
+| GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52283116248/job/161687973692) | 24 项通过 | 24 项通过 |
-| [Windows 11 Enterprise 26200 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52283116248/job/161690098553) | 24 项通过 | 24 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52289057228/job/161707775303) | 66 项通过 | 67 项通过 |
+| [Windows 11 Enterprise Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52289057228/job/161710739890) | 66 项通过 | 67 项通过 |
 
-两台机器运行同一批 x64 压缩包，Windows 11 Arm 使用系统的 x64 兼容能力。每次测试把程序解压到含中文和空格的目录后启动，使用合成样本检查页面尺寸、像素、顺序、原件保护、重名编号和导出失败重试。完整版实测将两页 DOCX 转为 PDF 并读回文字，轻量版在未安装 LibreOffice 时检查提示。
+两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。样张和文档为合成数据。检查识别结果、可搜索层与原页像素、混合扫描页、表格分列、校对、取消、遮盖、格式转换、重名保护和失败重试。截图来自 Windows 程序。
 
-上面的截图来自 Windows Server 实际运行的程序。拖放测试使用 Qt 模拟事件，文件夹选择器使用预设返回值。尚未在实体电脑上手动检查资源管理器长按、跨屏拖动、系统文件夹对话框和安全提示。未在 Windows 10 上验证。
+自动化测试使用 Qt 拖放事件和预设的文件夹选择结果。尚未在实体 Windows 电脑上手动验证资源管理器长按、跨屏拖拽、系统文件夹选择框和安全提示。未在 Windows 10 上验证。

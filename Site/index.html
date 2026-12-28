@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>File Toolkit · Windows 与 Mac 本地文档工具箱</title>
-  <meta name="description" content="拖入 Word 或图片转 PDF，裁剪、拼接页面，从扫描件提取表格。Windows 版 16 项工具，Mac 版 42 项，无需注册或上传文档。">
+  <meta name="description" content="拖入 Word 或图片转 PDF，裁剪、拼接页面，从扫描件提取表格。Windows 和 Mac 均支持离线 OCR、扫描件转表格和 PDF 编辑，无需注册或上传文档。">
   <link rel="canonical" href="https://tkdzombie.github.io/File-Toolkit/">
   <link rel="icon" type="image/png" href="media/icon.png">
   <meta property="og:title" content="File Toolkit · Windows 与 Mac 本地文档工具箱">
@@ -40,9 +40,9 @@
     <section class="wrap hero" aria-labelledby="tagline">
       <div class="intro">
         <h1 id="tagline">处理文档，<br><span>拖进来就好。</span></h1>
-        <p>Word 和图片转 PDF，裁剪、拼接、拆分页面。<br>支持 Windows 和 Mac，文档在本机处理。</p>
+        <p>Word 转 PDF，扫描件转 Excel，离线识别中英文。<br>支持 Windows 和 Mac，文档在本机处理。</p>
         <div class="actions">
-          <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Windows 版</a>
+          <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Windows 版</a>
           <a class="action secondary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Mac 版</a>
         </div>
         <div class="meta">Windows x64 · Apple 芯片 Mac · <a href="#download">轻量版与安装</a></div>
@@ -56,6 +56,9 @@
       <div class="tabs" hidden>
         <button type="button" data-image="home" data-dark="home-dark" data-caption="把文件拖到工具图标，或按 ⌘K 搜索工具。" data-alt="File Toolkit 首页的拖放区和常用工具">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6V4h2m4 0h3m4 0h2v2M4 10v3m0 4v2h2m4 0h1m8-9v1M10 9.5l4.5 12 1.8-4.7 5-2.1z"/></svg>拖放转换
+        </button>
+        <button type="button" data-image="ocr" data-caption="Windows 版可在托盘直接复制中英文。点详细编辑，框选需要识别的区域，再校对导出。" data-alt="Windows 离线 OCR 原图和识别结果">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M8 9V7h8v2m-4-2v10m-2 0h4"/></svg>离线 OCR
         </button>
         <button type="button" data-image="wheel" data-dark="wheel-dark" data-caption="在访达拖起文件停半秒，或按住 ⌥ 拖动。指向工具后松手，在菜单栏翻页、选保存位置，确认后导出。" data-alt="访达快捷盘根据文件类型显示常用操作，圆心提示松手后的动作">
           <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v6m0 7v6M2.5 12h6m7 0h6M5.3 5.3l4.2 4.2m5 5 4.2 4.2m0-13.4-4.2 4.2m-5 5-4.2 4.2"/></svg>快捷盘
@@ -84,26 +87,26 @@
         </div>
         <figcaption>
           <span aria-live="polite">把文件拖到工具图标，或按 ⌘K 搜索工具。</span>
-          <a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Tools.md">查看全部 42 项工具 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Docs/Tools.md">查看 Mac 工具 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </figcaption>
       </figure>
     </section>
     <section id="download" class="wrap downloads" aria-labelledby="versions">
       <h2 id="versions">选一个适合你的版本</h2>
-      <p>Windows x64 · 1.0.0　/　16 项工具</p>
+      <p>Windows x64 · 2.0.0　/　47 个工具入口</p>
       <div class="edition">
         <h3>Windows 完整版</h3>
-        <p>内置 LibreOffice。支持 Office 和图片转 PDF、裁剪拼接及托盘预览。</p>
-        <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载完整版</a>
+        <p>内置中英文 OCR 和 LibreOffice，支持 Office 转 PDF 和格式互转。</p>
+        <a class="action primary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载完整版</a>
       </div>
       <div class="edition">
         <h3>Windows 轻量版</h3>
-        <p>可直接处理 PDF 和图片。转换 Office 文档需安装 64 位 LibreOffice。</p>
-        <a class="action secondary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/File-Toolkit-1.0.0-win-x64-lite.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载轻量版</a>
+        <p>内置 OCR、扫描件转 Excel 和 PDF 编辑。Office 转 PDF 需另装 LibreOffice。</p>
+        <a class="action secondary" href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64-lite.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>下载轻量版</a>
       </div>
       <div class="install">
         <p>完整解压后，双击 <strong>File Toolkit.exe</strong>。程序未签名，Windows 可能提示未知发布者。</p>
-        <p><a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Windows/README.md">Windows 指南</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/tag/windows-v1.0.0">发行说明</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v1.0.0/SHA256SUMS">校验值</a></p>
+        <p><a href="https://github.com/tkdzombie/File-Toolkit/blob/main/Windows/README.md">Windows 指南</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/tag/windows-v2.0.0">发行说明</a> · <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/SHA256SUMS">校验值</a></p>
       </div>
       <p class="mac-heading">Apple 芯片 Mac · 3.9.1　/　42 项工具</p>
       <div class="edition">

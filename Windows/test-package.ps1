@@ -10,7 +10,7 @@ try {
         throw "Missing bundled Office runtime"
     }
     $p = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru
-    if (!$p.WaitForExit(240000)) { $p.Kill($true); throw 'Application test timed out' }
+    if (!$p.WaitForExit(420000)) { $p.Kill($true); throw 'Application test timed out' }
     $log = Join-Path $env:TOOLKIT_REPORT 'results.txt'
     if (!(Test-Path $log)) { throw "Application could not start, exit $($p.ExitCode)" }
     Get-Content $log

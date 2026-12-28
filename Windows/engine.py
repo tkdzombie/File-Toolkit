@@ -1,7 +1,9 @@
 """Local document processing. All output stays in a private workspace until publish()."""
+
 from dataclasses import dataclass
 from pathlib import Path
 import contextlib
+from features import MORE, TEXT, DIRECT
 import math
 import os
 import re
@@ -12,32 +14,60 @@ import sys
 import tempfile
 
 from PIL import Image, ImageOps, ImageSequence
+
 warnings.simplefilter("error", Image.DecompressionBombWarning)
 from pypdf import PdfReader, PdfWriter, PageObject, Transformation
 from pypdf.generic import RectangleObject
 import pypdfium2 as pdfium
 
-IMAGES = set("jpg jpeg png bmp tif tiff webp".split())
+IMAGES = set("jpg jpeg png bmp tif tiff webp heic heif gif".split())
 OFFICE = set("doc docx xls xlsx ppt pptx odt ods odp rtf".split())
-TYPES = IMAGES | OFFICE | {"pdf"}
+PLAIN = {"txt", "md", "csv", "tsv"}
+TYPES = IMAGES | OFFICE | {"pdf"} | PLAIN
 TOOLS = {
-    "pdf": "转 PDF", "merge": "合并整理", "crop": "裁剪", "join": "拼接",
-    "split": "拆分", "rotate": "旋转", "grid": "多页合一", "compress": "压缩",
-    "png": "转 PNG", "jpg": "转 JPG", "long": "转长图", "text": "提取文字",
-    "gray": "灰度 PDF", "extract": "提取页面", "reverse": "反转页序", "clean": "清除元数据",
+    "pdf": "转 PDF",
+    "merge": "合并整理",
+    "crop": "裁剪",
+    "join": "拼接",
+    "split": "拆分",
+    "rotate": "旋转",
+    "grid": "多页合一",
+    "compress": "压缩",
+    "png": "转 PNG",
+    "jpg": "转 JPG",
+    "long": "转长图",
+    "text": "提取文字",
+    "gray": "灰度 PDF",
+    "extract": "提取页面",
+    "reverse": "反转页序",
+    "clean": "清除元数据",
 }
-ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+TOOLS.update(MORE)
+TOOLS["text"] = "提取文字 OCR"
+ROOT = (
+    Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+)
 
 
 def office_path():
     if sys.platform == "win32":
-        choices = [ROOT / "Office", Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "LibreOffice"]
-        return next((f / "program" / "soffice.com" for f in choices if (f / "program" / "soffice.com").is_file()), None)
+        choices = [
+            ROOT / "Office",
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "LibreOffice",
+        ]
+        return next(
+            (
+                f / "program" / "soffice.com"
+                for f in choices
+                if (f / "program" / "soffice.com").is_file()
+            ),
+            None,
+        )
     local = ROOT.parent / ".build/office/LibreOffice.app/Contents/MacOS/soffice"
     return local if local.is_file() else shutil.which("soffice")
 
 
-def office_pdf(file, directory):
+def office_pdf(file, directory, extension="pdf"):
     exe = office_path()
     if not exe:
         raise ValueError("请使用完整版，或安装 64 位 LibreOffice 后重试。")
@@ -49,30 +79,59 @@ def office_pdf(file, directory):
         '<oor:items xmlns:oor="http://openoffice.org/2001/registry">'
         '<item oor:path="/org.openoffice.Office.Common/Security/Scripting">'
         '<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop>'
-        '</item></oor:items>', encoding="utf-8")
-    args = [str(exe), "-env:UserInstallation=" + profile.as_uri(), "--headless", "--norestore",
-            "--nodefault", "--convert-to", "pdf", "--outdir", str(directory), str(file)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("QT_", "PYTHON", "QML"))}
+        "</item></oor:items>",
+        encoding="utf-8",
+    )
+    args = [
+        str(exe),
+        "-env:UserInstallation=" + profile.as_uri(),
+        "--headless",
+        "--norestore",
+        "--nodefault",
+        "--convert-to",
+        extension,
+        "--outdir",
+        str(directory),
+        str(file),
+    ]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("QT_", "PYTHON", "QML"))
+    }
     # PyInstaller registers its DLL directory. LibreOffice must load its own libraries.
     if sys.platform == "win32" and getattr(sys, "frozen", False):
         import ctypes
+
         set_dll = ctypes.windll.kernel32.SetDllDirectoryW
         set_dll(None)
         try:
-            proc = subprocess.Popen(args, cwd=directory, env=env, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            proc = subprocess.Popen(
+                args,
+                cwd=directory,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
         finally:
             set_dll(str(sys._MEIPASS))
     else:
-        proc = subprocess.Popen(args, cwd=directory, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc = subprocess.Popen(
+            args,
+            cwd=directory,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     try:
         proc.wait(timeout=150)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
         raise ValueError("转换超时，请检查文档或分批处理。") from None
-    result = directory / (file.stem + ".pdf")
+    result = directory / (file.stem + "." + extension)
     if proc.returncode or not result.is_file():
         raise ValueError(f"无法转换 {file.name}，请确认文件完整且未加密。")
     return result
@@ -134,17 +193,29 @@ def compose(pages, across, gap=0):
     """Place pages without rasterizing. Coordinates in PDF points, first row at the top."""
     sized = [(float(p.cropbox.width), float(p.cropbox.height)) for p in pages]
     rows = math.ceil(len(pages) / across)
-    widths = [max(w for w, _ in sized[c::across]) for c in range(min(len(pages), across))]
-    heights = [max(h for _, h in sized[r*across:(r+1)*across]) for r in range(rows)]
+    widths = [
+        max(w for w, _ in sized[c::across]) for c in range(min(len(pages), across))
+    ]
+    heights = [
+        max(h for _, h in sized[r * across : (r + 1) * across]) for r in range(rows)
+    ]
     width = sum(widths) + gap * (len(widths) - 1)
     height = sum(heights) + gap * (rows - 1)
     factor = min(1.0, 14400 / max(width, height))
     canvas = PageObject.create_blank_page(width=width * factor, height=height * factor)
     for i, (page, (w, h)) in enumerate(zip(pages, sized)):
         r, c = divmod(i, across)
-        x = sum(widths[:c]) + gap*c + (widths[c] - w)/2 - float(page.cropbox.left)
-        y = height - sum(heights[:r+1]) - gap*r + (heights[r] - h)/2 - float(page.cropbox.bottom)
-        canvas.merge_transformed_page(page, Transformation().translate(x, y).scale(factor))
+        x = sum(widths[:c]) + gap * c + (widths[c] - w) / 2 - float(page.cropbox.left)
+        y = (
+            height
+            - sum(heights[: r + 1])
+            - gap * r
+            + (heights[r] - h) / 2
+            - float(page.cropbox.bottom)
+        )
+        canvas.merge_transformed_page(
+            page, Transformation().translate(x, y).scale(factor)
+        )
     return canvas
 
 
@@ -154,6 +225,11 @@ class Options:
     pages: str = ""
     margins: tuple = (5, 5, 5, 5)
     choice: int = 0
+    value: str = ""
+    replacement: str = ""
+    regions: tuple = ()
+    force: bool = False
+    proof: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -162,6 +238,7 @@ class Product:
     name: str
     views: tuple
     count: int
+    proof: tuple = ()
 
     def render(self, index):
         if not 0 <= index < self.count:
@@ -176,9 +253,12 @@ class Product:
 
 class Workspace:
     def __init__(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="FileToolkit-", ignore_cleanup_errors=True)
+        self.temp = tempfile.TemporaryDirectory(
+            prefix="FileToolkit-", ignore_cleanup_errors=True
+        )
         self.root = Path(self.temp.name)
         self.cache = {}
+        self.ocr = {}
         self.latest = None
 
     def close(self):
@@ -193,10 +273,18 @@ class Workspace:
         if key in self.cache:
             return self.cache[key]
         dest = Path(tempfile.mkdtemp(dir=self.root))
-        if ext in OFFICE:
+        if ext in PLAIN:
+            from office_tools import text_pdf
+
+            result = text_pdf(file.read_text(encoding="utf-8-sig"), dest / "text.pdf")
+        elif ext in OFFICE:
             result = office_pdf(file, dest)
         else:
             result = dest / "photo.pdf"
+            if ext in {"heic", "heif"}:
+                from pillow_heif import register_heif_opener
+
+                register_heif_opener()
             with Image.open(file) as image:
                 frames = []
                 size = 0
@@ -205,7 +293,13 @@ class Workspace:
                     if size > 90_000_000:
                         raise ValueError("图片过大，请缩小尺寸后重试。")
                     frames.append(rgb(ImageOps.exif_transpose(frame)))
-                frames[0].save(result, save_all=True, append_images=frames[1:], resolution=144, quality=96)
+                frames[0].save(
+                    result,
+                    save_all=True,
+                    append_images=frames[1:],
+                    resolution=144,
+                    quality=96,
+                )
         self.cache[key] = result
         return result
 
@@ -215,7 +309,22 @@ class Workspace:
             shutil.rmtree(self.latest, ignore_errors=True)
         folder = self.latest = Path(tempfile.mkdtemp(dir=self.root))
         tool, variant = options.tool, options.choice
+        stem = files[0].stem[:90]
+        name = stem + "-" + TOOLS[tool]
+        if tool in DIRECT or (
+            tool == "images" and any(f.suffix.lower() != ".pdf" for f in files)
+        ):
+            from office_tools import office_job
+
+            return office_job(files, options, folder, name)
+        if tool in {"compare", "visual"}:
+            from studio import compare
+
+            return compare(
+                [self.input_pdf(f) for f in files], options, folder, name, self.ocr
+            )
         writer = PdfWriter()
+        breaks = []
         with contextlib.ExitStack() as stack:
             for f in files:
                 reader = PdfReader(stack.enter_context(self.input_pdf(f).open("rb")))
@@ -223,14 +332,34 @@ class Workspace:
                     raise ValueError("暂不支持已加密的 PDF。")
                 if len(writer.pages) + len(reader.pages) > 3000:
                     raise ValueError("最多处理 3000 页，请分批导出。")
+                breaks.append(len(reader.pages))
                 if tool == "clean":
                     for page in reader.pages:
                         writer.add_page(page, excluded_keys=["/Metadata"])
                 else:
-                    writer.append(reader)
+                    writer.append(
+                        reader,
+                        outline_item=f.stem
+                        if tool == "merge" and variant == 4
+                        else None,
+                    )
             if not writer.pages:
                 raise ValueError("没有可导出的页面。")
             indices = selection(options.pages, len(writer.pages))
+            if tool == "merge" and variant in (1, 2):
+                import itertools
+
+                if len(files) != 2 or options.pages:
+                    raise ValueError("交错合并请选择两份完整文档。")
+                backs = indices[breaks[0] :]
+                if variant == 2:
+                    backs.reverse()
+                indices = [
+                    n
+                    for pair in itertools.zip_longest(indices[: breaks[0]], backs)
+                    for n in pair
+                    if n is not None
+                ]
             if tool == "reverse":
                 indices.reverse()
             if indices != list(range(len(writer.pages))):
@@ -241,24 +370,40 @@ class Workspace:
             if tool == "clean":
                 writer.metadata = None
             for page in writer.pages:
-                if tool in {"crop", "grid", "join"} and page.rotation:
+                if (
+                    tool
+                    in {"crop", "grid", "join", "slice", "mark", "edit", "sign", "find"}
+                    and page.rotation
+                ):
                     page.transfer_rotation_to_content()
                 if tool == "rotate":
                     page.rotate([90, 180, 270][variant])
-                if tool == "crop":
+                if tool == "crop" and variant in (0, 2) and not options.regions:
                     box = page.cropbox
-                    a, b, c, d = [v/100 for v in options.margins]
-                    if min(a,b,c,d) < 0 or a+c >= 1 or b+d >= 1:
+                    a, b, c, d = [v / 100 for v in options.margins]
+                    if variant == 2 and page.page_number % 2:
+                        a, c = c, a
+                    if min(a, b, c, d) < 0 or a + c >= 1 or b + d >= 1:
                         raise ValueError("边距过大，请保留部分页面。")
                     w, h = float(box.width), float(box.height)
-                    page.cropbox = RectangleObject((float(box.left)+a*w, float(box.bottom)+d*h,
-                                                    float(box.right)-c*w, float(box.top)-b*h))
-            if tool in {"join", "grid"}:
+                    page.cropbox = RectangleObject(
+                        (
+                            float(box.left) + a * w,
+                            float(box.bottom) + d * h,
+                            float(box.right) - c * w,
+                            float(box.top) - b * h,
+                        )
+                    )
+            if tool == "join" or (tool == "grid" and variant < 4):
                 out = PdfWriter()
-                step = [2, 4, 6][variant] if tool == "grid" else len(indices)
+                step = [2, 4, 6, 9][variant] if tool == "grid" else len(indices)
                 for n in range(0, len(indices), step):
-                    batch = list(writer.pages[n:n+step])
-                    columns = 2 if tool == "grid" else (1 if variant == 0 else len(batch))
+                    batch = list(writer.pages[n : n + step])
+                    columns = (
+                        (3 if variant == 3 else 2)
+                        if tool == "grid"
+                        else (1 if variant == 0 else len(batch))
+                    )
                     out.add_page(compose(batch, columns, 8 if tool == "grid" else 0))
                 writer = out
             pdf = folder / "view.pdf"
@@ -267,43 +412,35 @@ class Workspace:
             stem = files[0].stem[:110]
             suffix = "合并" if tool == "pdf" and len(files) > 1 else TOOLS[tool]
             name = stem + ("-" + suffix if tool != "pdf" or len(files) > 1 else "")
-            if tool in {"split", "png", "jpg"}:
+            if tool in TEXT and not (tool == "searchable" and variant):
+                from recognition import convert
+
+                return convert(pdf, options, folder, name, self.ocr)
+            if (
+                tool in MORE
+                or tool in {"split", "long"}
+                or (tool == "crop" and (variant in (1, 3) or options.regions))
+                or (tool == "grid" and variant >= 4)
+                or (tool == "merge" and variant == 3)
+                or (tool == "compress" and variant >= 3)
+            ):
+                from studio import process
+
+                return process(pdf, writer, options, folder, name, self.ocr)
+            if tool in {"png", "jpg"}:
                 batch = folder / "batch"
                 batch.mkdir()
                 items = []
-                ext = "pdf" if tool == "split" else tool
+                ext = tool
                 for i in range(count):
-                    path = batch / f"{i+1:03}.{ext}"
-                    if tool == "split":
-                        part = PdfWriter()
-                        part.add_page(writer.pages[i])
-                        part.write(str(path))
-                    else:
-                        page_image(pdf, i, [2200, 3400, 1400][variant]).save(path, quality=93)
+                    path = batch / f"{i + 1:03}.{ext}"
+                    page_image(pdf, i, [2200, 3400, 1400][variant]).save(
+                        path, quality=93
+                    )
                     items.append(path)
                 if len(items) == 1:
                     return Product(items[0], name + "." + ext, tuple(items), 1)
                 return Product(batch, name, tuple(items), count)
-            if tool == "text":
-                text = folder / "text.txt"
-                body = "\n\n".join((page.extract_text() or "") for page in writer.pages)
-                if not body.strip():
-                    raise ValueError("没有文字层，扫描件需要 OCR。")
-                text.write_text(body, encoding="utf-8-sig")
-                return Product(text, name + ".txt", (pdf,), count)
-            if tool == "long":
-                if count > 150:
-                    raise ValueError("请分批拼接，每次不超过 150 页。")
-                edge = min(1600, int(math.sqrt(60_000_000 / count)))
-                images = [page_image(pdf, i, edge) for i in range(count)]
-                result = Image.new("RGB", (max(im.width for im in images), sum(im.height for im in images)), "white")
-                y = 0
-                for im in images:
-                    result.paste(im, ((result.width-im.width)//2, y))
-                    y += im.height
-                file = folder / "long.png"
-                result.save(file)
-                return Product(file, name + ".png", (file,), 1)
             if tool in {"compress", "gray"}:
                 quality, edge = [(76, 1660), (58, 1120), (90, 2380)][variant]
                 out = PdfWriter()
@@ -312,7 +449,10 @@ class Workspace:
                     if tool == "gray":
                         image = image.convert("L")
                     tmp = folder / "render.pdf"
-                    width, height = float(page.cropbox.width), float(page.cropbox.height)
+                    width, height = (
+                        float(page.cropbox.width),
+                        float(page.cropbox.height),
+                    )
                     if page.rotation % 180:
                         width, height = height, width
                     image.save(tmp, quality=quality)
@@ -331,7 +471,9 @@ def publish(product, directory):
         raise ValueError("目录已失效，请换一个保存位置。")
     folder = product.source.is_dir()
     target = directory / product.name
-    with tempfile.TemporaryDirectory(prefix=".ft-", dir=directory, ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix=".ft-", dir=directory, ignore_cleanup_errors=True
+    ) as tmp:
         staged = Path(tmp) / "ready"
         (shutil.copytree if folder else shutil.copyfile)(product.source, staged)
         for i in range(10000):

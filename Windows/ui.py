@@ -2,16 +2,53 @@ from pathlib import Path
 import sys
 from functools import partial
 
-from PySide6.QtCore import (QObject, Qt, QSize, QStandardPaths, QThreadPool, QRunnable, Signal,
-                            Slot, QTimer, QUrl)
-from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QPainter,
-                           QPixmap, QShortcut, QKeySequence)
+from PySide6.QtCore import (
+    QObject,
+    Qt,
+    QRect,
+    QSize,
+    QStandardPaths,
+    QThreadPool,
+    QRunnable,
+    Signal,
+    Slot,
+    QTimer,
+    QUrl,
+)
+from PySide6.QtGui import (
+    QDesktopServices,
+    QFont,
+    QIcon,
+    QImage,
+    QPainter,
+    QPixmap,
+    QShortcut,
+    QKeySequence,
+)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QPushButton,
-                               QSizePolicy, QSpinBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
 
+from PySide6.QtWidgets import QDialog, QPlainTextEdit, QRubberBand
+from features import GROUPS, BOX, TEXT, DIRECT, FIELDS, VARIANTS, NOTES
 from engine import ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
 from quickwheel import Wheel, auto_tool, dropped
 
@@ -35,7 +72,7 @@ QPushButton#tile:hover, QPushButton#tile[over="true"] {background:#f4f4ff; borde
 QFrame#hero {border:1px dashed #b3b7eb; border-radius:16px; background:#f6f7ff;}
 QFrame#hero[over="true"] {background:#e7e9ff; border-color:#5254d3;}
 QFrame#canvas {background:#eef0f7; border-radius:13px;}
-QLineEdit, QSpinBox, QListWidget, QComboBox {border:1px solid #dfe1ed;
+QPlainTextEdit, QLineEdit, QSpinBox, QListWidget, QComboBox {border:1px solid #dfe1ed;
     border-radius:7px; background:#fff; padding:6px; selection-background-color:#5356d7; }
 QListWidget::item {padding:5px; border-radius:5px;}
 QListWidget::item:selected {background:#e6e7ff; color:#37399d;}
@@ -63,11 +100,28 @@ PATHS = [
     "M7 20V4 M3 8l4-4 4 4 M17 4v16 M13 16l4 4 4-4",
     "M4 7h16 M6 7l1 14h10l1-14 M9 7V4h6v3 M10 11v6 M14 11v6",
 ]
-COLORS = ["#d74752","#5355ce","#df762b","#118c84","#5770de","#9756cf","#087f72","#d65454",
-          "#21815f","#437aca","#9b52bd","#5256bf","#717995","#266ccb","#d06a27","#20836f"]
+COLORS = [
+    "#d74752",
+    "#5355ce",
+    "#df762b",
+    "#118c84",
+    "#5770de",
+    "#9756cf",
+    "#087f72",
+    "#d65454",
+    "#21815f",
+    "#437aca",
+    "#9b52bd",
+    "#5256bf",
+    "#717995",
+    "#266ccb",
+    "#d06a27",
+    "#20836f",
+]
 
 
 def symbol(i):
+    i %= len(COLORS)
     color = COLORS[i]
     xml = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
     <rect width="36" height="36" rx="10" fill="{color}" fill-opacity=".10"/>
@@ -165,11 +219,65 @@ class Job(QRunnable):
             self.signals.done.emit(data, "")
 
 
+class CanvasLabel(QLabel):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self.anchor = None
+        self.band = QRubberBand(QRubberBand.Rectangle, self)
+        self.setTextFormat(Qt.PlainText)
+
+    def mousePressEvent(self, event):
+        if (
+            self.app.job
+            or self.app.tools.currentData() not in BOX
+            or not self.pixmap()
+            or event.button() != Qt.LeftButton
+        ):
+            return
+        view = QRect(self.pixmap().rect())
+        view.moveCenter(self.rect().center())
+        pos = event.position().toPoint()
+        if view.contains(pos):
+            self.anchor = pos
+            self.view = view
+            self.band.setGeometry(QRect(pos, pos))
+            self.band.show()
+
+    def mouseMoveEvent(self, event):
+        if self.anchor is not None:
+            self.band.setGeometry(
+                QRect(self.anchor, event.position().toPoint())
+                .normalized()
+                .intersected(self.view)
+            )
+
+    def mouseReleaseEvent(self, event):
+        if self.anchor is None:
+            return
+        self.mouseMoveEvent(event)
+        self.anchor = None
+        rect = self.band.geometry()
+        self.band.hide()
+        if min(rect.width(), rect.height()) < 4:
+            return
+        x = (rect.left() - self.view.left()) / self.view.width()
+        y = (rect.top() - self.view.top()) / self.view.height()
+        self.app.add_region(
+            (
+                x,
+                y,
+                min(1, x + rect.width() / self.view.width()),
+                min(1, y + rect.height() / self.view.height()),
+            )
+        )
+
+
 class Preview(QFrame):
     def __init__(self, app):
         super().__init__()
         self.setObjectName("canvas")
-        self.picture = label("")
+        self.picture = CanvasLabel(app)
         self.picture.setAlignment(Qt.AlignCenter)
         self.picture.setWordWrap(True)
         self.picture.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
@@ -186,14 +294,18 @@ class Preview(QFrame):
     def draw(self, image, n=0, count=0, message=""):
         self.pixmap = image
         self.picture.setText(message)
-        self.number.setText(f"{n+1} / {count}" if count else "—")
+        self.number.setText(f"{n + 1} / {count}" if count else "—")
         self.back.setEnabled(n > 0)
         self.forward.setEnabled(n + 1 < count)
         self.fit()
 
     def fit(self):
         if self.pixmap and not self.picture.size().isEmpty():
-            self.picture.setPixmap(self.pixmap.scaled(self.picture.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.picture.setPixmap(
+                self.pixmap.scaled(
+                    self.picture.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+                )
+            )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -221,13 +333,19 @@ class SaveRow(QWidget):
             b.setChecked(i == app.place)
         text = app.directory.name if app.place == 3 else "其他…"
         last = self.buttons[-1]
-        last.setText(last.fontMetrics().elidedText(text or str(app.directory), Qt.ElideMiddle, 88))
+        last.setText(
+            last.fontMetrics().elidedText(
+                text or str(app.directory), Qt.ElideMiddle, 88
+            )
+        )
         self.setToolTip(str(app.directory))
 
 
 class Card(QWidget):
     def __init__(self, app):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        super().__init__(
+            None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        )
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.app = app
         self.setObjectName("paper")
@@ -238,6 +356,7 @@ class Card(QWidget):
         self.preview = Preview(app)
         self.save = SaveRow(app)
         self.confirm = button("确认导出", app.confirm, "primary")
+        self.copy = button("复制文字", app.copy_text)
         self.details = button("详细编辑", app.detail)
         self.close_button = button("×", app.home)
         self.close_button.setToolTip("取消预览")
@@ -245,25 +364,21 @@ class Card(QWidget):
         box.addWidget(self.name)
         box.addWidget(self.preview, 1)
         box.addWidget(self.save)
-        box.addLayout(line(self.details, self.confirm))
+        box.addLayout(line(self.details, self.copy, self.confirm))
 
     def present(self):
-        screen = QApplication.screenAt(self.app.tray.geometry().center()) or QApplication.primaryScreen()
+        screen = (
+            QApplication.screenAt(self.app.tray.geometry().center())
+            or QApplication.primaryScreen()
+        )
         area = screen.availableGeometry()
-        self.move(area.right()-self.width()-12, area.bottom()-self.height()-12)
+        self.move(area.right() - self.width() - 12, area.bottom() - self.height() - 12)
         self.show()
         self.raise_()
 
     def closeEvent(self, event):
         event.ignore()
         self.hide()
-
-
-VARIANTS = {"rotate": ["向右 90°", "旋转 180°", "向左 90°"],
-            "join": ["纵向拼接", "横向拼接"], "grid": ["每张 2 页", "每张 4 页", "每张 6 页"],
-            "compress": ["标准", "小文件", "高清"], "gray": ["标准", "小文件", "高清"],
-            "png": ["标准 · 2200 px", "高清 · 3400 px", "小图 · 1400 px"]}
-VARIANTS["jpg"] = VARIANTS["png"]
 
 
 class Toolkit(QWidget):
@@ -276,6 +391,9 @@ class Toolkit(QWidget):
         self.setAcceptDrops(True)
         self.files = []
         self.place = 0
+        self.regions = []
+        self.corrections = ()
+        self.draft = None
         self.directory = Path.home()
         self.job = None
         self.work = None
@@ -302,9 +420,16 @@ class Toolkit(QWidget):
         self.wheel = Wheel(lambda: not self.files and self.job is None)
         self.wheel.chosen.connect(lambda files, tool: self.start(files, tool, True))
         self.wheel_check.toggled.connect(self.wheel.enable)
-        self.wheel_check.setChecked(sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable())
+        self.wheel_check.setChecked(
+            sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable()
+        )
         self.tray.show()
-        for key, fn in [("Ctrl+O", self.pick), ("Ctrl+S", self.confirm), ("Esc", self.home)]:
+        for key, fn in [
+            ("Ctrl+K", self.search.setFocus),
+            ("Ctrl+O", self.pick),
+            ("Ctrl+S", self.confirm),
+            ("Esc", self.home),
+        ]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(fn)
 
@@ -315,8 +440,12 @@ class Toolkit(QWidget):
         logo = label("")
         logo.setPixmap(QApplication.windowIcon().pixmap(36, 36))
         self.wheel_check = QCheckBox("资源管理器快捷盘")
-        self.wheel_check.setToolTip("拖起文件停半秒，或按住 Alt 拖动。关闭窗口后仍可使用。")
-        box.addLayout(line(logo, label("File Toolkit", "title"), None, self.wheel_check))
+        self.wheel_check.setToolTip(
+            "拖起文件停半秒，或按住 Alt 拖动。关闭窗口后仍可使用。"
+        )
+        box.addLayout(
+            line(logo, label("File Toolkit", "title"), None, self.wheel_check)
+        )
         self.hero = QFrame()
         self.hero.setObjectName("hero")
         self.hero.setMinimumHeight(124)
@@ -324,18 +453,73 @@ class Toolkit(QWidget):
         hero = column(self.hero, 16, 10)
         heading = label("拖入文件", "title")
         heading.setStyleSheet("font-size:25px")
-        hero.addLayout(line(None, heading, button("选择文件", self.pick, "primary"), None, gap=18))
-        self.hint = label("PDF、图片、Word、Excel、PPT   ·   也可以直接拖到下方工具", "small")
+        hero.addLayout(
+            line(None, heading, button("选择文件", self.pick, "primary"), None, gap=18)
+        )
+        self.hint = label(
+            "PDF、图片、Word、Excel、PPT   ·   也可以直接拖到下方工具", "small"
+        )
         self.hint.setAlignment(Qt.AlignCenter)
         hero.addWidget(self.hint)
-        box.addLayout(line(label("文档工具", "title"), None, label("本地处理   ·   保留原件", "small")))
-        grid = QGridLayout()
-        grid.setSpacing(11)
-        self.tiles = {}
-        for i, tool in enumerate(TOOLS):
-            self.tiles[tool] = Tile(tool, i, self)
-            grid.addWidget(self.tiles[tool], i//4, i%4)
-        box.addLayout(grid, 1)
+        self.categories = {}
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索工具  Ctrl+K")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMaximumWidth(190)
+        row = line()
+        row.setSpacing(3)
+        for title in GROUPS:
+            tab = button(title, partial(self.category, title))
+            tab.setCheckable(True)
+            tab.setStyleSheet("padding:6px 10px;")
+            row.addWidget(tab)
+            self.categories[title] = tab
+        row.addStretch()
+        row.addWidget(self.search)
+        box.addLayout(row)
+        self.search.textChanged.connect(self.filter)
+        self.search.returnPressed.connect(self.first_hit)
+        self.grid = QGridLayout()
+        self.grid.setSpacing(10)
+        self.tiles = {key: Tile(key, i, self) for i, key in enumerate(TOOLS)}
+        self.empty = label("找不到工具，试试 PDF、文字或 OCR", "small")
+        self.empty.setAlignment(Qt.AlignCenter)
+        box.addWidget(self.empty)
+        box.addLayout(self.grid, 1)
+        self.category("常用")
+
+    def category(self, title):
+        self.group = title
+        self.search.clear()
+        self.filter("")
+
+    def first_hit(self):
+        if self.matches:
+            self.pick(self.matches[0])
+
+    def filter(self, query):
+        query = query.strip().lower()
+        for title, b in self.categories.items():
+            b.setChecked(not query and title == self.group)
+        keys = GROUPS[self.group].split()
+        if query:
+            keys = [
+                k
+                for k, title in TOOLS.items()
+                if query in (title + k + NOTES.get(k, "")).lower()
+            ]
+        self.matches = keys
+        for tile in self.tiles.values():
+            self.grid.removeWidget(tile)
+            tile.hide()
+        self.empty.setVisible(not keys)
+        for i in range(4):
+            self.grid.setRowStretch(i, 1)
+            self.grid.setColumnStretch(i, 1)
+        for i, key in enumerate(keys[:16]):
+            tile = self.tiles[key]
+            self.grid.addWidget(tile, i // 4, i % 4)
+            tile.show()
 
     def make_editor(self):
         editor = QWidget()
@@ -367,14 +551,19 @@ class Toolkit(QWidget):
         self.inputs.setTextElideMode(Qt.ElideMiddle)
         settings.addWidget(self.inputs, 1)
         self.actions = QWidget()
-        actions = line(button("添加", self.add), button("↑", lambda: self.shift(-1)),
-                       button("↓", lambda: self.shift(1)), button("移除", self.remove))
+        actions = line(
+            button("添加", self.add),
+            button("↑", lambda: self.shift(-1)),
+            button("↓", lambda: self.shift(1)),
+            button("移除", self.remove),
+        )
         actions.setContentsMargins(0, 0, 0, 0)
         self.actions.setLayout(actions)
         settings.addWidget(self.actions)
         self.pages = QLineEdit()
         self.pages.setPlaceholderText("全部页面，或输入 1,3-5")
-        settings.addWidget(label("页码范围", "small"))
+        self.page_title = label("页码范围", "small")
+        settings.addWidget(self.page_title)
         settings.addWidget(self.pages)
         self.variant = QComboBox()
         settings.addWidget(self.variant)
@@ -394,6 +583,25 @@ class Toolkit(QWidget):
                 amount.valueChanged.connect(self.changed)
             group.addLayout(row)
         settings.addWidget(self.crop)
+        self.value = QLineEdit()
+        self.more = QPlainTextEdit()
+        self.more.setMaximumHeight(80)
+        self.browse = button("选择图片…", self.select_image)
+        self.new_value = QLineEdit()
+        self.new_value.setPlaceholderText("新文字或批注")
+        self.force = QCheckBox("强制 OCR")
+        for control in (self.value, self.more, self.browse, self.new_value, self.force):
+            settings.addWidget(control)
+        self.value.textChanged.connect(self.changed)
+        self.new_value.textChanged.connect(self.changed)
+        self.more.textChanged.connect(self.changed)
+        self.force.toggled.connect(self.changed)
+        self.undo = button("撤销框选", self.undo_region)
+        self.review = button("校对", self.proofread)
+        self.copy = button("复制文字", self.copy_text)
+        self.undo.hide()
+        self.review.hide()
+        self.copy.hide()
         self.note = label("", "small")
         self.note.setWordWrap(True)
         settings.addWidget(self.note)
@@ -401,13 +609,21 @@ class Toolkit(QWidget):
         body.addWidget(self.preview, 1)
         self.save = SaveRow(self)
         self.confirm_button = button("确认导出", self.confirm, "primary")
-        box.addLayout(line(self.save, None, self.confirm_button))
+        box.addLayout(
+            line(
+                self.save, None, self.undo, self.copy, self.review, self.confirm_button
+            )
+        )
         self.tools.currentIndexChanged.connect(self.tool_changed)
-        self.pages.textChanged.connect(self.changed)
-        self.variant.currentIndexChanged.connect(self.changed)
+        self.pages.textChanged.connect(self.reset_selection)
+        self.variant.currentIndexChanged.connect(self.update_fields)
 
     def dragEnterEvent(self, event):
-        if not self.job and dropped(event.mimeData()) and event.possibleActions() & Qt.CopyAction:
+        if (
+            not self.job
+            and dropped(event.mimeData())
+            and event.possibleActions() & Qt.CopyAction
+        ):
             tint(self.hero, True)
             event.setDropAction(Qt.CopyAction)
             event.accept()
@@ -432,7 +648,7 @@ class Toolkit(QWidget):
             event.ignore()
 
     def choose(self):
-        mask = "文档和图片 (" + " ".join("*."+t for t in sorted(TYPES)) + ")"
+        mask = "文档和图片 (" + " ".join("*." + t for t in sorted(TYPES)) + ")"
         paths, _ = QFileDialog.getOpenFileNames(self, "选择文件", "", mask)
         return [Path(f) for f in paths]
 
@@ -459,25 +675,26 @@ class Toolkit(QWidget):
             self.set_status(str(error))
             return
         self.files.extend(paths)
-        self.sync_inputs(len(self.files)-1)
+        self.sync_inputs(len(self.files) - 1)
         self.pages.clear()
         self.changed()
 
     def sync_inputs(self, index=0):
+        self.regions.clear()
         self.inputs.clear()
         for f in self.files:
             self.inputs.addItem(f.name)
-            self.inputs.item(self.inputs.count()-1).setToolTip(str(f))
+            self.inputs.item(self.inputs.count() - 1).setToolTip(str(f))
         self.inputs.setCurrentRow(index)
         if self.place == 0:
             self.destination(0)
 
     def shift(self, delta):
         i = self.inputs.currentRow()
-        if self.job or not 0 <= i+delta < len(self.files) or i < 0:
+        if self.job or not 0 <= i + delta < len(self.files) or i < 0:
             return
-        self.files[i], self.files[i+delta] = self.files[i+delta], self.files[i]
-        self.sync_inputs(i+delta)
+        self.files[i], self.files[i + delta] = self.files[i + delta], self.files[i]
+        self.sync_inputs(i + delta)
         self.changed()
 
     def remove(self):
@@ -489,7 +706,7 @@ class Toolkit(QWidget):
             self.home()
             return
         self.pages.clear()
-        self.sync_inputs(min(i, len(self.files)-1))
+        self.sync_inputs(min(i, len(self.files) - 1))
         self.changed()
 
     def start(self, files, tool, quick=False):
@@ -521,7 +738,9 @@ class Toolkit(QWidget):
             name = files[0].name
             if len(files) > 1:
                 name += f" 等 {len(files)} 份文件"
-            self.card.name.setText(self.card.name.fontMetrics().elidedText(name, Qt.ElideMiddle, 350))
+            self.card.name.setText(
+                self.card.name.fontMetrics().elidedText(name, Qt.ElideMiddle, 350)
+            )
             self.card.present()
         else:
             self.stack.setCurrentIndex(1)
@@ -535,17 +754,145 @@ class Toolkit(QWidget):
         self.variant.addItems(VARIANTS.get(tool, []))
         self.variant.blockSignals(False)
         self.variant.setVisible(tool in VARIANTS)
-        self.crop.setVisible(tool == "crop")
-        note = {"crop": "调整四边的可见范围，原内容仍保留。", "compress": "压缩有效时页面转为图片，文字不可选。",
-                "gray": "页面转为灰度图片，文字不可选。", "text": "预览原稿，导出已有文字层。", "split": "每页一份 PDF。",
-                "extract": "输入页码即可按指定顺序提取。", "clean": "移除文档和页面元数据，不用于隐私遮盖。",
-                "pdf": "多份文件按列表顺序合为一份 PDF。"}.get(tool, "")
+        self.regions.clear()
+        self.value.clear()
+        self.new_value.clear()
+        self.more.clear()
+        self.force.setChecked(False)
+        self.update_fields()
+
+    def update_fields(self):
+        tool = self.tools.currentData()
+        v = self.variant.currentIndex()
+        self.crop.setVisible(tool == "crop" and v != 1)
+        has_pages = tool not in DIRECT | {
+            "compare",
+            "visual",
+            "form",
+            "outline",
+        } and not (tool == "merge" and v in (1, 2))
+        self.pages.setVisible(has_pages)
+        self.page_title.setVisible(has_pages)
+        multi = tool in {"outline", "form"}
+        required = tool in FIELDS and not multi
+        if tool in {"split", "compress", "sheets", "mark", "sign", "assembly"}:
+            required = (
+                v
+                in {
+                    "split": (1, 4, 5, 6),
+                    "compress": (4,),
+                    "sheets": (2, 3, 4, 5),
+                    "mark": (1, 2, 3, 4),
+                    "sign": (0, 3),
+                    "assembly": (1,),
+                }[tool]
+            )
+        self.value.setVisible(required)
+        self.more.setVisible(multi)
+        self.value.setEchoMode(
+            QLineEdit.Password if tool == "protect" else QLineEdit.Normal
+        )
+        self.value.setPlaceholderText(FIELDS.get(tool, ""))
+        self.more.setPlaceholderText(FIELDS.get(tool, ""))
+        self.new_value.setVisible(
+            (tool == "find" and v in (0, 1, 3, 4, 5, 6)) or (tool == "edit" and not v)
+        )
+        self.browse.setVisible((tool, v) in {("mark", 4), ("sign", 3), ("edit", 1)})
+        self.force.setVisible(
+            tool in TEXT - {"text", "searchable"}
+            and (tool, v) not in {("pptx", 0), ("docx", 1)}
+        )
+        note = NOTES.get(tool, "")
         self.note.setText(note)
         self.note.setVisible(bool(note))
+        self.preview.picture.setCursor(
+            Qt.CrossCursor if tool in BOX else Qt.ArrowCursor
+        )
         self.changed()
+
+    def select_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)"
+        )
+        if path:
+            self.value.setText(path)
+
+    def reset_selection(self):
+        self.regions.clear()
+        self.changed()
+
+    def add_region(self, area):
+        if self.job:
+            return
+        if self.tools.currentData() not in {"redact", "sign", "edit"}:
+            self.regions = [item for item in self.regions if item[0] != self.page]
+        self.regions.append((self.page, area))
+        self.changed()
+
+    def undo_region(self):
+        if self.regions:
+            self.regions.pop()
+            self.changed()
+
+    def copy_text(self):
+        if self.product and self.product.proof:
+            QApplication.clipboard().setText("\n\n".join(self.product.proof))
+            self.set_status("已复制")
+            if self.quick:
+                self.card.name.setText("已复制文字")
+
+    def proofread(self):
+        if not self.product or not self.product.proof:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("校对识别结果")
+        dialog.resize(680, 540)
+        box = column(dialog)
+        pages = list(self.product.proof)
+        editable = self.tools.currentData() in TEXT - {"searchable"}
+        pick = QComboBox()
+        pick.addItems([f"第 {n + 1} 页" for n in range(len(pages))])
+        edit = QPlainTextEdit()
+        edit.setReadOnly(not editable)
+        current = min(self.page, len(pages) - 1)
+        edit.setPlainText(pages[current])
+        pick.setCurrentIndex(current)
+
+        def switch(index):
+            nonlocal current
+            pages[current] = edit.toPlainText()
+            current = index
+            edit.setPlainText(pages[index])
+
+        pick.currentIndexChanged.connect(switch)
+        box.addLayout(
+            line(
+                pick,
+                None,
+                button(
+                    "复制本页",
+                    lambda: QApplication.clipboard().setText(edit.toPlainText()),
+                ),
+            )
+        )
+        box.addWidget(edit)
+        box.addLayout(
+            line(
+                label("用 Tab 分列，修改后点应用" if editable else "只读预览", "small"),
+                None,
+                button("取消", dialog.reject),
+                button("应用" if editable else "完成", dialog.accept, "primary"),
+            )
+        )
+        if dialog.exec() and editable:
+            pages[current] = edit.toPlainText()
+            self.changed()
+            self.corrections = tuple(pages)
 
     def changed(self):
         if self.files and not self.job:
+            self.corrections = ()
+            self.draft = None
             self.product = self.saved = None
             self.controls()
             self.timer.start(420)
@@ -554,22 +901,46 @@ class Toolkit(QWidget):
         if self.job or not self.files:
             return
         self.timer.stop()
+        current = self.page if self.regions or self.corrections else 0
         self.page = 0
-        self.product = self.saved = None
-        options = Options(self.tools.currentData(), self.pages.text(),
-                          tuple(s.value() for s in self.margins), max(self.variant.currentIndex(), 0))
+        self.product = self.saved = self.draft = None
+        tool = self.tools.currentData()
+        value = (
+            self.more.toPlainText()
+            if not self.more.isHidden()
+            else (self.value.text() if not self.value.isHidden() else "")
+        )
+        options = Options(
+            tool,
+            "" if self.pages.isHidden() else self.pages.text(),
+            tuple(s.value() for s in self.margins),
+            max(self.variant.currentIndex(), 0),
+            value,
+            self.new_value.text() if not self.new_value.isHidden() else "",
+            tuple(self.regions),
+            not self.force.isHidden() and self.force.isChecked(),
+            self.corrections,
+        )
         files = list(self.files)
         work = self.work
 
         def build():
-            product = work.build(files, options)
-            return product, product.render(0)
+            issue = ""
+            try:
+                product = work.build(files, options)
+            except ValueError as exc:
+                if tool not in BOX | {"mark", "outline", "form", "protect", "find"}:
+                    raise
+                issue = str(exc)
+                product = work.build(files, Options("pdf", options.pages))
+            index = min(current, product.count - 1)
+            return product, product.render(index), issue, index
 
         self.draw(None, "正在准备预览…")
         self.run("build", build)
 
     def turn(self, delta):
-        product = self.product
+        product = self.product or self.draft
         page = self.page + delta
         if self.job or not product or not 0 <= page < product.count:
             return
@@ -583,12 +954,41 @@ class Toolkit(QWidget):
         pixmap = None
         if image is not None:
             data = image.tobytes()
-            pixmap = QPixmap.fromImage(QImage(data, image.width, image.height, image.width*3, QImage.Format_RGB888))
+            pixmap = QPixmap.fromImage(
+                QImage(
+                    data,
+                    image.width,
+                    image.height,
+                    image.width * 3,
+                    QImage.Format_RGB888,
+                )
+            )
         for preview in (self.preview, self.card.preview):
-            preview.draw(pixmap, self.page, self.product.count if self.product else 0, message)
+            preview.draw(
+                pixmap,
+                self.page,
+                (self.product or self.draft).count if self.product or self.draft else 0,
+                message,
+            )
 
     def controls(self):
         idle = not self.job
+        for control in (
+            self.value,
+            self.new_value,
+            self.browse,
+            self.more,
+            self.force,
+            self.undo,
+        ):
+            control.setEnabled(idle)
+        self.undo.setVisible(bool(self.regions))
+        for control in (self.review, self.card.copy, self.copy):
+            control.setVisible(bool(self.product and self.product.proof))
+            control.setEnabled(idle)
+        self.review.setText(
+            "校对" if self.tools.currentData() in TEXT - {"searchable"} else "查看文字"
+        )
         self.actions.setEnabled(idle)
         self.tools.setEnabled(idle)
         self.variant.setEnabled(idle)
@@ -602,12 +1002,18 @@ class Toolkit(QWidget):
             save.setEnabled(idle and not self.saved)
         for b in (self.confirm_button, self.card.confirm):
             b.setEnabled(idle and bool(self.product))
-            b.setText("打开文件夹" if self.saved else ("正在导出…" if self.job == "save" else "确认导出"))
+            b.setText(
+                "打开文件夹"
+                if self.saved
+                else ("正在导出…" if self.job == "save" else "确认导出")
+            )
 
     def run(self, kind, function):
         self.job = kind
         self.controls()
-        self.set_status({"build": "正在准备预览…", "turn": "正在翻页…", "save": "正在导出…"}[kind])
+        self.set_status(
+            {"build": "正在准备预览…", "turn": "正在翻页…", "save": "正在导出…"}[kind]
+        )
         self.worker = Job(function)
         self.worker.signals.done.connect(self.finished, Qt.QueuedConnection)
         self.pool.start(self.worker)
@@ -625,16 +1031,31 @@ class Toolkit(QWidget):
             self.saved = data
             self.set_status("已导出  " + data.name)
             self.card.heading.setText("已导出")
-            self.card.name.setText(self.card.name.fontMetrics().elidedText(str(data), Qt.ElideMiddle, 350))
+            self.card.name.setText(
+                self.card.name.fontMetrics().elidedText(str(data), Qt.ElideMiddle, 350)
+            )
             if self.quick:
                 self.card.preview.draw(None, message="已保存到\n" + str(data.parent))
         else:
             if kind == "build":
-                self.product, image = data
+                self.product, image, issue, self.page = data
+                if issue:
+                    self.draft, self.product = self.product, None
+                    self.draw(image)
+                    self.set_status(issue)
+                    self.note.setText(issue)
+                    self.note.show()
+                    self.controls()
+                    return
+                self.note.setText(NOTES.get(self.tools.currentData(), ""))
+                self.note.setVisible(bool(self.note.text()))
             else:
                 self.page, image = data
             self.draw(image)
-            self.set_status(("已导出  " + self.saved.name) if self.saved else self.product.name)
+            if self.product:
+                self.set_status(
+                    ("已导出  " + self.saved.name) if self.saved else self.product.name
+                )
         self.controls()
 
     def destination(self, i):
@@ -642,7 +1063,9 @@ class Toolkit(QWidget):
             return
         if i == 3:
             parent = self.card if self.quick else self
-            chosen = QFileDialog.getExistingDirectory(parent, "选择保存位置", str(self.directory))
+            chosen = QFileDialog.getExistingDirectory(
+                parent, "选择保存位置", str(self.directory)
+            )
             if chosen:
                 self.place, self.directory = i, Path(chosen)
         else:
@@ -650,7 +1073,11 @@ class Toolkit(QWidget):
             if i == 0:
                 self.directory = self.files[0].parent
             else:
-                kind = QStandardPaths.DesktopLocation if i == 1 else QStandardPaths.DownloadLocation
+                kind = (
+                    QStandardPaths.DesktopLocation
+                    if i == 1
+                    else QStandardPaths.DownloadLocation
+                )
                 value = QStandardPaths.writableLocation(kind)
                 if value:
                     self.directory = Path(value)
@@ -689,6 +1116,11 @@ class Toolkit(QWidget):
         self.stack.setCurrentIndex(0)
         self.draw(None)
         self.files = []
+        self.draft = None
+        self.corrections = ()
+        self.regions.clear()
+        self.value.clear()
+        self.more.clear()
         self.inputs.clear()
         self.product = self.saved = None
         if self.work:
@@ -739,8 +1171,14 @@ def create_app():
     app.setApplicationName("File Toolkit")
     app.setQuitOnLastWindowClosed(False)
     app.setStyle("Fusion")
-    app.setFont(QFont("Microsoft YaHei UI" if sys.platform == "win32" else "PingFang SC", 10))
-    icon = ROOT / "icon.png" if getattr(sys, "frozen", False) else ROOT.parent / "Site/media/icon.png"
+    app.setFont(
+        QFont("Microsoft YaHei UI" if sys.platform == "win32" else "PingFang SC", 10)
+    )
+    icon = (
+        ROOT / "icon.png"
+        if getattr(sys, "frozen", False)
+        else ROOT.parent / "Site/media/icon.png"
+    )
     app.setWindowIcon(QIcon(str(icon)))
     app.setStyleSheet(STYLE)
     return app

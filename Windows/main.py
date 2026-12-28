@@ -9,6 +9,7 @@ def main():
     app = create_app()
     if sys.argv[1:] == ["--self-test"]:
         from checks import run
+
         return run(app)
     window = Toolkit()
     files = [Path(f).absolute() for f in sys.argv[1:]]

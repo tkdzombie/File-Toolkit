@@ -1,4 +1,5 @@
 """Explorer shortcut wheel. Only a native drop supplies file paths."""
+
 import ctypes
 import math
 from pathlib import Path
@@ -11,8 +12,8 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from engine import IMAGES, OFFICE, TYPES
 
-RING = ["pdf", "merge", "crop", "join", "split", "png", "compress", "rotate"]
-NAMES = ["转 PDF", "合并", "裁剪", "拼接", "拆分", "转图片", "压缩", "旋转"]
+RING = ["pdf", "merge", "crop", "join", "split", "png", "compress", "text"]
+NAMES = ["转 PDF", "合并", "裁剪", "拼接", "拆分", "转图片", "压缩", "OCR"]
 
 
 def dropped(mime):
@@ -29,7 +30,9 @@ def dropped(mime):
 
 def auto_tool(files):
     types = {f.suffix[1:].lower() for f in files}
-    return "pdf" if types <= IMAGES or (len(files) == 1 and types <= OFFICE) else "merge"
+    return (
+        "pdf" if types <= IMAGES or (len(files) == 1 and types <= OFFICE) else "merge"
+    )
 
 
 def sector(x, y):
@@ -42,8 +45,13 @@ class Wheel(QWidget):
     chosen = Signal(object, str)
 
     def __init__(self, available):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
-                         Qt.WindowDoesNotAcceptFocus)
+        super().__init__(
+            None,
+            Qt.Tool
+            | Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.WindowDoesNotAcceptFocus,
+        )
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAcceptDrops(True)
@@ -58,7 +66,11 @@ class Wheel(QWidget):
         if sys.platform == "win32":
             self.user = ctypes.windll.user32
             self.user.GetForegroundWindow.restype = ctypes.c_void_p
-            self.user.GetClassNameW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int)
+            self.user.GetClassNameW.argtypes = (
+                ctypes.c_void_p,
+                ctypes.c_wchar_p,
+                ctypes.c_int,
+            )
 
     def enable(self, on):
         if on and sys.platform == "win32":
@@ -90,16 +102,29 @@ class Wheel(QWidget):
                 return
             name = ctypes.create_unicode_buffer(128)
             self.user.GetClassNameW(self.user.GetForegroundWindow(), name, len(name))
-            if name.value not in {"CabinetWClass", "ExploreWClass", "Progman", "WorkerW"}:
+            if name.value not in {
+                "CabinetWClass",
+                "ExploreWClass",
+                "Progman",
+                "WorkerW",
+            }:
                 return
             self.start = self.anchor = pos
             self.since = now
             return
         if self.isVisible():
-            if not self.rect().adjusted(-14, -14, 14, 14).contains(self.mapFromGlobal(pos)):
+            if (
+                not self.rect()
+                .adjusted(-14, -14, 14, 14)
+                .contains(self.mapFromGlobal(pos))
+            ):
                 self.dismiss()
             return
-        if self.start is None or not self.available() or (pos - self.start).manhattanLength() < 12:
+        if (
+            self.start is None
+            or not self.available()
+            or (pos - self.start).manhattanLength() < 12
+        ):
             return
         if (pos - self.anchor).manhattanLength() > 6:
             self.anchor, self.since = pos, now
@@ -109,8 +134,10 @@ class Wheel(QWidget):
         if not screen:
             return
         area = screen.availableGeometry()
-        center = QPoint(min(max(pos.x(), area.left()+162), area.right()-162),
-                        min(max(pos.y(), area.top()+162), area.bottom()-162))
+        center = QPoint(
+            min(max(pos.x(), area.left() + 162), area.right() - 162),
+            min(max(pos.y(), area.top() + 162), area.bottom() - 162),
+        )
         self.move(center - QPoint(162, 162))
         self.origin = pos - self.pos()
         self.armed = False
@@ -123,9 +150,9 @@ class Wheel(QWidget):
             self.dismiss()
 
     def track(self, point):
-        if (point-self.origin).manhattanLength() >= 10:
+        if (point - self.origin).manhattanLength() >= 10:
             self.armed = True
-        self.selected = sector(point.x()-162, point.y()-162) if self.armed else None
+        self.selected = sector(point.x() - 162, point.y() - 162) if self.armed else None
         self.update()
 
     def dragEnterEvent(self, event):
@@ -143,7 +170,12 @@ class Wheel(QWidget):
         self.track(event.position().toPoint())
         paths, index = dropped(event.mimeData()), self.selected
         self.dismiss()
-        if paths and index is not None and event.possibleActions() & Qt.CopyAction and self.available():
+        if (
+            paths
+            and index is not None
+            and event.possibleActions() & Qt.CopyAction
+            and self.available()
+        ):
             event.setDropAction(Qt.CopyAction)
             event.accept()
             self.chosen.emit(paths, RING[index])
@@ -157,7 +189,7 @@ class Wheel(QWidget):
         p.setPen(QPen(QColor("#d6daec"), 1))
         for i in range(8):
             p.setBrush(QColor("#5557d9" if self.selected == i else "#ffffff"))
-            p.drawPie(QRectF(-157,-157,314,314), int((112.5 - i*45)*16), -720)
+            p.drawPie(QRectF(-157, -157, 314, 314), int((112.5 - i * 45) * 16), -720)
         p.setBrush(QColor("#f0f1fa"))
         p.drawEllipse(QRectF(-49, -49, 98, 98))
         font = p.font()
@@ -165,10 +197,15 @@ class Wheel(QWidget):
         font.setBold(True)
         p.setFont(font)
         for i, label in enumerate(NAMES):
-            x, y = 105*math.sin(i*math.pi/4), -105*math.cos(i*math.pi/4)
+            x, y = 105 * math.sin(i * math.pi / 4), -105 * math.cos(i * math.pi / 4)
             p.setPen(QColor("#ffffff" if self.selected == i else "#25293d"))
-            p.drawText(QRectF(x-40,y-15,80,30), Qt.AlignCenter, label)
+            p.drawText(QRectF(x - 40, y - 15, 80, 30), Qt.AlignCenter, label)
         p.setPen(QColor("#5255c9"))
-        p.drawText(QRectF(-48,-28,96,56), Qt.AlignCenter, "松开预览" if self.selected is not None else
-                   ("松开取消" if self.armed else "拖向工具"))
+        p.drawText(
+            QRectF(-48, -28, 96, 56),
+            Qt.AlignCenter,
+            "松开预览"
+            if self.selected is not None
+            else ("松开取消" if self.armed else "拖向工具"),
+        )
         p.end()

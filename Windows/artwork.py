@@ -125,7 +125,7 @@ class DocumentStack(QWidget):
         super().__init__()
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setFixedWidth(250)
-        self.setMinimumHeight(116)
+        self.setMinimumHeight(72)
 
     def paintEvent(self, event):
         p = QPainter(self)

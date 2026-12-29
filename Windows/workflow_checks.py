@@ -287,6 +287,22 @@ def check_catalogue(window, passed):
     passed(
         "Office, scan and format intent search, tool pagination and pin/unpin from the tile"
     )
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+
+    regular = window.size()
+    window.resize(820, 480)
+    QApplication.processEvents()
+    assert window.height() <= 480, (
+        "export and tools can fall below a scaled laptop display"
+    )
+    for key in window.matches:
+        tile = window.tiles[key]
+        rect = tile.rect().translated(tile.mapTo(window, QPoint()))
+        assert window.rect().contains(rect) and rect.height() >= 38
+    window.resize(regular)
+    QApplication.processEvents()
+    passed("compact home keeps all sixteen tools visible on a short display")
 
 
 def check_mixed_input(window, file, wait, passed):

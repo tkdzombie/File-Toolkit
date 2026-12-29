@@ -125,6 +125,11 @@ QToolTip, QMenu, QComboBox QAbstractItemView {background:white; color:#242843;}
 QMenu::item {padding:7px 18px;}
 QMenu::item:selected {background:#edefff;}
 QCheckBox {font-size:13px; color:#5c617b;}
+QScrollBar:vertical {width:10px; border:0; background:transparent; margin:0;}
+QScrollBar::handle:vertical {background:#c6c9da; border-radius:4px; min-height:29px;}
+QScrollBar::handle:vertical:hover {background:#9096ad;}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0;}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:transparent;}
 """
 
 
@@ -608,6 +613,8 @@ class Card(QWidget):
             or QApplication.primaryScreen()
         )
         area = screen.availableGeometry()
+        self.setFixedHeight(min(492, max(390, area.height() - 24)))
+        self.preview.transcript.setMaximumHeight(77 if self.height() < 465 else 112)
         self.move(area.right() - self.width() - 12, area.bottom() - self.height() - 12)
         self.show()
         self.raise_()
@@ -630,8 +637,10 @@ class Toolkit(QWidget):
         )
         self.setObjectName("paper")
         self.setWindowTitle("File Toolkit")
-        self.setMinimumSize(830, 598)
-        self.resize(936, 657)
+        self.compact = None
+        self.setMinimumSize(780, 432)
+        available = self.screen().availableGeometry()
+        self.resize(min(936, available.width() - 24), min(657, available.height() - 44))
         self.setAcceptDrops(True)
         self.files = []
         self.batch_choice = None
@@ -705,6 +714,29 @@ class Toolkit(QWidget):
             and sys.platform == "win32"
             and QSystemTrayIcon.isSystemTrayAvailable()
         )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.height() < 590 or self.width() < 811
+        if compact == self.compact or not hasattr(self, "tiles"):
+            return
+        self.compact = compact
+        for i, normal, spacing in ((0, 26, 16), (1, 20, 12)):
+            layout = self.stack.widget(i).layout()
+            edge = 12 if compact else normal
+            layout.setContentsMargins(edge, edge, edge, edge)
+            layout.setSpacing(7 if compact else spacing)
+        self.hero.setMinimumHeight(94 if compact else 136)
+        self.grid.setSpacing(6 if compact else 10)
+        for tile in self.tiles.values():
+            tile.setMinimumHeight(43 if compact else 62)
+            side = 29 if compact else 35
+            tile.setIconSize(QSize(side, side))
+            tile.setStyleSheet("padding:5px 9px;" if compact else "")
+        self.preview.transcript.setMaximumHeight(78 if compact else 112)
+        self.inputs.setMinimumHeight(55 if compact else 90)
+        self.settings_scroll.widget().layout().setSpacing(5 if compact else 9)
+        self.settings_scroll.verticalScrollBar().setValue(0)
 
     def make_home(self):
         home = QWidget()
@@ -880,14 +912,22 @@ class Toolkit(QWidget):
         body.setSpacing(18)
         box.addLayout(body, 1)
         left = QWidget()
-        left.setFixedWidth(284)
-        body.addWidget(left)
+        self.settings_scroll = QScrollArea()
+        self.settings_scroll.setFrameShape(QFrame.NoFrame)
+        self.settings_scroll.setWidgetResizable(True)
+        self.settings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.settings_scroll.setFixedWidth(296)
+        self.settings_scroll.setWidget(left)
+        self.settings_scroll.viewport().setAutoFillBackground(False)
+        left.setAutoFillBackground(False)
+        body.addWidget(self.settings_scroll)
         settings = column(left, 0, 9)
         self.tools = Picker()
         for key, text in TOOLS.items():
             self.tools.addItem(symbol(key), text, key)
         settings.addWidget(self.tools)
         self.inputs = QListWidget()
+        self.inputs.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self.inputs.setMinimumHeight(90)
         self.inputs.setTextElideMode(Qt.ElideMiddle)
         settings.addWidget(self.inputs, 1)

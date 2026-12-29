@@ -316,10 +316,16 @@ import SwiftUI
             failed.finishSaveAs(out.appendingPathComponent("已移走/交接记录.txt"))
             try await BatchTests.wait(failed.work)
             try expect(failed.exportFailed, "错误保留在预览内")
+            try expect(failed.beginSaveAs()?.lastPathComponent == "交接记录.txt",
+                       "保存位置失效后可直接重选文件名和目录")
+            failed.finishSaveAs(nil)
+            try expect(failed.exportFailed && !failed.canConfirm && failed.work.result == nil,
+                       "取消重选后保留错误，不能静默重试")
+            try rename("新的交接记录", owner: desk, card: failed)
             failed.selectDestination(out.path)
             try expect(failed.selectAction(.init(tool: .raster, format: .png)) &&
                        failed.selectAction(.init(tool: .text)), "切换工具再返回")
-            try expect(failed.beginSaveAs()?.lastPathComponent == "交接记录.txt", "切换工具再返回时保留上次填写的文件名")
+            try expect(failed.beginSaveAs()?.lastPathComponent == "新的交接记录.txt", "切换工具再返回时保留上次填写的文件名")
             failed.finishSaveAs(nil)
             desk.discardWheel(failed)
             let file = out.appendingPathComponent("会议纪要 #2.txt")

@@ -22,8 +22,9 @@ final class WheelPreview {
         receipt = work.$result.compactMap { $0 }.sink(receiveValue: remember)
     }
 
-    fileprivate var readyJob: ExportJob? {
-        guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil, work.tool == tool,
+    fileprivate var outputJob: ExportJob? {
+        guard !choosingDestination, work.busy == nil, work.error == nil || exportFailed,
+              work.result == nil, work.tool == tool,
               !work.pages.isEmpty, work.rowWork?.automatic != false else { return nil }
         let preset = work.presets[tool] != nil && !(tool == .organize && files.count == 1)
         guard preset || Tool.shouldRun(tool, files: files) else { return nil }
@@ -31,7 +32,7 @@ final class WheelPreview {
     }
 
     var canConfirm: Bool {
-        guard let job = readyJob else { return false }
+        guard work.error == nil, let job = outputJob else { return false }
         let key = job.outputName
         return key.issue(work.outputNames[key]) == nil
     }
@@ -52,7 +53,7 @@ final class WheelPreview {
         guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil,
               !tool.perPageOnly, !tool.readsOfficeDirectly, !tool.comparison,
               ![.split, .form, .codes, .outline, .officeFormat, .officeSlim, .highlights].contains(tool),
-              work.sourceCount > 1, readyJob != nil else { return [] }
+              work.sourceCount > 1, outputJob != nil else { return [] }
         return tool.composite || (work.pages.count == work.sourceCount && work.options.grouping != .perPage)
             ? [.together, .perSource] : [.together, .perSource, .perPage]
     }
@@ -114,7 +115,7 @@ final class WheelPreview {
     }
 
     func beginSaveAs() -> URL? {
-        guard let job = readyJob, !job.producesFolder else { return nil }
+        guard let job = outputJob, !job.producesFolder else { return nil }
         let name = job.outputName
         guard let proposed = try? name.resolved(work.outputNames[name]) else { return nil }
         picker = .file(job)
@@ -126,6 +127,7 @@ final class WheelPreview {
         picker = nil
         guard let file else { return }
         attemptedExport = true
+        work.error = nil
         work.outputNames[job.outputName] = file.deletingPathExtension().lastPathComponent
         work.folderPath = file.deletingLastPathComponent().path
         work.save(job, to: file)
@@ -504,24 +506,23 @@ struct WheelCard: View {
                         }.buttonStyle(FilledButton(height: 36))
                     }
                 } else {
-                    let job = preview.readyJob
-                    let ready = job != nil
+                    let job = preview.outputJob
                     let output = job?.outputName
                     let validation = ValidOutputName(names: work.outputNames, name: output)
                     if let output { OutputNameRow(names: work.outputNames, name: output) }
-                    if ready || preview.exportFailed {
+                    if job != nil {
                         destinations
                     } else {
                         Text(owner.wheelReady ? "在详细编辑中完成设置" : "请先结束主窗口的操作")
                             .foregroundStyle(Color.dim)
                     }
                     HStack(spacing: 10) {
-                        if ready || preview.exportFailed {
+                        if let job {
                             Button(action: edit) {
                                 Text("详细编辑").frame(maxWidth: .infinity, minHeight: 36)
                                     .background(Color.pale, in: RoundedRectangle(cornerRadius: 10))
                             }.buttonStyle(.plain).disabled(!owner.wheelReady)
-                            if let job, !job.producesFolder {
+                            if !job.producesFolder {
                                 Button("另存为…", action: saveAs).buttonStyle(.plain)
                                     .modifier(validation)
                                     .foregroundStyle(Color.linkInk)
@@ -531,7 +532,7 @@ struct WheelCard: View {
                                 if preview.exportFailed { work.error = nil }
                                 owner.confirmWheel(preview)
                             } label: {
-                                Text(ready ? "确认导出" : "重试导出").frame(maxWidth: .infinity)
+                                Text(preview.exportFailed ? "重试导出" : "确认导出").frame(maxWidth: .infinity)
                             }.buttonStyle(FilledButton(height: 36)).modifier(validation)
                         } else {
                             Button(action: edit) { Text("详细编辑").frame(maxWidth: .infinity) }

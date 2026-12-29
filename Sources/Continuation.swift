@@ -97,12 +97,27 @@ extension Desk {
         return providers[0].registeredTypeIdentifiers.contains(receipt.dragTag)
     }
     func copyResult(to board:NSPasteboard = .general) {
-        guard let file = result, canShareResult(file) else { return }
-        do {
-            board.clearContents()
-            guard board.writeObjects([file as NSURL]) else {throw DeskError("无法拷贝文件，请直接拖出结果。")}
-            toast(file.hasDirectoryPath ? "已拷贝文件夹" : "已拷贝文件")
-        } catch { self.error = error.localizedDescription }
+        guard busy == nil, let file = result else { return }
+        guard let published, published.target == file else {
+            error = "未能核对导出结果，请在访达中检查。"
+            return
+        }
+        let before = board.changeCount
+        busy = "正在核对文件…"
+        hint = nil
+        error = nil
+        Task {
+            defer { busy = nil }
+            do {
+                try await background { try published.validateTransfer() }
+                guard result == file, self.published?.dragTag == published.dragTag else { return }
+                guard board.changeCount == before else { toast("剪贴板已更新，未覆盖新内容"); return }
+                board.clearContents()
+                guard board.writeObjects([file as NSURL]) else { throw DeskError("无法拷贝文件，请直接拖出结果。") }
+                toast(file.hasDirectoryPath ? "已拷贝文件夹" : "已拷贝文件")
+            } catch is CancellationError { toast("已停止") }
+            catch { self.error = error.localizedDescription }
+        }
     }
     var followups: [Tool] { hasPendingEdits ? [] : receipt?.suggestions ?? [] }
     func continueWith(_ mode: Tool) {

@@ -28,6 +28,7 @@ enum TransferTests {
         try await BatchTests.wait(desk)
         guard let file = desk.result else {throw DeskError("缺少导出文件")}
         desk.copyResult(to:board)
+        try await BatchTests.wait(desk)
         try expect(reference()?.standardizedFileURL == file.standardizedFileURL,"可以复制并粘贴结果文件")
         let item = desk.resultProvider(file)
         let delivered = try await FinderDrop.urls([item])
@@ -38,7 +39,17 @@ enum TransferTests {
         try await BatchTests.wait(desk)
         guard let folder = desk.result, folder.hasDirectoryPath else {throw DeskError("应生成结果文件夹")}
         try expect(!desk.isResultDrop([item]),"之前的拖放不可指向新结果")
+        let initial = board.changeCount
         desk.copyResult(to:board)
+        try expect(desk.busy != nil && board.changeCount == initial, "批量交付验证不占用界面线程")
+        board.clearContents()
+        board.setString("聊天里新复制的地址", forType: .string)
+        try await BatchTests.wait(desk)
+        try expect(board.string(forType: .string) == "聊天里新复制的地址" &&
+                   desk.hint?.contains("剪贴板") == true && desk.result == folder,
+                   "检查文件夹期间不覆盖新复制的内容，可直接重试")
+        desk.copyResult(to:board)
+        try await BatchTests.wait(desk)
         try expect(reference()?.standardizedFileURL == folder.standardizedFileURL,"复制文件夹")
         let batch = desk.resultProvider(folder)
         let received = try await FinderDrop.urls([batch])
@@ -48,6 +59,7 @@ enum TransferTests {
         try Data("private".utf8).write(to: extra)
         let before = board.changeCount
         desk.copyResult(to: board)
+        try await BatchTests.wait(desk)
         try expect(desk.error != nil && board.changeCount == before,
                    "交付目录混入其他文件后，不能把整个目录放上剪贴板")
         desk.error = nil
@@ -56,6 +68,7 @@ enum TransferTests {
         desk.error = nil
         try FileManager.default.removeItem(at: extra)
         desk.copyResult(to: board)
+        try await BatchTests.wait(desk)
         try expect(board.changeCount != before && desk.error == nil, "移走额外文件后可以重试")
         desk.reset()
         try expect(!desk.isResultDrop([batch]),"重置后旧结果不可复用")
@@ -64,6 +77,7 @@ enum TransferTests {
         guard let txt = desk.result else { throw DeskError("没有文字文件") }
         try FileManager.default.removeItem(at:txt)
         desk.copyResult(to:board)
+        try await BatchTests.wait(desk)
         try expect(reference()?.standardizedFileURL == folder.standardizedFileURL && desk.error != nil,
                    "文件移走后不写入失效地址")
         print("OK  result file/folder drag providers, scoped continuation, private pasteboard and missing output")

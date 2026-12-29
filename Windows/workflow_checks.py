@@ -138,6 +138,7 @@ def check_workflow(window, root, wait, passed):
     window.card.details.click()
     assert window.preview.step == window.card.preview.step == 1
     assert window.output.field.text() == "发给客户 · 定稿"
+    check_finder(window, wait, passed)
     expected = out / "发给客户 · 定稿.pdf"
     expected.write_text("preserve", encoding="utf-8")
     window.output.field.setText("../未授权")
@@ -164,6 +165,33 @@ def check_workflow(window, root, wait, passed):
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
     check_zoom_crop(window, duplicate, wait, passed)
+
+
+def check_finder(window, wait, passed):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QLineEdit
+
+    for query, tool in (("截图转文字", "text"), ("文档转PDF", "pdf")):
+
+        def choose(value=query):
+            popup = QApplication.activeModalWidget()
+            if popup:
+                edit = popup.findChild(QLineEdit)
+                edit.setText(value)
+                edit.returnPressed.emit()
+                if popup.isVisible():
+                    popup.reject()
+
+        QTimer.singleShot(100, choose)
+        window.locate.click()
+        wait()
+        assert (
+            window.tools.currentData() == tool and window.product and window.page == 1
+        )
+    assert window.output.field.text() == "发给客户 · 定稿"
+    passed(
+        "find another tool in the editor without losing page position or a custom export name"
+    )
 
 
 def check_board(window, files, wait, passed):
@@ -251,6 +279,17 @@ def check_board(window, files, wait, passed):
 
 
 def check_catalogue(window, passed):
+    original = window.wheel_mode.currentIndex()
+    index = window.wheel_mode.findData("tray")
+    assert index >= 0
+    window.wheel_mode.setCurrentIndex(index)
+    assert (
+        not window.wheel.timer.isActive()
+        and window.preferences.value("wheelMode") == "tray"
+    )
+    window.wheel_mode.setCurrentIndex(original)
+    window.wheel.enable(False)
+    passed("tray-only mode preserves quick commands and stops all Explorer polling")
     window.category("常用")
     initial = list(window.matches)
     for query, expected in (

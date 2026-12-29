@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMenu,
     QMessageBox,
     QPushButton,
@@ -696,7 +697,7 @@ class Toolkit(QWidget):
         self.wheel_mode.currentIndexChanged.connect(self.apply_wheel)
         self.tray.show()
         for key, fn in [
-            ("Ctrl+K", self.search.setFocus),
+            ("Ctrl+K", self.find_tool),
             ("Ctrl+O", self.pick),
             ("Ctrl+S", self.confirm),
             ("Esc", self.request_home),
@@ -710,7 +711,7 @@ class Toolkit(QWidget):
             self.preferences.setValue("wheelMode", mode)
         self.wheel.set_hold_enabled(mode == "hold")
         self.wheel.enable(
-            mode != "off"
+            mode in {"hold", "alt"}
             and sys.platform == "win32"
             and QSystemTrayIcon.isSystemTrayAvailable()
         )
@@ -748,6 +749,7 @@ class Toolkit(QWidget):
         self.wheel_mode.setAccessibleName("资源管理器快捷盘")
         self.wheel_mode.addItem("原地按住半秒再拖", "hold")
         self.wheel_mode.addItem("仅按 Alt 拖动", "alt")
+        self.wheel_mode.addItem("仅保留托盘", "tray")
         self.wheel_mode.addItem("关闭快捷盘", "off")
         self.wheel_mode.setToolTip(
             "先按住文件再拖起。普通拖动中途停留不会弹出。开启后关闭窗口仍可使用。"
@@ -880,6 +882,64 @@ class Toolkit(QWidget):
             self.grid.addWidget(tile, i // 4, i % 4)
             tile.show()
 
+    def find_tool(self):
+        if self.job:
+            return
+        if not self.files:
+            self.search.setFocus()
+            self.search.selectAll()
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("切换工具")
+        dialog.resize(390, min(426, self.height() - 48))
+        field = QLineEdit()
+        field.setPlaceholderText("搜索工具，如 PDF 转 Word")
+        field.setClearButtonEnabled(True)
+        results = QListWidget()
+        results.setIconSize(QSize(26, 26))
+        empty = label("没有匹配的工具", "small")
+        empty.setAlignment(Qt.AlignCenter)
+        layout = column(dialog, 14, 9)
+        layout.addWidget(field)
+        layout.addWidget(results)
+        layout.addWidget(empty, 1)
+
+        def refresh(query):
+            keys = (
+                search_tools(query)
+                if query.strip()
+                else list(dict.fromkeys(self.pinned + list(TOOLS)))
+            )
+            results.clear()
+            for key in keys:
+                item = QListWidgetItem(self.tiles[key].icon(), TOOLS[key])
+                item.setData(Qt.UserRole, key)
+                results.addItem(item)
+            if keys:
+                results.setCurrentRow(0)
+            results.setVisible(bool(keys))
+            empty.setVisible(not keys)
+
+        def step(delta):
+            results.setCurrentRow(
+                max(0, min(results.count() - 1, results.currentRow() + delta))
+            )
+
+        for key, delta in (("Up", -1), ("Down", 1)):
+            QShortcut(QKeySequence(key), field).activated.connect(partial(step, delta))
+        field.textChanged.connect(refresh)
+        field.returnPressed.connect(
+            lambda: dialog.accept() if results.currentItem() else None
+        )
+        results.itemClicked.connect(dialog.accept)
+        results.itemActivated.connect(dialog.accept)
+        refresh("")
+        field.setFocus()
+        if dialog.exec() and results.currentItem():
+            tool = results.currentItem().data(Qt.UserRole)
+            self.tools.setCurrentIndex(self.tools.findData(tool))
+        dialog.deleteLater()
+
     def make_editor(self):
         editor = QWidget()
         self.stack.addWidget(editor)
@@ -925,7 +985,16 @@ class Toolkit(QWidget):
         self.tools = Picker()
         for key, text in TOOLS.items():
             self.tools.addItem(symbol(key), text, key)
-        settings.addWidget(self.tools)
+        self.locate = button("", self.find_tool)
+        self.locate.setAccessibleName("搜索工具")
+        self.locate.setToolTip("搜索工具  ·  Ctrl+K")
+        self.locate.setIcon(self.tiles["find"].icon())
+        self.locate.setIconSize(QSize(27, 27))
+        self.locate.setFixedSize(35, 35)
+        self.locate.setStyleSheet("padding:2px;")
+        tool_row = line(self.tools, self.locate, gap=5)
+        tool_row.setStretch(0, 1)
+        settings.addLayout(tool_row)
         self.inputs = QListWidget()
         self.inputs.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self.inputs.setMinimumHeight(90)
@@ -1141,6 +1210,7 @@ class Toolkit(QWidget):
         self.changed()
 
     def sync_inputs(self, index=0):
+        self.page = 0
         self.regions.clear()
         self.rotations = ()
         self.inputs.clear()
@@ -1494,6 +1564,7 @@ class Toolkit(QWidget):
             self.value.setText(path)
 
     def reset_selection(self):
+        self.page = 0
         self.regions.clear()
         self.rotations = ()
         self.changed()
@@ -1629,7 +1700,6 @@ class Toolkit(QWidget):
         self.work.ocr.cancelled = False
         self.timer.stop()
         current = self.page
-        preserve_page = self.quick or bool(self.regions or self.rotations)
         self.page = 0
         self.preview_key = None
         self.product = self.saved = self.draft = None
@@ -1679,7 +1749,7 @@ class Toolkit(QWidget):
                 product = work.build(files, Options("pdf", options.pages))
             product = replace(product, originals=versions)
             product.validate()
-            index = min(current, product.count - 1) if preserve_page or use_draft else 0
+            index = min(current, product.count - 1)
             return (
                 product,
                 product.render(index),
@@ -1766,6 +1836,7 @@ class Toolkit(QWidget):
         self.batch.setEnabled(idle)
         self.card.batch.setEnabled(idle and not self.saved)
         self.tools.setEnabled(idle)
+        self.locate.setEnabled(idle)
         self.variant.setEnabled(idle)
         self.pages.setEnabled(idle)
         self.crop.setEnabled(idle)

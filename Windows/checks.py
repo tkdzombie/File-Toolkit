@@ -338,6 +338,34 @@ def test(app, root, log, output):
     import sys
 
     fixture = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fixture.png"
+    from PySide6.QtGui import QImage
+    from PySide6.QtCore import QStandardPaths
+
+    clipboard = QMimeData()
+    clipboard.setImageData(QImage(str(fixture)))
+    window.paste_input(clipboard, "text", True)
+    wait()
+    assert window.quick and not window.isVisible() and window.card.isVisible()
+    assert window.product and "文档" in window.product.proof[0]
+    assert not window.saved and not window.card.save.buttons[0].isEnabled()
+    assert window.directory == Path(
+        QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+    )
+    picture = window.files[0]
+    assert picture.exists()
+    window.paste_input(clipboard, "pdf", True)
+    assert window.files == [picture] and window.tools.currentData() == "text"
+    window.card.close_button.click()
+    assert not picture.exists()
+    clipboard.setUrls([QUrl.fromLocalFile(str(a)), QUrl.fromLocalFile(str(b))])
+    window.paste_input(clipboard, "pdf", True)
+    wait()
+    assert window.files == [a, b] and window.product.count == 2
+    assert window.card.save.buttons[0].isEnabled() and window.directory == source
+    window.home()
+    passed(
+        "tray paste recognizes a screenshot without saving and prefers actual files over clipboard thumbnails"
+    )
     assert set(" ".join(GROUPS.values()).split()) == set(TOOLS)
     window.search.setText("OCR")
     assert "text" in window.matches and window.tiles["text"].isVisibleTo(

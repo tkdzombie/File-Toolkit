@@ -430,6 +430,7 @@ class SaveRow(QWidget):
 
     def refresh(self):
         app = self.app
+        self.buttons[0].setEnabled(app.original_folder() is not None)
         for i, b in enumerate(self.buttons):
             b.setChecked(i == app.place)
         text = app.directory.name if app.place == 3 else "其他…"
@@ -552,6 +553,10 @@ class Toolkit(QWidget):
         self.tray.setToolTip("File Toolkit")
         menu = QMenu(self)
         menu.addAction("查看当前任务", self.restore)
+        menu.addSeparator()
+        menu.addAction("粘贴并识别文字", lambda: self.paste_clipboard("text", True))
+        menu.addAction("粘贴转 PDF", lambda: self.paste_clipboard("pdf", True))
+        menu.addSeparator()
         menu.addAction("退出", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self.tray_click)
@@ -601,6 +606,7 @@ class Toolkit(QWidget):
                 logo,
                 label("File Toolkit", "title"),
                 None,
+                button("粘贴  Ctrl+V", self.paste_clipboard),
                 label("快捷盘", "small"),
                 self.wheel_mode,
             )
@@ -842,6 +848,64 @@ class Toolkit(QWidget):
         else:
             event.ignore()
 
+    def keyPressEvent(self, event):
+        # Native text editors consume paste first. Only handle unclaimed events.
+        if event.matches(QKeySequence.StandardKey.Paste):
+            self.paste_clipboard()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def paste_clipboard(self, tool=None, quick=False):
+        self.paste_input(QApplication.clipboard().mimeData(), tool, quick)
+
+    def paste_input(self, mime, tool=None, quick=False):
+        starting = self.can_start()
+        if not starting and (quick or self.job or not self.files or self.quick):
+            if quick:
+                self.tray.showMessage("File Toolkit", "请先完成或关闭当前任务。")
+            return
+        created = None
+        try:
+            paths = dropped(mime) if mime is not None else []
+            if not paths:
+                if not mime or mime.hasUrls() or not mime.hasImage():
+                    raise ValueError("请先复制本地文件或截图。")
+                image = mime.imageData()
+                if isinstance(image, QPixmap):
+                    image = image.toImage()
+                if not isinstance(image, QImage) or image.isNull():
+                    raise ValueError("无法读取图片，请重新截图。")
+                if image.width() * image.height() > 90_000_000:
+                    raise ValueError("截图过大，请缩小后重试。")
+                if starting:
+                    created = Workspace()
+                work = created or self.work
+                image_file = work.root / "剪贴板.png"
+                n = 1
+                while image_file.exists():
+                    n += 1
+                    image_file = work.root / f"剪贴板 {n}.png"
+                if not image.save(str(image_file), "PNG"):
+                    raise ValueError("未能准备截图，请检查磁盘空间。")
+                paths = [image_file]
+                tool = tool or "text"
+            if starting:
+                self.start(paths, tool or auto_tool(paths), quick, workspace=created)
+            else:
+                self.append_files(paths)
+        except (OSError, ValueError) as exc:
+            message = str(exc)
+            if quick:
+                self.tray.showMessage("File Toolkit", message)
+            elif self.files:
+                self.set_status(message)
+            else:
+                self.hint.setText(message)
+        finally:
+            if created and self.work is not created:
+                created.close()
+
     def choose(self):
         mask = "文档和图片 (" + " ".join("*." + t for t in sorted(TYPES)) + ")"
         paths, _ = QFileDialog.getOpenFileNames(self, "选择文件", "", mask)
@@ -913,7 +977,7 @@ class Toolkit(QWidget):
             and QApplication.activeModalWidget() is None
         )
 
-    def start(self, files, tool, quick=False):
+    def start(self, files, tool, quick=False, workspace=None):
         if not self.can_start():
             return
         try:
@@ -930,7 +994,7 @@ class Toolkit(QWidget):
         # or reuse its destination. Explicit "添加" still extends that job.
         if self.saved is not None:
             self.home()
-        self.work = Workspace()
+        self.work = workspace or Workspace()
         self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
         self.work.file_progress = self.converting.emit
@@ -1592,9 +1656,19 @@ class Toolkit(QWidget):
                 )
         self.controls()
 
+    def original_folder(self):
+        if self.work:
+            for path in self.files:
+                if not path.is_relative_to(self.work.root):
+                    return path.parent
+        return None
+
     def destination(self, i):
         if not self.files or self.job:
             return
+        original = self.original_folder()
+        if i == 0 and original is None:
+            i = 2
         if i == 3:
             parent = self.card if self.quick else self
             chosen = QFileDialog.getExistingDirectory(
@@ -1605,7 +1679,7 @@ class Toolkit(QWidget):
         else:
             self.place = i
             if i == 0:
-                self.directory = self.files[0].parent
+                self.directory = original
             else:
                 kind = (
                     QStandardPaths.DesktopLocation
@@ -1616,7 +1690,9 @@ class Toolkit(QWidget):
                 if value:
                     self.directory = Path(value)
                 else:
-                    self.place, self.directory = 0, self.files[0].parent
+                    self.place, self.directory = (
+                        (0, original) if original else (3, Path.home())
+                    )
         self.save.refresh()
         self.card.save.refresh()
 

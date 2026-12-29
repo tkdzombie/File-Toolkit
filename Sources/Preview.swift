@@ -310,6 +310,11 @@ struct PreviewArea: View {
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if currentZoom == 1, (proof?.total ?? desk.pages.count) > 1 {
+                        PreviewScrollArea(desk: desk).allowsHitTesting(false)
+                    }
+                }
             }
             HStack(spacing: 5) {
                 if desk.selectedText != nil {

@@ -376,6 +376,11 @@ struct WheelCard: View {
                                 Image(nsImage: image).resizable().scaledToFit()
                                     .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
                             }.frame(maxWidth: .infinity, maxHeight: .infinity).padding([.horizontal, .top], 12)
+                                .background {
+                                    if page.total > 1 {
+                                        PreviewScrollArea(desk: work).allowsHitTesting(false)
+                                    }
+                                }
                             HStack(spacing: 10) {
                                 IconButton("chevron.left", "上一页") { work.turnPreview(by: -1) }
                                     .disabled(page.number == 0)

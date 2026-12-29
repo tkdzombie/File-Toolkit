@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum NavigationTests {
     @MainActor static func run() async throws {
@@ -25,13 +25,36 @@ enum NavigationTests {
         try expect(desk.zoom == 12,"拒绝无效倍率")
         desk.zoomBy(0.001)
         try expect(desk.zoom==1,"恢复适应尺寸")
+        var gesture = PreviewScroll()
+        func wheel(_ y: CGFloat, x: CGFloat = 0, precise: Bool = false,
+                   phase: NSEvent.Phase = [], momentum: Bool = false, time: TimeInterval = 1) -> Bool {
+            gesture.apply(to: desk, x: x, y: y, precise: precise, phase: phase,
+                          momentum: momentum, time: time)
+        }
+        try expect(wheel(1) && desk.index == 11, "整页预览时滚轮向上翻一页")
+        try expect(!wheel(1, x:5) && desk.index == 11, "横向滚动不翻页")
+        desk.zoomBy(2)
+        try expect(!wheel(-1) && desk.index == 11, "放大时让出滚动事件")
+        desk.zoomBy(0.5)
+        _ = wheel(8, precise:true, phase:.began)
+        try expect(desk.index == 11, "手指轻微晃动不翻页")
+        _ = wheel(36, precise:true, phase:.changed)
+        _ = wheel(42, precise:true, phase:.changed)
+        _ = wheel(45, precise:true, phase:.ended)
+        _ = wheel(62, precise:true, momentum:true)
+        try expect(desk.index == 10, "单次触控板滑动及惯性只翻一页")
+        _ = wheel(-52, precise:true, phase:.began)
+        try expect(desk.index == 11, "下一次反向滑动立即生效")
         desk.changeTool(.layout)
         desk.options.layout.pattern = .four
         try expect(desk.jumpTo("3") && desk.proofIndex==2 && desk.index == 6,"跳到第三张输出纸")
         try expect(!desk.jumpTo("4") && desk.index==6,"拼版上限不能用原页数")
         desk.turnPreview(by:-1)
         try expect(desk.proofIndex==1 && desk.index==11,"第二张拼版指向原第十二页")
+        _ = wheel(-1)
+        try expect(desk.proofIndex == 2 && desk.index == 6, "按照拼版输出顺序翻页")
         desk.overview = true
+        try expect(!wheel(-1), "总览保留缩略图滚动")
         try expect(desk.jumpTo("1") && desk.index==0 && desk.proofIndex==nil,"总览按源页跳转")
         desk.turnPreview(by:-1)
         try expect(desk.index==0 && desk.options.range==order && desk.history.isEmpty,"跳转不修改导出范围，不生成撤销记录")

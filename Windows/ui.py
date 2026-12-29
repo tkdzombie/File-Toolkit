@@ -1093,6 +1093,8 @@ class Toolkit(QWidget):
         except ValueError as error:
             self.set_status(str(error))
             return
+        if not self.can_change_inputs():
+            return
         self.files.extend(paths)
         self.sync_inputs(len(self.files) - 1)
         self.pages.clear()
@@ -1117,6 +1119,8 @@ class Toolkit(QWidget):
         i = self.inputs.currentRow()
         if self.job or not 0 <= i + delta < len(self.files) or i < 0:
             return
+        if not self.can_change_inputs():
+            return
         self.files[i], self.files[i + delta] = self.files[i + delta], self.files[i]
         self.sync_inputs(i + delta)
         self.changed()
@@ -1127,6 +1131,8 @@ class Toolkit(QWidget):
             return
         if len(self.files) == 1:
             self.request_home()
+            return
+        if not self.can_change_inputs():
             return
         self.files.pop(i)
         self.pages.clear()
@@ -1307,12 +1313,31 @@ class Toolkit(QWidget):
                 self.changed()
 
     def tool_changed(self):
-        self.delivery = Delivery()
-        self.delivery_button.setText("导出选项")
         tool = self.tools.currentData()
         keep_scope = (
-            self.corrections and self.last_tool in EDITABLE and tool in EDITABLE
+            (self.corrections or self.regions)
+            and self.last_tool in EDITABLE
+            and tool in EDITABLE
         )
+        if (
+            self.last_tool
+            and self.last_tool != tool
+            and not self.saved
+            and (
+                self.rotations
+                or (self.regions and not keep_scope)
+                or self.custom_edits()
+            )
+            and not self.confirm_discard(
+                "切换工具？", "切换会清除当前工具的页面调整和填写内容。"
+            )
+        ):
+            self.tools.blockSignals(True)
+            self.tools.setCurrentIndex(self.tools.findData(self.last_tool))
+            self.tools.blockSignals(False)
+            return
+        self.delivery = Delivery()
+        self.delivery_button.setText("导出选项")
         force = (
             self.variant.currentIndex() == 1
             if self.last_tool == "text"
@@ -1947,38 +1972,56 @@ class Toolkit(QWidget):
             self.set_status("正在停止…")
             self.draw(None, "正在停止…")
 
-    def can_leave(self):
-        if not self.files:
-            return True
-        dirty = self.unsaved_proof or (
-            not self.saved
-            and (
-                self.regions
-                or self.rotations
-                or self.more.toPlainText()
-                or self.new_value.text()
-                or self.delivery != Delivery()
-                or (
-                    self.tools.currentData() in {"edit", "sign", "mark"}
-                    and self.value.text()
-                )
+    def custom_edits(self):
+        return bool(
+            self.more.toPlainText()
+            or self.new_value.text()
+            or self.delivery != Delivery()
+            or (
+                self.last_tool in {"edit", "sign", "mark", "protect", "form", "outline"}
+                and self.value.text()
             )
         )
-        if not dirty:
+
+    def can_change_inputs(self):
+        if self.saved or not (self.regions or self.rotations):
             return True
+        return self.confirm_discard(
+            "更改文件列表？",
+            "更改后原有的框选、页序或旋转可能对应错误的页面，需要重新设置。",
+        )
+
+    def can_leave(self):
+        if not self.files or not (
+            self.unsaved_proof
+            or (
+                not self.saved
+                and (self.regions or self.rotations or self.custom_edits())
+            )
+        ):
+            return True
+        return self.confirm_discard(
+            "结束本次编辑？", "还有未导出的修改。结束后将清除本次修改，原文件不受影响。"
+        )
+
+    def confirm_discard(self, title, message):
+        pending = self.timer.isActive()
+        self.timer.stop()
         parent = self.card if self.quick else self
         prompt = QMessageBox(parent)
         prompt.setWindowTitle("File Toolkit")
-        prompt.setText("结束本次编辑？")
-        prompt.setInformativeText(
-            "还有未导出的修改。结束后将清除本次修改，原文件不受影响。"
-        )
+        prompt.setText(title)
+        prompt.setInformativeText(message)
         keep = prompt.addButton("继续编辑", QMessageBox.RejectRole)
         discard = prompt.addButton("放弃修改", QMessageBox.DestructiveRole)
         prompt.setDefaultButton(keep)
         prompt.setEscapeButton(keep)
         prompt.exec()
-        return prompt.clickedButton() is discard
+        allowed = prompt.clickedButton() is discard
+        prompt.deleteLater()
+        if pending and not allowed:
+            self.timer.start(350)
+        return allowed
 
     def request_home(self):
         if self.job == "build":

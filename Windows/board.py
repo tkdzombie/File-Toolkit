@@ -2,7 +2,7 @@
 
 from collections import deque
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -73,8 +73,8 @@ class PageBoard(QListWidget):
                 self.decorate(item)
             self.addItem(item)
         if selected:
-            self.setCurrentRow(selected[0])
-            for i in selected:
+            self.setCurrentRow(selected[0], QItemSelectionModel.ClearAndSelect)
+            for i in selected[1:]:
                 self.item(i).setSelected(True)
         self.blockSignals(False)
         self.state_changed.emit()
@@ -197,8 +197,11 @@ class PageBoard(QListWidget):
 
     def mouseReleaseEvent(self, event):
         slot = self.marked
+        anchor = self.anchor
         self.end_drag()
         if slot is None:
+            if anchor is not None and (item := self.itemAt(anchor)):
+                self.setCurrentRow(self.row(item), QItemSelectionModel.ClearAndSelect)
             return super().mouseReleaseEvent(event)
         if event.button() == Qt.LeftButton and self.viewport().rect().contains(
             event.position().toPoint()

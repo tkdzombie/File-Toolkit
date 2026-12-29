@@ -220,6 +220,30 @@ def check_board(window, files, wait, passed):
     assert [
         p.extract_text().strip() for p in PdfReader(window.product.source).pages
     ] == ["Beta", "Alpha"]
+
+    def keep():
+        dialog = QApplication.activeModalWidget()
+        if dialog:
+            dialog.reject()
+
+    dismiss = QTimer()
+    dismiss.setSingleShot(True)
+    dismiss.timeout.connect(keep)
+    for change in (
+        lambda: window.tools.setCurrentIndex(window.tools.findData("jpg")),
+        lambda: window.shift(1),
+        lambda: window.append_files([files[0]]),
+        window.remove,
+    ):
+        dismiss.start(70)
+        change()
+        dismiss.stop()
+        wait()
+        assert window.tools.currentData() == "merge" and window.files == files
+        assert window.pages.text() == "2,1" and window.rotations == (0, 0)
+    passed(
+        "cancel a tool switch, reorder, addition or removal without losing a page plan"
+    )
     window.home()
     passed(
         "thumbnail drag, undo, redo and keyboard alternatives reorder the real PDF contents"

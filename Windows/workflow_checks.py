@@ -18,6 +18,7 @@ def check_workflow(window, root, wait, passed):
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_copy_preview(window, root, wait, passed)
+    check_page_text_copy(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
     check_save_drop(window, root, wait, passed)
     documents = root / "连续任务"
@@ -332,6 +333,54 @@ def check_copy_race(window, root, wait, passed):
     assert window.saved.is_file()
     window.home()
     passed("a newer clipboard update wins during text and result checks")
+
+
+def check_page_text_copy(window, root, wait, passed):
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    documents = []
+    for value in ("Reference 02", "Invoice 73"):
+        file = root / f"{value}.txt"
+        file.write_text(value, encoding="utf-8")
+        documents.append(file)
+    window.start(documents, "text", True)
+    wait()
+    window.card.preview.forward.click()
+    wait()
+    assert (
+        window.page == 1
+        and "Invoice 73" in window.card.preview.transcript.toPlainText()
+    )
+    for panel in (window.card, window):
+        if panel is window:
+            window.card.details.click()
+            wait()
+        buttons = {
+            b.text(): b for b in panel.findChildren(QPushButton) if b.isVisible()
+        }
+        assert {"复制本页", "复制全文"} <= buttons.keys()
+        for title in ("复制本页", "复制全文"):
+            buttons[title].click()
+            assert window.job == "copy"
+            if QApplication.platformName() != "offscreen":
+                QApplication.clipboard().dataChanged.emit()
+                wait()
+                assert "剪贴板" in window.status.toolTip()
+            else:
+                wait()
+                pasted = QApplication.clipboard().text()
+                assert "Invoice 73" in pasted
+                assert ("Reference 02" in pasted) == (title == "复制全文")
+                QApplication.clipboard().clear()
+            assert window.page == 1 and not window.saved
+    window.home()
+    window.start(documents[:1], "text", True)
+    wait()
+    assert (
+        window.card.copy.text() == "复制文字" and not window.card.copy_page.isVisible()
+    )
+    window.home()
+    passed("copy only the visible transcript or all pages in tray and editor")
 
 
 def check_copy_preview(window, root, wait, passed):

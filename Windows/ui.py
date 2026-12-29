@@ -703,7 +703,11 @@ class Card(QWidget):
         self.refresh.hide()
         self.save = SaveRow(app)
         self.confirm = button("确认导出", app.confirm, "primary")
+        self.copy_page = button("复制本页", lambda: app.copy_text(current_only=True))
+        self.copy_page.hide()
         self.copy = button("复制文字", app.copy_text)
+        for action in (self.copy_page, self.copy):
+            action.setStyleSheet("padding:7px 8px")
         self.share = button("复制文件", app.copy_result)
         self.details = button("详细编辑", app.detail)
         self.close_button = button("×", app.request_home)
@@ -716,7 +720,11 @@ class Card(QWidget):
         box.addWidget(self.refresh)
         box.addWidget(self.output)
         box.addWidget(self.save)
-        box.addLayout(line(self.details, self.copy, self.share, self.confirm))
+        box.addLayout(
+            line(
+                self.details, self.copy_page, self.copy, self.share, self.confirm, gap=6
+            )
+        )
 
     def describe(self, text):
         self.name.setToolTip(text)
@@ -1181,6 +1189,8 @@ class Toolkit(QWidget):
         settings.addWidget(self.pen)
         self.undo = button("撤销框选", self.undo_region)
         self.review = button("校对", self.proofread)
+        self.copy_page = button("复制本页", lambda: self.copy_text(current_only=True))
+        self.copy_page.hide()
         self.copy = button("复制文字", self.copy_text)
         self.undo.hide()
         self.review.hide()
@@ -1203,6 +1213,7 @@ class Toolkit(QWidget):
                 self.save,
                 None,
                 self.undo,
+                self.copy_page,
                 self.copy,
                 self.review,
                 self.delivery_button,
@@ -1746,15 +1757,26 @@ class Toolkit(QWidget):
 
         self.run("copy", image_for_paste)
 
-    def copy_text(self):
+    def copy_text(self, current_only=False):
         product = self.product
         if self.job or not product or not product.proof:
             return
+        index = self.page
+        if current_only and not (
+            0 <= index < len(product.proof) and product.proof[index].strip()
+        ):
+            return
 
         def validated_text():
-            text = "\n\n".join(product.proof)
+            if current_only:
+                text, message = product.proof[index], f"已复制第 {index + 1} 页文字"
+            else:
+                text = "\n\n".join(product.proof)
+                message = "已复制全文" if len(product.proof) > 1 else "已复制文字"
             product.validate()
-            return text
+            if not text.strip():
+                raise ValueError("没有可复制的文字。")
+            return text, message
 
         self.run("copy", validated_text)
 
@@ -2022,9 +2044,22 @@ class Toolkit(QWidget):
         self.copy_previous.setVisible(
             bool(idle and self.corrections and self.preview_key != self.corrected_key)
         )
-        for control in (self.review, self.card.copy, self.copy):
-            control.setVisible(bool(self.product and self.product.proof))
-            control.setEnabled(idle)
+        proof = self.product.proof if self.product else ()
+        multiple = len(proof) > 1 and len(proof) == self.product.count
+        self.review.setVisible(bool(proof))
+        self.review.setEnabled(idle)
+        for panel in (self, self.card):
+            visible = bool(proof) and (panel is self or not self.saved)
+            panel.copy.setVisible(visible)
+            panel.copy.setText("复制全文" if multiple else "复制文字")
+            panel.copy.setEnabled(idle)
+            panel.copy_page.setVisible(visible and multiple)
+            panel.copy_page.setEnabled(
+                idle
+                and multiple
+                and 0 <= self.page < len(proof)
+                and bool(proof[self.page].strip())
+            )
         self.review.setText(
             "校对" if self.tools.currentData() in TEXT - {"searchable"} else "查看文字"
         )
@@ -2035,9 +2070,6 @@ class Toolkit(QWidget):
         self.locate.setEnabled(idle)
         self.variant.setEnabled(idle)
         self.crop.setEnabled(idle)
-        self.card.copy.setVisible(
-            bool(self.product and self.product.proof and not self.saved)
-        )
         for share in (self.share, self.card.share):
             share.setVisible(bool(self.saved and self.receipt))
             share.setEnabled(idle)
@@ -2152,10 +2184,11 @@ class Toolkit(QWidget):
                 QApplication.clipboard().setImage(data)
                 self.set_status("已复制本页图片")
                 self.card.describe("已复制本页图片，可直接粘贴")
-            elif isinstance(data, str):
-                QApplication.clipboard().setText(data)
-                self.set_status("已复制文字")
-                self.card.describe("已复制文字")
+            elif isinstance(data, tuple):
+                text, message = data
+                QApplication.clipboard().setText(text)
+                self.set_status(message)
+                self.card.describe(message)
             else:
                 mime = QMimeData()
                 mime.setUrls([QUrl.fromLocalFile(str(data))])

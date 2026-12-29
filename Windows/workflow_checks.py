@@ -13,6 +13,7 @@ def check_workflow(window, root, wait, passed):
     check_fast_navigation(window, root, wait, passed)
     check_board_loading(window, root, wait, passed)
     check_original_loading(window, root, wait, passed)
+    check_live_edits(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
@@ -269,6 +270,51 @@ def check_copy_race(window, root, wait, passed):
     assert window.saved.is_file()
     window.home()
     passed("a newer clipboard update wins during text and result checks")
+
+
+def check_live_edits(window, root, wait, passed):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+    from reportlab.pdfgen.canvas import Canvas
+
+    doc = root / "填写范围.pdf"
+    pdf = Canvas(str(doc))
+    for page in ("A", "B", "C"):
+        pdf.drawString(30, 700, page)
+        pdf.showPage()
+    pdf.save()
+    window.start([doc], "merge")
+    wait()
+    field = window.pages
+    assert field.isVisible()
+    field.setFocus()
+    field.setText("2")
+    window.prepare()
+    assert window.job == "build" and field.isEnabled(), "typing disabled during preview"
+    for key, char in [(Qt.Key_Comma, ","), (Qt.Key_1, "1")]:
+        QApplication.sendEvent(
+            field, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier, char)
+        )
+    assert field.text() == "2,1" and not window.confirm_button.isEnabled()
+    wait()
+    assert window.product and window.product.count == 2
+    assert [
+        page.extract_text().strip() for page in PdfReader(window.product.source).pages
+    ] == ["B", "A"]
+    assert window.confirm_button.isEnabled() and not window.saved
+    field.setText("3")
+    window.prepare()
+    field.setText("3,2")
+    window.cancel.click()
+    wait()
+    assert not window.product and field.text() == "3,2", (
+        "Stop restarted an obsolete preview"
+    )
+    window.home()
+    passed(
+        "typing during preview preserves the latest page order, disables stale export and respects Stop"
+    )
 
 
 def check_pending_file(window, root, wait, passed):

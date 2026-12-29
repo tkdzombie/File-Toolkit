@@ -1752,13 +1752,29 @@ class Toolkit(QWidget):
                 self.changed()
 
     def changed(self):
-        if self.files and not self.job:
+        if not self.files:
+            return
+        delay = (
+            750
+            if any(
+                field.hasFocus()
+                for field in (self.value, self.new_value, self.more, self.pages)
+            )
+            else 350
+        )
+        if self.job == "build":
+            # Fields stay editable. An old preview must never enable Confirm,
+            # even if its completion is already queued on the GUI thread.
+            if self.work.ocr.cancelled and self.rebuild_at is None:
+                return
+            self.rebuild_at = time.monotonic() + delay / 1000
+            self.work.ocr.cancelled = True
+            self.set_status("正在更新预览…")
+        elif not self.job:
             self.draft = None
             self.product = self.saved = None
             self.controls()
-            self.timer.start(
-                800 if self.value.hasFocus() or self.more.hasFocus() else 350
-            )
+            self.timer.start(delay)
 
     def prepare(self):
         if self.job or not self.files:
@@ -1766,10 +1782,10 @@ class Toolkit(QWidget):
         self.refresh.hide()
         self.card.refresh.hide()
         self.discard_after_stop = False
+        self.rebuild_at = None
         self.work.ocr.cancelled = False
         self.timer.stop()
         current = self.page
-        self.page = 0
         self.preview_key = None
         self.product = self.saved = self.draft = None
         tool = self.tools.currentData()
@@ -1796,6 +1812,7 @@ class Toolkit(QWidget):
         draft, draft_key = self.corrections, self.corrected_key
 
         def build():
+            work.checkpoint()
             issue = ""
             versions = tuple(Revision.read(f) for f in files)
             key = proof_key(versions, options)
@@ -1816,6 +1833,7 @@ class Toolkit(QWidget):
                     raise
                 issue = str(exc)
                 product = work.build(files, Options("pdf", options.pages))
+            work.checkpoint()
             product = replace(product, originals=versions)
             product.validate()
             index = min(current, product.count - 1)
@@ -1907,20 +1925,16 @@ class Toolkit(QWidget):
 
     def controls(self):
         idle = not self.job
+        building = self.job == "build"
         self.card.heading.setEnabled(idle and not self.saved and not self.regions)
         for preview in (self.preview, self.card.preview):
             preview.jump.setReadOnly(not idle)
         self.arrange.setEnabled(idle and bool(self.product))
         self.delivery_button.setEnabled(idle)
         self.pen.setEnabled(idle)
-        for control in (
-            self.value,
-            self.new_value,
-            self.browse,
-            self.more,
-            self.force,
-            self.undo,
-        ):
+        for control in (self.value, self.new_value, self.more, self.pages):
+            control.setEnabled(idle or building)
+        for control in (self.browse, self.force, self.undo):
             control.setEnabled(idle)
         self.undo.setVisible(bool(self.regions))
         self.copy_previous.setVisible(
@@ -1938,7 +1952,6 @@ class Toolkit(QWidget):
         self.tools.setEnabled(idle)
         self.locate.setEnabled(idle)
         self.variant.setEnabled(idle)
-        self.pages.setEnabled(idle)
         self.crop.setEnabled(idle)
         self.card.copy.setVisible(
             bool(self.product and self.product.proof and not self.saved)
@@ -1951,7 +1964,6 @@ class Toolkit(QWidget):
                 if self.saved and self.product.source.is_dir()
                 else "复制文件"
             )
-        building = self.job == "build"
         self.card.close_button.setEnabled(idle or building)
         self.card.close_button.setToolTip("停止处理" if building else "取消预览")
         self.cancel.setVisible(building)
@@ -2023,6 +2035,12 @@ class Toolkit(QWidget):
             self.work.ocr.cancelled = False
             if self.discard_after_stop:
                 self.home()
+            elif self.rebuild_at is not None:
+                self.timer.start(
+                    max(0, round((self.rebuild_at - time.monotonic()) * 1000))
+                )
+                self.rebuild_at = None
+                self.controls()
             else:
                 self.stale_preview("已停止，调整设置或刷新预览即可继续。")
                 self.controls()
@@ -2241,6 +2259,7 @@ class Toolkit(QWidget):
     def stop_preview(self, discard=False):
         if self.job == "build":
             self.discard_after_stop = discard
+            self.rebuild_at = None
             self.work.ocr.cancelled = True
             self.cancel.setEnabled(False)
             self.set_status("正在停止…")

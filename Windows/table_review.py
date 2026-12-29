@@ -3,7 +3,6 @@
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox,
     QApplication,
     QDialog,
     QLabel,
@@ -12,6 +11,7 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 
+from artwork import Picker
 from recognition import cell_rows, safe_cell
 
 
@@ -217,7 +217,7 @@ def review_table(app):
     dialog.resize(1000, 585)
     dialog.setMinimumSize(690, 400)
     box = column(dialog)
-    picker = QComboBox()
+    picker = Picker()
     picker.setAccessibleName("校对页面")
     picker.addItems([f"第 {i + 1} 页" for i in range(len(tables))])
     picker.setCurrentIndex(min(app.page, len(tables) - 1))

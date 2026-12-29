@@ -28,11 +28,9 @@ from PySide6.QtGui import (
     QShortcut,
     QKeySequence,
 )
-from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -69,6 +67,7 @@ from engine import (
     output_name,
     publish,
 )
+from artwork import symbol, DocumentStack, Picker
 from board import arrange
 from catalog import pinned_tools, search_tools
 from delivery import finish, Delivery, ELIGIBLE
@@ -105,11 +104,16 @@ QPushButton#primary:disabled {background:#afb2da;}
 QPushButton#tile {background:white; border:1px solid #e4e6f0; padding:10px 12px;
                    border-radius:12px; text-align:left; font-weight:600;}
 QPushButton#tile:hover, QPushButton#tile[over="true"] {background:#f4f4ff; border-color:#8587ea;}
-QFrame#hero {border:1px dashed #b3b7eb; border-radius:16px; background:#f6f7ff;}
+QFrame#hero {border:1px dashed #adb2f6; border-radius:16px; background:#f1f3ff;}
 QFrame#hero[over="true"] {background:#e7e9ff; border-color:#5254d3;}
 QFrame#canvas {background:#eef0f7; border-radius:13px;}
 QPlainTextEdit, QLineEdit, QSpinBox, QListWidget, QComboBox {border:1px solid #dfe1ed;
     border-radius:7px; background:#fff; padding:6px; selection-background-color:#5356d7; }
+QComboBox::drop-down { border:none; width:22px; }
+QComboBox:hover, QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus {border-color:#8587ea;}
+QPushButton:focus, QPushButton#tile:focus {border:1px solid #8587ea;}
+QPushButton#category {background:transparent; color:#616981; padding:6px 10px; }
+QPushButton#category:checked, QPushButton#category:hover {background:#ebeaff; color:#494ac8;}
 QListWidget::item {padding:5px; border-radius:5px;}
 QListWidget::item:selected {background:#e6e7ff; color:#37399d;}
 QToolTip, QMenu, QComboBox QAbstractItemView {background:white; color:#242843;}
@@ -117,86 +121,6 @@ QMenu::item {padding:7px 18px;}
 QMenu::item:selected {background:#edefff;}
 QCheckBox {font-size:13px; color:#5c617b;}
 """
-
-PATHS = [
-    "M5 3h9l5 5v13H5z M14 3v6h5 M9 15h6 M12 12v6",
-    "M8 3h12v14H8z M4 7v14h12 M11 8h6 M11 12h4",
-    "M6 3v15h15 M3 6h15v15 M13 11l7-7",
-    "M3 4h18v6H3z M3 14h18v6H3z",
-    "M3 4h6v16H3z M15 4h6v16h-6z M12 3v3 M12 10v4 M12 18v3",
-    "M4 10a8 8 0 1 1 1 7 M4 4v6h6 M9 10h6v6H9z",
-    "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
-    "M4 4l6 6 M5 10h5V5 M20 20l-6-6 M14 19v-5h5 M4 17v3h3 M17 4h3v3",
-    "M3 4h18v16H3z M4 17l5-5 4 4 3-3 5 5 M15 8h1",
-    "M4 5h16v14H4z M5 18l6-7 4 5 2-2 3 4 M15 9h1",
-    "M6 3h12v18H6z M9 8l3-3 3 3 M9 16l3 3 3-3 M12 6v12",
-    "M4 8V4h16v4 M12 5v15 M8 20h8",
-    "M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M12 3v18 M15 5v14 M18 8v8",
-    "M5 3h10v7 M5 3v18h10v-7 M10 12h11 M18 9l3 3-3 3",
-    "M7 20V4 M3 8l4-4 4 4 M17 4v16 M13 16l4 4 4-4",
-    "M4 7h16 M6 7l1 14h10l1-14 M9 7V4h6v3 M10 11v6 M14 11v6",
-]
-COLORS = [
-    "#d74752",
-    "#5355ce",
-    "#df762b",
-    "#118c84",
-    "#5770de",
-    "#9756cf",
-    "#087f72",
-    "#d65454",
-    "#21815f",
-    "#437aca",
-    "#9b52bd",
-    "#5256bf",
-    "#717995",
-    "#266ccb",
-    "#d06a27",
-    "#20836f",
-]
-
-
-def symbol(i):
-    key = list(TOOLS)[i]
-    color, path = {
-        "photo": ("#168b7b", PATHS[8]),
-        "docx": ("#2865d2", "M5 3h10l4 4v14H5z M8 10l2 7 2-5 2 5 2-7"),
-        "xlsx": ("#138454", "M4 4h16v16H4z M4 9h16 M4 14h16 M10 9v11"),
-        "pptx": ("#d75530", "M3 4h18v13H3z M12 17v4 M8 21h8 M10 8l5 3-5 3z"),
-        "searchable": (
-            "#7751cd",
-            "M16 19v2H4V3h11l4 4v4 M15 8V3 M18 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 17l5 5",
-        ),
-        "scan": (
-            "#078684",
-            "M4 9V4h5 M15 4h5v5 M4 15v5h5 M15 20h5v-5 M4 12h16 M9 8h6 M9 16h6",
-        ),
-        "text": (
-            "#5355ce",
-            "M3 8V3h5 M16 3h5v5 M3 16v5h5 M16 21h5v-5 M8 9V7h8v2 M12 7v10 M10 17h4",
-        ),
-        "mark": ("#347ade", "M12 3Q5 12 5 15a7 7 0 0 0 14 0Q19 12 12 3z M9 15q0 3 3 3"),
-        "protect": ("#b87520", "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"),
-        "resize": (
-            "#388a59",
-            "M5 9V4h5 M14 4h6v6 M4 14v6h6 M14 20h6v-6 M4 20l6-6 M20 4l-6 6",
-        ),
-        "codes": (
-            "#3d67b1",
-            "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14v3h3v3h3v-6",
-        ),
-        "redact": ("#424771", "M5 4h14v16H5z M8 8h8 M4 11h16v4H4z"),
-    }.get(key, (COLORS[i % len(COLORS)], PATHS[i % len(PATHS)]))
-    xml = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
-    <rect width="36" height="36" rx="10" fill="{color}" fill-opacity=".10"/>
-    <path transform="translate(6 6)" d="{path}" fill="none" stroke="{color}"
-          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'''
-    pix = QPixmap(108, 108)
-    pix.fill(Qt.transparent)
-    painter = QPainter(pix)
-    QSvgRenderer(xml.encode()).render(painter)
-    painter.end()
-    return QIcon(pix)
 
 
 def button(text, action, style=""):
@@ -239,8 +163,8 @@ def tint(widget, over):
 
 
 class Tile(QPushButton):
-    def __init__(self, tool, index, app):
-        super().__init__(symbol(index), "  " + TOOLS[tool])
+    def __init__(self, tool, app):
+        super().__init__(symbol(tool), "  " + TOOLS[tool])
         self.setIconSize(QSize(35, 35))
         self.setMinimumHeight(62)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -605,7 +529,7 @@ class SaveRow(QWidget):
 
 
 def batch_mode(app):
-    selector = QComboBox()
+    selector = Picker()
     selector.setAccessibleName("PDF 输出方式")
     selector.addItems(["合并为一份 PDF", "每个文件单独转 PDF"])
     selector.activated.connect(app.choose_batch)
@@ -645,6 +569,10 @@ class Card(QWidget):
         box.addWidget(self.output)
         box.addWidget(self.save)
         box.addLayout(line(self.details, self.copy, self.share, self.confirm))
+
+    def describe(self, text):
+        self.name.setToolTip(text)
+        self.name.setText(self.name.fontMetrics().elidedText(text, Qt.ElideMiddle, 350))
 
     def present(self):
         screen = (
@@ -755,7 +683,7 @@ class Toolkit(QWidget):
         box = column(home, 26, 16)
         logo = label("")
         logo.setPixmap(QApplication.windowIcon().pixmap(36, 36))
-        self.wheel_mode = QComboBox()
+        self.wheel_mode = Picker()
         self.wheel_mode.setAccessibleName("资源管理器快捷盘")
         self.wheel_mode.addItem("原地按住半秒再拖", "hold")
         self.wheel_mode.addItem("仅按 Alt 拖动", "alt")
@@ -775,19 +703,28 @@ class Toolkit(QWidget):
         )
         self.hero = QFrame()
         self.hero.setObjectName("hero")
-        self.hero.setMinimumHeight(124)
+        self.hero.setMinimumHeight(136)
         box.addWidget(self.hero)
-        hero = column(self.hero, 16, 10)
+        hero = QHBoxLayout(self.hero)
+        hero.setContentsMargins(36, 4, 36, 4)
+        intro = QVBoxLayout()
+        intro.setSpacing(10)
         heading = label("拖入文件", "title")
         heading.setStyleSheet("font-size:25px")
-        hero.addLayout(
-            line(None, heading, button("选择文件", self.pick, "primary"), None, gap=18)
+        intro.addStretch()
+        intro.addWidget(heading)
+        self.hint = label("也可直接拖到下方工具", "small")
+        self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.hint.setWordWrap(True)
+        choose = button("选择文件   Ctrl+O", self.pick, "primary")
+        choose.setFixedWidth(158)
+        intro.addLayout(line(choose, self.hint, gap=16))
+        intro.addStretch()
+        hero.addLayout(intro, 1)
+        hero.addWidget(DocumentStack())
+        self.hero.setToolTip(
+            "支持 PDF、图片、SVG、Word、Excel 和 PowerPoint 等本地文件"
         )
-        self.hint = label(
-            "PDF、图片、SVG、Word、Excel、PPT   ·   也可以直接拖到下方工具", "small"
-        )
-        self.hint.setAlignment(Qt.AlignCenter)
-        hero.addWidget(self.hint)
         self.categories = {}
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索工具  Ctrl+K")
@@ -796,9 +733,8 @@ class Toolkit(QWidget):
         row = line()
         row.setSpacing(3)
         for title in GROUPS:
-            tab = button(title, partial(self.category, title))
+            tab = button(title, partial(self.category, title), "category")
             tab.setCheckable(True)
-            tab.setStyleSheet("padding:6px 10px;")
             row.addWidget(tab)
             self.categories[title] = tab
         row.addStretch()
@@ -823,7 +759,7 @@ class Toolkit(QWidget):
         self.grid = QGridLayout()
         self.grid.setSpacing(10)
         self.pinned = pinned_tools(self.preferences)
-        self.tiles = {key: Tile(key, i, self) for i, key in enumerate(TOOLS)}
+        self.tiles = {key: Tile(key, self) for key in TOOLS}
         self.empty = label("找不到工具，试试 PDF、文字或 OCR", "small")
         self.empty.setAlignment(Qt.AlignCenter)
         box.addWidget(self.empty)
@@ -918,9 +854,9 @@ class Toolkit(QWidget):
         left.setFixedWidth(284)
         body.addWidget(left)
         settings = column(left, 0, 9)
-        self.tools = QComboBox()
-        for i, (key, text) in enumerate(TOOLS.items()):
-            self.tools.addItem(symbol(i), text, key)
+        self.tools = Picker()
+        for key, text in TOOLS.items():
+            self.tools.addItem(symbol(key), text, key)
         settings.addWidget(self.tools)
         self.inputs = QListWidget()
         self.inputs.setMinimumHeight(90)
@@ -944,7 +880,7 @@ class Toolkit(QWidget):
         self.arrange.setStyleSheet("padding:3px 8px;font-size:12px;")
         settings.addLayout(line(self.page_title, None, self.arrange))
         settings.addWidget(self.pages)
-        self.variant = QComboBox()
+        self.variant = Picker()
         settings.addWidget(self.variant)
         self.crop = QWidget()
         group = column(self.crop, 0, 5)
@@ -1195,6 +1131,7 @@ class Toolkit(QWidget):
                 return
             self.home()
         self.work = workspace or Workspace()
+        self.hint.setText("也可直接拖到下方工具")
         self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
         self.work.file_progress = self.converting.emit
@@ -1213,17 +1150,17 @@ class Toolkit(QWidget):
         if quick:
             self.hide()
             self.card.heading.setText(TOOLS[tool])
-            name = files[0].name
-            if len(files) > 1:
-                name += f" 等 {len(files)} 份文件"
-            self.card.name.setText(
-                self.card.name.fontMetrics().elidedText(name, Qt.ElideMiddle, 350)
-            )
+            self.card.describe(self.input_title())
             self.card.present()
         else:
             self.stack.setCurrentIndex(1)
             self.show()
         self.prepare()
+
+    def input_title(self):
+        if len(self.files) == 1:
+            return self.files[0].name
+        return f"{self.files[0].name} 等 {len(self.files)} 份文件"
 
     def configure_delivery(self):
         dialog = QDialog(self)
@@ -1524,7 +1461,7 @@ class Toolkit(QWidget):
         box = column(dialog)
         pages = list(self.product.proof)
         editable = self.preview_key is not None
-        pick = QComboBox()
+        pick = Picker()
         pick.addItems([f"第 {n + 1} 页" for n in range(len(pages))])
         edit = QPlainTextEdit()
         edit.setReadOnly(not editable)
@@ -1851,18 +1788,13 @@ class Toolkit(QWidget):
                 self.page, image = data
             self.draw(image)
             if self.product:
-                title = self.product.name
+                title = self.input_title()
                 if self.product.documents:
                     n, name, page, count = self.product.document(self.page)
                     title = f"{n + 1}/{len(self.product.documents)}  {name}  ·  第 {page + 1}/{count} 页"
                     self.note.setText("分别保存到新文件夹，遇重名自动编号。")
                 if self.quick:
-                    self.card.name.setText(
-                        self.card.name.fontMetrics().elidedText(
-                            title, Qt.ElideMiddle, 350
-                        )
-                    )
-                    self.card.name.setToolTip(title)
+                    self.card.describe(title)
                 self.set_status(
                     ("已导出  " + self.saved.name)
                     if self.saved

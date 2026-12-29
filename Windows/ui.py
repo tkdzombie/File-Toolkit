@@ -565,7 +565,11 @@ class SaveRow(QWidget):
 
     def refresh(self):
         app = self.app
-        self.buttons[0].setEnabled(app.original_folder() is not None)
+        original = app.original_folder()
+        self.buttons[0].setEnabled(original is not None)
+        self.buttons[0].setToolTip(
+            str(original) if original is not None else "截图没有原文件夹，请选择其他位置"
+        )
         for i, b in enumerate(self.buttons):
             b.setChecked(i == app.place)
         text = app.directory.name if app.place == 3 else "其他…"
@@ -1084,6 +1088,9 @@ class Toolkit(QWidget):
         self.inputs.setCurrentRow(index)
         if self.place == 0:
             self.destination(0)
+        else:
+            self.save.refresh()
+            self.card.save.refresh()
         self.update_fields()
 
     def shift(self, delta):

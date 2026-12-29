@@ -38,6 +38,7 @@ def check_workflow(window, root, wait, passed):
     assert window.saved and window.saved.parent == out
     assert page_image(window.saved).getpixel((8, 8))[2] > 220
     window.home()
+    check_mixed_input(window, file, wait, passed)
     passed(
         "replaced original blocks export, refresh retains destination and shows the latest pixels"
     )
@@ -144,6 +145,40 @@ def check_workflow(window, root, wait, passed):
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
     check_zoom_crop(window, duplicate, wait, passed)
+
+
+def check_mixed_input(window, file, wait, passed):
+    from PySide6.QtCore import QMimeData
+    from PySide6.QtGui import QImage
+
+    clip = QMimeData()
+    clip.setImageData(QImage(str(file)))
+    window.paste_input(clip, "pdf")
+    wait()
+    assert window.product and not window.save.buttons[0].isEnabled()
+    temporary = window.files[0]
+    original_destination = window.directory
+    window.append_files([file])
+    wait()
+    assert window.directory == original_destination
+    assert (
+        window.save.buttons[0].isEnabled() and window.card.save.buttons[0].isEnabled()
+    )
+    window.save.buttons[0].click()
+    assert window.directory == file.parent
+    window.inputs.setCurrentRow(1)
+    window.remove()
+    wait()
+    assert (
+        not window.save.buttons[0].isEnabled()
+        and window.directory == original_destination
+    )
+    assert window.files == [temporary] and temporary.is_file()
+    window.home()
+    assert not temporary.exists() and file.exists()
+    passed(
+        "mixing screenshots with originals updates the folder choices without moving existing files"
+    )
 
 
 def check_zoom_crop(window, file, wait, passed):

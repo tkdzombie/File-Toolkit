@@ -17,6 +17,8 @@ const wheelTab = choices.find(choice => choice.dataset.image === 'wheel');
 const testLink = document.querySelector('.try-wheel');
 let current = 6;
 let drag = null;
+let highlighted;
+let dragging = false;
 
 // A real desktop drop must not navigate the browser away from the example.
 panelDropGuard();
@@ -37,11 +39,14 @@ function panelDropGuard() {
 }
 
 function highlight(index) {
+  if (highlighted === index && dragging === (drag !== null)) return;
+  highlighted = index;
+  dragging = drag !== null;
   dial.style.setProperty('--mark', (index * 45 - 22.5) + 'deg');
   dial.style.setProperty('--selection', index < 0 ? 'transparent' : '#524bdc');
   tools.forEach((item, i) => item.classList.toggle('aim', index === i));
-  hub.textContent = drag !== null && index >= 0 ? tools[index].dataset.tool : '示例 PDF';
-  hint.textContent = drag === null ? '向外拖动' : index < 0 ? '松开取消' : '松开预览';
+  hub.textContent = dragging && index >= 0 ? tools[index].dataset.tool : '示例 PDF';
+  hint.textContent = !dragging ? '向外拖动' : index < 0 ? '松开取消' : '松开预览';
 }
 
 function showSample(index) {
@@ -84,6 +89,17 @@ function endDrag(event) {
   if (index < 0) highlight(current);
   else showSample(index);
 }
+function cancelDrag() {
+  if (drag === null) return;
+  const pointer = drag;
+  drag = null;
+  if (dial.hasPointerCapture(pointer)) dial.releasePointerCapture(pointer);
+  highlight(current);
+}
+window.addEventListener('blur', cancelDrag);
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') cancelDrag();
+});
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) dial.addEventListener(type, endDrag);
 tools.forEach((button, i) => {
   const radians = i * Math.PI / 4;

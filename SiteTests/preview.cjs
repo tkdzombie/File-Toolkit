@@ -36,6 +36,18 @@ async function preview(page, dark) {
     await page.mouse.move(cx + box.width * .35 * Math.sin(angle),
                           cy - box.height * .35 * Math.cos(angle), { steps: 3 });
     assert.equal(await dial.locator('.hub span').textContent(), '松开预览');
+    if (index === 2) {
+      const observed = await dial.evaluateHandle(element => {
+        let count = 0;
+        const observer = new MutationObserver(changes => { count += changes.length; });
+        observer.observe(element, { subtree: true, attributes: true, childList: true, characterData: true });
+        return () => { observer.disconnect(); return count; };
+      });
+      await page.mouse.move(cx + .31 * box.width, cy, { steps: 8 });
+      const updates = await observed.evaluate(finish => finish());
+      await observed.dispose();
+      assert.equal(updates, 0, 'same sector drag should leave labels and styles unchanged');
+    }
     await page.mouse.up();
     assert.equal(await active.getAttribute('data-tool'), title);
     const url = await page.locator('.sample img').evaluate(async image => {
@@ -48,6 +60,13 @@ async function preview(page, dark) {
   await page.mouse.down();
   await page.mouse.move(cx + .3 * box.width, cy);
   await page.mouse.move(cx, cy);
+  await page.mouse.up();
+  assert.equal(await active.getAttribute('data-tool'), tools[7]);
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + .3 * box.width, cy);
+  await page.keyboard.press('Escape');
+  assert.equal(await dial.locator('.hub span').textContent(), '向外拖动');
   await page.mouse.up();
   assert.equal(await active.getAttribute('data-tool'), tools[7]);
   await active.press('ArrowRight');

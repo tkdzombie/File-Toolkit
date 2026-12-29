@@ -58,6 +58,25 @@ def check_workflow(window, root, wait, passed):
     window.refresh.click()
     wait()
     assert window.product and window.product.count == 2 and window.directory == out
+    preview = window.preview
+    original = preview.picture.size()
+    for _ in range(2):
+        preview.plus.click()
+    wait()
+    assert preview.picture.width() > original.width()
+    assert preview.scroll.verticalScrollBar().maximum() > 0
+    preview.jump.setText("2")
+    preview.jump.returnPressed.emit()
+    wait()
+    assert window.page == 1 and preview.picture.width() > original.width()
+    preview.jump.setText("20")
+    preview.jump.returnPressed.emit()
+    wait()
+    assert window.page == 1 and preview.jump.text() == "2"
+    preview.fit_button.click()
+    wait()
+    assert preview.picture.size() == original and not window.saved
+    passed("zoom, jump, invalid jump and fit keep the same unsaved preview")
     window.home()
     passed("batch stop and resume retains the source list and destination")
     window.start(files, auto_tool(files), True)
@@ -95,7 +114,9 @@ def check_workflow(window, root, wait, passed):
     assert window.product.count == 2 and window.product.source.is_file()
     window.directory = out
     window.card.output.field.setText("发给客户 · 定稿")
+    window.card.preview.plus.click()
     window.card.details.click()
+    assert window.preview.step == window.card.preview.step == 1
     assert window.output.field.text() == "发给客户 · 定稿"
     expected = out / "发给客户 · 定稿.pdf"
     expected.write_text("preserve", encoding="utf-8")
@@ -111,6 +132,9 @@ def check_workflow(window, root, wait, passed):
     assert expected.read_text(encoding="utf-8") == "preserve"
     assert len(PdfReader(window.saved).pages) == 2
     assert window.share.isVisible() and window.receipt.reference() == window.saved
+    source = window.saved
+    duplicate = documents / "裁剪稿.pdf"
+    duplicate.write_bytes(source.read_bytes())
     window.saved.write_bytes(b"new edition")
     window.share.click()
     wait()
@@ -119,6 +143,44 @@ def check_workflow(window, root, wait, passed):
     passed(
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
+    check_zoom_crop(window, duplicate, wait, passed)
+
+
+def check_zoom_crop(window, file, wait, passed):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    window.start([file], "crop")
+    wait()
+    preview = window.preview
+    assert preview.step == 0
+    preview.plus.click()
+    preview.plus.click()
+    wait()
+    picture = preview.picture
+    for action, x, y in (
+        (QEvent.MouseButtonPress, 0.25, 0.32),
+        (QEvent.MouseButtonRelease, 0.75, 0.66),
+    ):
+        point = QPointF(int(picture.width() * x), int(picture.height() * y))
+        QApplication.sendEvent(
+            picture,
+            QMouseEvent(
+                action, point, point, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier
+            ),
+        )
+    wait()
+    assert window.product and window.regions
+    original = PdfReader(file).pages[0]
+    page = PdfReader(window.product.source).pages[0]
+    # Initial crop trims 5% at each edge. The next crop measures the visible page.
+    assert abs(float(page.cropbox.width) / float(original.mediabox.width) - 0.45) < 0.01
+    assert (
+        abs(float(page.cropbox.height) / float(original.mediabox.height) - 0.306) < 0.01
+    )
+    window.home()
+    passed("zoomed drag selects an exact crop and new tasks return to whole page")
 
 
 def check_table_review(window, files, out, wait, passed):

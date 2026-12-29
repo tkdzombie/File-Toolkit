@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -289,6 +290,16 @@ class CanvasLabel(QLabel):
         self.band = QRubberBand(QRubberBand.Rectangle, self)
         self.setTextFormat(Qt.PlainText)
 
+    def paintEvent(self, event):
+        # Draw just the visible part. A cached four-times full-screen pixmap
+        # would consume hundreds of megabytes on high-DPI displays.
+        if not self.pixmap():
+            return super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawPixmap(self.rect(), self.pixmap())
+        painter.end()
+
     def mousePressEvent(self, event):
         if (
             self.app.job
@@ -297,8 +308,7 @@ class CanvasLabel(QLabel):
             or event.button() != Qt.LeftButton
         ):
             return
-        view = QRect(self.pixmap().rect())
-        view.moveCenter(self.rect().center())
+        view = self.rect()
         pos = event.position().toPoint()
         if view.contains(pos):
             self.anchor = pos
@@ -335,21 +345,76 @@ class CanvasLabel(QLabel):
         )
 
 
+class PageScroll(QScrollArea):
+    def __init__(self, preview):
+        super().__init__()
+        self.preview = preview
+        self.setFrameShape(QFrame.NoFrame)
+        self.setAlignment(Qt.AlignCenter)
+        self.setStyleSheet("QScrollArea {background:transparent; border:0;}")
+        self.viewport().setAutoFillBackground(False)
+        self.setMinimumHeight(38)
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.ControlModifier and event.angleDelta().y():
+            self.preview.zoom(1 if event.angleDelta().y() > 0 else -1)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.preview.fit)
+
+
 class Preview(QFrame):
+    scales = (1, 1.5, 2, 3, 4)
+
     def __init__(self, app):
         super().__init__()
+        self.app = app
+        self.step = 0
+        self.index = -1
+        self.pixmap = None
         self.setObjectName("canvas")
         self.picture = CanvasLabel(app)
         self.picture.setAlignment(Qt.AlignCenter)
         self.picture.setWordWrap(True)
-        self.picture.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.scroll = PageScroll(self)
+        self.scroll.setWidget(self.picture)
+        self.picture.setAutoFillBackground(False)
         self.back = button("‹", lambda: app.turn(-1))
         self.forward = button("›", lambda: app.turn(1))
-        self.back.setAccessibleName("上一页")
-        self.forward.setAccessibleName("下一页")
+        self.jump = QLineEdit()
+        self.jump.setFixedWidth(42)
+        self.jump.setAlignment(Qt.AlignCenter)
+        self.jump.setMaxLength(6)
+        self.jump.setStyleSheet("padding:3px; font-size:13px;")
+        self.jump.setAccessibleName("跳转页码")
+        self.jump.setToolTip("输入页码后按回车  ·  Ctrl+G")
+        self.jump.returnPressed.connect(self.go)
+        self.jump.editingFinished.connect(self.restore_number)
         self.number = label("", "small")
+        self.minus = button("−", lambda: self.zoom(-1))
+        self.plus = button("+", lambda: self.zoom(1))
+        self.fit_button = button("适应", lambda: self.zoom(-self.step))
+        for item, name, key in (
+            (self.back, "上一页", "PgUp"),
+            (self.forward, "下一页", "PgDown"),
+            (self.minus, "缩小", "Ctrl+-"),
+            (self.plus, "放大", "Ctrl++"),
+            (self.fit_button, "整页预览", "Ctrl+0"),
+        ):
+            item.setAccessibleName(name)
+            item.setToolTip(f"{name}  ·  {key}")
+            item.setStyleSheet("padding:3px 5px; font-size:13px;")
+            item.setFixedWidth(50 if item is self.fit_button else 28)
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(item.click)
+        QShortcut(QKeySequence("Ctrl+="), self).activated.connect(self.plus.click)
+        QShortcut(QKeySequence("Ctrl+G"), self).activated.connect(self.focus_page)
         box = column(self, 12, 8)
-        box.addWidget(self.picture, 1)
+        box.addWidget(self.scroll, 1)
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setStyleSheet(
@@ -359,28 +424,97 @@ class Preview(QFrame):
         self.transcript.setPlaceholderText("本页没有识别到文字")
         self.transcript.hide()
         box.addWidget(self.transcript)
-        box.addLayout(line(None, self.back, self.number, self.forward, None))
-        self.pixmap = None
+        box.addLayout(
+            line(
+                None,
+                self.back,
+                self.jump,
+                self.number,
+                self.forward,
+                None,
+                self.minus,
+                self.fit_button,
+                self.plus,
+                None,
+                gap=4,
+            )
+        )
+
+    def focus_page(self):
+        self.jump.setFocus()
+        self.jump.selectAll()
+
+    def restore_number(self):
+        self.jump.setText(str(self.index + 1) if self.index >= 0 else "")
+
+    def go(self):
+        try:
+            page = int(self.jump.text()) - 1
+        except ValueError:
+            page = -1
+        self.restore_number()
+        if page >= 0 and page != self.index:
+            self.app.turn(page - self.index)
 
     def draw(self, image, n=0, count=0, message=""):
+        reset = n != self.index
+        self.index = n if count and image else -1
         self.pixmap = image
+        self.picture.anchor = None
+        self.picture.band.hide()
         self.picture.setText(message)
-        self.number.setText(f"{n + 1} / {count}" if count else "—")
-        self.back.setEnabled(n > 0)
-        self.forward.setEnabled(n + 1 < count)
+        if image:
+            self.picture.setPixmap(image)
+        self.restore_number()
+        self.number.setText(f"/ {count}" if count and image else "—")
+        self.jump.setEnabled(bool(image) and count > 1)
+        self.back.setEnabled(bool(image) and n > 0)
+        self.forward.setEnabled(bool(image) and n + 1 < count)
         self.fit()
+        if reset:
+            self.scroll.verticalScrollBar().setValue(0)
 
-    def fit(self):
-        if self.pixmap and not self.picture.size().isEmpty():
-            self.picture.setPixmap(
-                self.pixmap.scaled(
-                    self.picture.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+    def zoom(self, delta):
+        if not self.pixmap or self.picture.anchor is not None:
+            return
+        step = max(0, min(len(self.scales) - 1, self.step + delta))
+        if self.step == step:
+            return
+        ratio = self.scales[step] / self.scales[self.step]
+        self.step = step
+        self.fit()
+        for bar in (self.scroll.horizontalScrollBar(), self.scroll.verticalScrollBar()):
+            center = bar.pageStep() / 2
+            bar.setValue(round((bar.value() + center) * ratio - center))
+
+    def match_view(self, other):
+        self.step = other.step
+        self.fit()
+        for scrollbar in ("horizontalScrollBar", "verticalScrollBar"):
+            before = getattr(other.scroll, scrollbar)()
+            after = getattr(self.scroll, scrollbar)()
+            fraction = (before.value() + before.pageStep() / 2) / max(
+                1, before.maximum() + before.pageStep()
+            )
+            after.setValue(
+                round(
+                    fraction * (after.maximum() + after.pageStep())
+                    - after.pageStep() / 2
                 )
             )
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        QTimer.singleShot(0, self.fit)
+    def fit(self):
+        size = self.scroll.maximumViewportSize()
+        if self.pixmap:
+            size = (
+                self.pixmap.size().scaled(size, Qt.KeepAspectRatio)
+                * self.scales[self.step]
+            )
+        self.picture.setFixedSize(size.expandedTo(QSize(1, 1)))
+        self.minus.setEnabled(bool(self.pixmap) and self.step > 0)
+        self.fit_button.setEnabled(self.minus.isEnabled())
+        self.plus.setEnabled(bool(self.pixmap) and self.step + 1 < len(self.scales))
+        self.fit_button.setText(f"{self.scales[self.step]:g}×" if self.step else "适应")
 
 
 class OutputName(QWidget):
@@ -1500,6 +1634,8 @@ class Toolkit(QWidget):
 
     def controls(self):
         idle = not self.job
+        for preview in (self.preview, self.card.preview):
+            preview.jump.setReadOnly(not idle)
         self.arrange.setEnabled(idle and bool(self.product))
         self.delivery_button.setEnabled(idle)
         self.pen.setEnabled(idle)
@@ -1748,6 +1884,7 @@ class Toolkit(QWidget):
         self.card.hide()
         self.stack.setCurrentIndex(1)
         self.restore()
+        self.preview.match_view(self.card.preview)
 
     @Slot(int, int, int)
     def office_progress(self, first, last, total):
@@ -1825,6 +1962,7 @@ class Toolkit(QWidget):
         self.receipt = None
         self.output.field.clear()
         self.stack.setCurrentIndex(0)
+        self.preview.step = self.card.preview.step = 0
         self.draw(None)
         self.files = []
         self.delivery = Delivery()

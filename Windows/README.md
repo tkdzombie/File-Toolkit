@@ -1,6 +1,6 @@
-# File Toolkit · Windows 2.1.0
+# File Toolkit · Windows 2.2.0
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/File-Toolkit-2.1.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/File-Toolkit-2.1.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/SHA256SUMS)
 
 **完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
@@ -40,6 +40,10 @@
 
 **多份文档**　多份 Word、Excel 或 PPT 默认各存一份 PDF，照片默认合成一份。可以在预览里切换。遇到网盘还在下载，可等文件同步完成后点重试。原件在预览后被替换时，请重新加载。
 
+**最近位置**　保存成功后，点保存位置旁的时钟，选择最近用过的文件夹。托盘和编辑器共用最近 6 个位置。同名文件夹会显示路径，随时可以清空。退出程序后清空记录，新任务仍默认保存到原文件夹。
+
+**核对长文档**　整页预览时用滚轮翻页，放大后滚动查看细节。生成预览时可以继续输入页码或文字，等最新预览完成后再确认导出。转 JPG、PNG、灰度或常规压缩时会显示处理进度。
+
 | 操作 | 快捷键 |
 | --- | --- |
 | 打开文件、粘贴截图或文件 | Ctrl+O、Ctrl+V |
@@ -48,7 +52,7 @@
 | 放大核对、恢复整页 | Ctrl+滚轮、Ctrl+0 |
 | 编辑输出名、确认导出 | Ctrl+Shift+S、Ctrl+S |
 
-**连续处理**　保存后拖入新文件、按 Ctrl O 或使用快捷盘，会独立开始下一批。要继续合并，请点「添加」。尚未保存时，向工作区拖入仍会追加到当前任务。无法写入的目录可直接改选，应用的临时工作目录不能作为保存位置。
+**连续处理**　保存后拖入新文件、按 Ctrl+O 或使用快捷盘，会独立开始下一批。要继续合并，请点「添加」。尚未保存时，向工作区拖入仍会追加到当前任务。无法写入的目录可直接改选，应用的临时工作目录不能作为保存位置。
 
 默认在原地按住文件约半秒再拖起。直接拖走、拖到文件夹上停留、按住 Ctrl 复制时都不会弹盘。首页「快捷盘」可改为「仅按 Alt 拖动」或关闭。
 
@@ -99,18 +103,18 @@ python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
 .\Windows\build.ps1 -TestLite
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.1.0-win-x64.zip -Report .build\full-check
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.2.0-win-x64.zip -Report .build\full-check
 ~~~
 
 ## Windows 实测记录
 
-[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792)
+[查看 2.2.0 发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600)
 
 | GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792/job/162565062597) | 107 项通过 | 109 项通过 |
-| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792/job/162569807551) | 107 项通过 | 109 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600/job/162621340818) | 117 项通过 | 119 项通过 |
+| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600/job/162625706056) | 117 项通过 | 119 项通过 |
 
-两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。逐项对照两个环境的结果，检查托盘改名、批量输出顺序、错列修正、OCR、可搜索层、缩放裁剪、未保存提示和小屏布局。示例均为合成数据。表格校对截图由同一套 Qt 界面离屏渲染，其余截图来自 Windows Server 2025 测试。
+两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。两边的检查项目和结果逐项一致，覆盖快速翻页、后台解码、连续输入、未同步文件重试、最近位置、剪贴板保护、OCR、表格校对、批量输出和小屏布局。示例均为合成数据。表格校对截图由同一套 Qt 界面离屏渲染，其余截图来自 Windows Server 2025 测试。
 
 自动化测试使用 Qt 拖放事件和预设的文件夹选择结果。尚未在实体 Windows 电脑上手动验证资源管理器长按、跨屏拖拽、系统文件夹选择框和安全提示。未在 Windows 10 上验证。

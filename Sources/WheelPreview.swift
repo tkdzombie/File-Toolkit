@@ -12,7 +12,7 @@ final class WheelPreview {
     private enum Picker { case folder, file(ExportJob) }
     private var picker: Picker?
     var choosingDestination: Bool { picker != nil }
-    private var chosenName: String?
+    private var chosenNames: [OutputName: String] = [:]
     private var attemptedExport = false
     private var groupingChoices: [Tool: Grouping] = [:]
 
@@ -65,7 +65,6 @@ final class WheelPreview {
     @discardableResult
     func selectGrouping(_ value: Grouping) -> Bool {
         guard groupings.contains(value) else { return false }
-        chosenName = nil
         groupingChoices[tool] = value
         work.options.grouping = value
         return true
@@ -91,7 +90,6 @@ final class WheelPreview {
     @discardableResult
     func selectAction(_ choice: WheelAction) -> Bool {
         guard alternatives.contains(choice) else { return false }
-        chosenName = nil
         attemptedExport = false
         work.hint = nil
         if choice.tool != tool {
@@ -108,7 +106,7 @@ final class WheelPreview {
     func export() {
         guard let job = readyJob else { return }
         attemptedExport = true
-        if let chosenName {
+        if let chosenName = chosenNames[job.outputName] {
             // A previous Save As approval never authorizes replacing a file on retry.
             let target = ExportJob.available(in: work.directory, name: chosenName)
             work.save(job, to: target, replace: false)
@@ -118,9 +116,10 @@ final class WheelPreview {
     }
 
     func beginSaveAs() -> URL? {
-        guard let job = readyJob, !job.producesFolder, let batch = job.groups.first else { return nil }
+        guard let job = readyJob, !job.producesFolder else { return nil }
         picker = .file(job)
-        return ExportJob.available(in: work.directory, name: chosenName ?? job.name(batch, number: 0))
+        let name = job.outputName
+        return ExportJob.available(in: work.directory, name: chosenNames[name] ?? name.suggestion)
     }
 
     func finishSaveAs(_ file: URL?) {
@@ -128,7 +127,7 @@ final class WheelPreview {
         picker = nil
         guard let file else { return }
         attemptedExport = true
-        chosenName = file.lastPathComponent
+        chosenNames[job.outputName] = file.lastPathComponent
         work.folderPath = file.deletingLastPathComponent().path
         work.save(job, to: file)
     }

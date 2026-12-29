@@ -132,6 +132,12 @@ struct ExportOptions: Equatable {
     var mark = MarkOptions()
 }
 
+struct OutputName: Hashable {
+    let tool: Tool
+    let suggestion: String
+    let folder: Bool
+}
+
 struct ExportJob {
     let pages: [Sheet]
     let tool: Tool
@@ -165,6 +171,15 @@ struct ExportJob {
     var sizedParts:Bool { tool == .split && options.splitMode == .bytes }
     private var requiresFolder: Bool { tool == .extract || splitsOffice || separateRows || sizedParts }
     var producesFolder: Bool { requiresFolder || groups.count > 1 }
+    var outputName: OutputName {
+        let batches = groups
+        let folder = requiresFolder || batches.count > 1
+        return OutputName(tool: tool, suggestion: folder ? folderName : name(batches.first ?? [], number: 0), folder: folder)
+    }
+    private var folderName: String {
+        tool == .officeFormat ? tool.title + "-" + options.officeFamily.name :
+            (tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased())
+    }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
     var bySource: [[Sheet]] {
@@ -392,8 +407,6 @@ struct ExportJob {
         guard let file = last else { throw DeskError("没有可导出的文件。") }
         try compressed?.validate()
         try snapshot.validate()
-        let folderName = tool == .officeFormat ? tool.title + "-" + options.officeFamily.name :
-            (tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased())
         let published = try location.publish(folder ? output : file, folderName: folderName)
         if folder { ordered(names) }
         return published

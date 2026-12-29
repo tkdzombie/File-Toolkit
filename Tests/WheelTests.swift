@@ -233,6 +233,18 @@ import PDFKit
         do {
             let out = f("改名交付")
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            try expect(desk.receiveWheel([b], tool: .text), "准备从另存为失败中恢复")
+            let failed = try await preview()
+            try expect(failed.beginSaveAs() != nil, "选择名称")
+            failed.finishSaveAs(out.appendingPathComponent("已移走/交接记录.txt"))
+            try await BatchTests.wait(failed.work)
+            try expect(failed.exportFailed, "错误保留在预览内")
+            failed.selectDestination(out.path)
+            try expect(failed.selectAction(.init(tool: .raster, format: .png)) &&
+                       failed.selectAction(.init(tool: .text)), "切换工具再返回")
+            try expect(failed.beginSaveAs()?.lastPathComponent == "交接记录.txt", "切换工具再返回时保留上次填写的文件名")
+            failed.finishSaveAs(nil)
+            desk.discardWheel(failed)
             let file = out.appendingPathComponent("会议纪要 #2.txt")
             let defaults = desk.folderPath
             try expect(desk.receiveWheel([b], tool: .text), "准备快捷盘另存为")

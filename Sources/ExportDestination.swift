@@ -44,13 +44,15 @@ struct FileStamp: Equatable {
 struct ExportSelection {
     let target: URL
     let folder: Bool
+    let folderName: String?
     private let parent: URL
     private let directory: FileStamp
     fileprivate let existing: FileStamp?
 
-    init(_ destination: URL, folder: Bool, replace: Bool) throws {
+    init(_ destination: URL, folder: Bool, replace: Bool, folderName: String? = nil) throws {
         target = destination
         self.folder = folder
+        self.folderName = folderName
         parent = folder ? destination : destination.deletingLastPathComponent()
         guard let dir = try FileStamp(parent), dir.directory else { throw DeskError("请选择可写入的文件夹。") }
         directory = dir
@@ -86,7 +88,7 @@ struct ExportDestination {
     }
 
     func publish(_ file: URL, folderName: String) throws -> URL {
-        let url = selection.folder ? ExportJob.available(in: selection.target, name: folderName) : selection.target
+        let url = selection.folder ? ExportJob.available(in: selection.target, name: selection.folderName ?? folderName) : selection.target
         try selection.verify(url)
         try Task.checkCancellation()
         if selection.existing != nil {

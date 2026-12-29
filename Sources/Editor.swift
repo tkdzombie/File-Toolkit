@@ -292,6 +292,9 @@ struct Inspector: View {
             Divider()
             VStack(spacing: 11) {
                 if tool.supportsDelivery { DeliveryButton() }
+                if desk.area == nil, let job = try? desk.job(editingDelivery: true) {
+                    OutputNameRow(desk: desk, name: job.outputName)
+                }
                 HStack(spacing:4) {
                     DestinationPicker()
                     if DragPreset.capture(tool,desk.options) != nil || desk.presets[tool] != nil {

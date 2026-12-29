@@ -12,7 +12,6 @@ final class WheelPreview {
     private enum Picker { case folder, file(ExportJob) }
     private var picker: Picker?
     var choosingDestination: Bool { picker != nil }
-    private var chosenNames: [OutputName: String] = [:]
     private var attemptedExport = false
     private var groupingChoices: [Tool: Grouping] = [:]
 
@@ -31,7 +30,11 @@ final class WheelPreview {
         return try? work.job()
     }
 
-    var canConfirm: Bool { readyJob != nil }
+    var canConfirm: Bool {
+        guard let job = readyJob else { return false }
+        let key = job.outputName
+        return key.issue(work.outputNames[key]) == nil
+    }
     var exportFailed: Bool { attemptedExport && work.error != nil }
 
     var sourceTitle: String {
@@ -49,7 +52,7 @@ final class WheelPreview {
         guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil,
               !tool.perPageOnly, !tool.readsOfficeDirectly, !tool.comparison,
               ![.split, .form, .codes, .outline, .officeFormat, .officeSlim, .highlights].contains(tool),
-              work.sourceCount > 1, canConfirm else { return [] }
+              work.sourceCount > 1, readyJob != nil else { return [] }
         return tool.composite || (work.pages.count == work.sourceCount && work.options.grouping != .perPage)
             ? [.together, .perSource] : [.together, .perSource, .perPage]
     }
@@ -104,22 +107,18 @@ final class WheelPreview {
     }
 
     func export() {
-        guard let job = readyJob else { return }
+        guard canConfirm else { return }
         attemptedExport = true
-        if let chosenName = chosenNames[job.outputName] {
-            // A previous Save As approval never authorizes replacing a file on retry.
-            let target = ExportJob.available(in: work.directory, name: chosenName)
-            work.save(job, to: target, replace: false)
-        } else {
-            work.quickSave()
-        }
+        // A previous Save As approval never authorizes replacing a file on retry.
+        work.quickSave()
     }
 
     func beginSaveAs() -> URL? {
         guard let job = readyJob, !job.producesFolder else { return nil }
-        picker = .file(job)
         let name = job.outputName
-        return ExportJob.available(in: work.directory, name: chosenNames[name] ?? name.suggestion)
+        guard let proposed = try? name.resolved(work.outputNames[name]) else { return nil }
+        picker = .file(job)
+        return ExportJob.available(in: work.directory, name: proposed)
     }
 
     func finishSaveAs(_ file: URL?) {
@@ -127,7 +126,7 @@ final class WheelPreview {
         picker = nil
         guard let file else { return }
         attemptedExport = true
-        chosenNames[job.outputName] = file.lastPathComponent
+        work.outputNames[job.outputName] = file.deletingPathExtension().lastPathComponent
         work.folderPath = file.deletingLastPathComponent().path
         work.save(job, to: file)
     }
@@ -363,7 +362,7 @@ struct WheelCard: View {
     let saveAs: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 9) {
             HStack(spacing: 10) {
                 Image(systemName: preview.tool.symbol).font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Color.linkInk).frame(width: 38, height: 38)
@@ -482,6 +481,9 @@ struct WheelCard: View {
                 } else {
                     let job = preview.readyJob
                     let ready = job != nil
+                    let output = job?.outputName
+                    let invalid = output.map { $0.issue(work.outputNames[$0]) != nil } ?? false
+                    if let output { OutputNameRow(desk: work, name: output) }
                     if ready || preview.exportFailed {
                         destinations
                     } else {
@@ -496,6 +498,7 @@ struct WheelCard: View {
                             }.buttonStyle(.plain).disabled(!owner.wheelReady)
                             if let job, !job.producesFolder {
                                 Button("另存为…", action: saveAs).buttonStyle(.plain)
+                                    .disabled(invalid)
                                     .foregroundStyle(Color.linkInk)
                                     .help("选择文件名和保存位置")
                             }
@@ -504,7 +507,7 @@ struct WheelCard: View {
                                 owner.confirmWheel(preview)
                             } label: {
                                 Text(ready ? "确认导出" : "重试导出").frame(maxWidth: .infinity)
-                            }.buttonStyle(FilledButton(height: 36))
+                            }.buttonStyle(FilledButton(height: 36)).disabled(invalid)
                         } else {
                             Button(action: edit) { Text("详细编辑").frame(maxWidth: .infinity) }
                                 .buttonStyle(FilledButton(height: 36)).disabled(!owner.wheelReady)
@@ -571,6 +574,38 @@ struct WheelCard: View {
 
 private final class WheelHostingView: NSHostingView<WheelCard> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+// A borderless NSPanel otherwise draws the field editor and caret but
+// refuses key events. The panel still only requests keys for a clicked field.
+private final class WheelPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    // The application menu acts on the main editor. A nonactivating panel
+    // must deliver editing commands to its own field editor instead.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.shift, .option, .control, .command])
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+              flags == .command || flags == [.command, .shift] else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "z" {
+            if flags.contains(.shift) { editor.undoManager?.redo() }
+            else { editor.undoManager?.undo() }
+            return true
+        }
+        guard flags == .command else { return super.performKeyEquivalent(with: event) }
+        switch key {
+        case "a": editor.selectAll(nil)
+        case "x": editor.cut(nil)
+        case "c": editor.copy(nil)
+        case "v": editor.pasteAsPlainText(nil)
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
 }
 
 // Never make the editor key, or bring its windows forward, on a Finder drop.
@@ -757,7 +792,7 @@ final class WheelStatus: NSObject {
         let center = anchor.flatMap { screen.frame.intersects($0) ? $0.midX : nil } ?? area.maxX
         let origin = CGPoint(x: max(area.minX, min(area.maxX - size.width, center - size.width / 2)),
                              y: area.maxY - size.height)
-        let popup = NSPanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
+        let popup = WheelPanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         popup.isReleasedWhenClosed = false
         popup.isOpaque = false

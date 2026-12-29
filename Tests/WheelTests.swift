@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import SwiftUI
 @MainActor final class WheelTestDrag: NSObject, NSDraggingInfo {
     var draggingDestinationWindow: NSWindow?
     var draggingSourceOperationMask: NSDragOperation = .copy
@@ -21,6 +22,32 @@ import PDFKit
 }
 
 @MainActor enum WheelTests {
+    // Use the actual text control without making another application's
+    // window resign key or touching the shared pasteboard.
+    private static func rename(_ title: String, owner: Desk, card: WheelPreview) throws {
+        _ = NSApplication.shared
+        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: WheelCard.size),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.contentView = nil; panel.close() }
+        let content = NSHostingView(rootView: WheelCard(owner: owner, work: card.work, preview: card,
+            close: {}, edit: {}, chooseFolder: {}, saveAs: {}))
+        panel.contentView = content
+        content.layoutSubtreeIfNeeded()
+        func editable(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable, !field.isHiddenOrHasHiddenAncestor { return field }
+            for child in view.subviews {
+                if let field = editable(child) { return field }
+            }
+            return nil
+        }
+        guard let input = editable(content), input.bounds.width > 75 else {
+            throw DeskError("需能在菜单栏直接改名")
+        }
+        input.stringValue = title
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: input)
+    }
+
     static func run() async throws {
         let center = CGPoint(x: 164, y: 164)
         let top = CGPoint(x: 164, y: 274)
@@ -233,6 +260,38 @@ import PDFKit
         do {
             let out = f("改名交付")
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            try expect(desk.receiveWheel([a, b], tool: .organize), "准备预览合并")
+            let named = try await preview()
+            named.selectDestination(out.path)
+            let occupied = out.appendingPathComponent("部门例会.pdf")
+            try before.write(to: occupied)
+            try rename("  部门例会.PDF ", owner: desk, card: named)
+            let target = named.beginSaveAs()
+            try expect(target?.lastPathComponent == "部门例会 (2).pdf", "同名自动编号，粘贴完整名不重复扩展名")
+            named.finishSaveAs(nil)
+            try expect(named.work.result == nil && named.canConfirm, "改名和取消另存为都不应写文件")
+            desk.confirmWheel(named)
+            try await BatchTests.wait(named.work)
+            try expect(named.work.result == target && (try Data(contentsOf: occupied)) == before &&
+                       named.work.result.flatMap { PDFDocument(url: $0)?.pageCount } == 3, "确认后保留旧文件并按输入的名称导出")
+            desk.discardWheel(named)
+            try expect(desk.receiveWheel([b], tool: .raster), "准备批量图片交付")
+            let pictures = try await preview()
+            pictures.selectDestination(out.path)
+            try rename("../错误位置", owner: desk, card: pictures)
+            desk.confirmWheel(pictures)
+            try expect(pictures.work.busy == nil && !pictures.canConfirm && pictures.work.result == nil,
+                       "文件夹名称不能改变保存位置")
+            try rename("清单截图", owner: desk, card: pictures)
+            let previous = out.appendingPathComponent("清单截图", isDirectory: true)
+            try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: false)
+            try expect(pictures.canConfirm && desk.editWheel(pictures), "将自定义文件夹带入详细编辑")
+            desk.quickSave()
+            try await BatchTests.wait(desk)
+            let next = out.appendingPathComponent("清单截图 (2)", isDirectory: true)
+            try expect(desk.result?.path == next.path && (try FileManager.default.contentsOfDirectory(atPath: next.path)).count == 2 &&
+                       (try FileManager.default.contentsOfDirectory(atPath: previous.path)).isEmpty, "批量新建指定文件夹，原目录不合并不覆盖")
+            desk.reset()
             try expect(desk.receiveWheel([b], tool: .text), "准备从另存为失败中恢复")
             let failed = try await preview()
             try expect(failed.beginSaveAs() != nil, "选择名称")

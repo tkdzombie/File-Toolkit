@@ -200,6 +200,7 @@ final class Desk: ObservableObject {
     @Published private var savedFolder = UserDefaults.standard.string(forKey: "folderPath") ?? ""
     // nil uses the persistent preference. An empty string explicitly selects the source folder.
     @Published private var wheelFolder: String?
+    @Published var outputNames: [OutputName: String] = [:]
     var folderPath: String {
         get { wheelFolder ?? savedFolder }
         set {
@@ -293,6 +294,7 @@ final class Desk: ObservableObject {
         temp = work.temp
         work.temp = Desk.newTemp()
         wheelFolder = work.wheelFolder
+        outputNames = work.outputNames
         originals = work.originals
         pages = work.pages
         selected = work.selected
@@ -494,6 +496,7 @@ final class Desk: ObservableObject {
         overview = false
         if failedImport != nil { error = nil }
         wheelFolder = nil
+        outputNames.removeAll()
         cleanup()
         temp = Desk.newTemp()
         quickResult = false
@@ -954,7 +957,9 @@ final class Desk: ObservableObject {
                 panel.isExtensionHidden = false
                 panel.allowedContentTypes = [UTType(filenameExtension: job.suffix) ?? .pdf]
                 panel.directoryURL=directory
-                panel.nameFieldStringValue=ExportJob.available(in:directory,name:job.name(batch,number:0)).lastPathComponent
+                let key = job.outputName
+                let title = (try? key.resolved(outputNames[key])) ?? job.name(batch,number:0)
+                panel.nameFieldStringValue=ExportJob.available(in:directory,name:title).lastPathComponent
                 panel.prompt = "导出"
                 panel.beginSheetModal(for: window) { [weak self] response in
                     if response == .OK, let url = panel.url { self?.save(job, to: url) }
@@ -993,8 +998,15 @@ final class Desk: ObservableObject {
         }
         do {
             let task = try area == nil ? job():areaJob(.raster)
-            save(task, to: try task.automaticDestination(in: directory), replace: false)
+            let target = try task.automaticDestination(in: directory, named: customName(for: task))
+            save(task, to: target, replace: false)
         } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+    }
+    private func customName(for job: ExportJob) throws -> String? {
+        guard !outputNames.isEmpty else { return nil }
+        let key = job.outputName
+        guard let draft = outputNames[key] else { return nil }
+        return try key.resolved(draft)
     }
     private func exportSelection(_ job: ExportJob, to url: URL, replace: Bool) throws -> ExportSelection {
         let folder = job.producesFolder
@@ -1005,7 +1017,8 @@ final class Desk: ObservableObject {
         guard !parent.pathComponents.starts(with: session) else {
             throw DeskError("这个临时文件夹会自动清理。请选择其他保存位置。")
         }
-        return try ExportSelection(url, folder: folder, replace: replace)
+        return try ExportSelection(url, folder: folder, replace: replace,
+                                   folderName: folder ? customName(for: job) : nil)
     }
     func save(_ job: ExportJob, to url: URL, replace: Bool = true) {
         guard busy == nil else { return }

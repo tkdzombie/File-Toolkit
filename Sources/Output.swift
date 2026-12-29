@@ -177,8 +177,18 @@ struct ExportJob {
         return OutputName(tool: tool, suggestion: folder ? folderName : name(batches.first ?? [], number: 0), folder: folder)
     }
     private var folderName: String {
-        tool == .officeFormat ? tool.title + "-" + options.officeFamily.name :
-            (tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased())
+        if separateRows, let rowExport {
+            let stem = rowExport.primary.deletingPathExtension().lastPathComponent
+            return OfficeAssembly.safeName(stem) + "-" + rowExport.mode.rawValue
+        }
+        if splitsOffice {
+            let files = bySource
+            let stem = files.count == 1 ? files.first?.first.map { base($0) } : nil
+            return OfficeAssembly.safeName(stem ?? suffix.uppercased()) + "-拆分"
+        }
+        if sizedParts || tool == .extract { return tool.title }
+        if tool == .officeFormat { return tool.title + "-" + options.officeFamily.name }
+        return tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased()
     }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
@@ -303,8 +313,7 @@ struct ExportJob {
             try snapshot.validate()
             try Task.checkCancellation()
             if separateRows {
-                let stem=rowExport.primary.deletingPathExtension().lastPathComponent
-                let url=try location.publish(output,folderName:OfficeAssembly.safeName(stem)+"-"+rowExport.mode.rawValue)
+                let url=try location.publish(output,folderName:folderName)
                 ordered(names)
                 return url
             }
@@ -316,8 +325,7 @@ struct ExportJob {
                 guard let assembly,!assembly.selected.isEmpty else { throw DeskError("请先勾选要导出的文件。") }
                 let names=try assembly.save(self,into:output,progress:progress)
                 try snapshot.validate()
-                let stem=sources.count==1 ? sources[0].deletingPathExtension().lastPathComponent : suffix.uppercased()
-                let published=try location.publish(output,folderName:OfficeAssembly.safeName(stem)+"-拆分")
+                let published=try location.publish(output,folderName:folderName)
                 ordered(names)
                 return published
             }
@@ -476,14 +484,14 @@ extension ExportJob {
     static func bytes(_ url: URL) -> Int64 {
         Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
-    func automaticDestination(in directory: URL) throws -> URL {
+    func automaticDestination(in directory: URL, named: String? = nil) throws -> URL {
         let batches = groups
         guard let first = batches.first, !first.isEmpty else { throw DeskError("没有可导出的页面。") }
         guard FileManager.default.isWritableFile(atPath: directory.path) else {
             throw DeskError("无法写入“\(directory.lastPathComponent)”。请改选保存位置。")
         }
         if producesFolder { return directory }
-        return Self.available(in: directory, name: name(first, number: 0))
+        return Self.available(in: directory, name: named ?? name(first, number: 0))
     }
 
     private func grids(_ batch: [Sheet]) throws -> [[[String]]] {

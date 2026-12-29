@@ -15,6 +15,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QComboBox, QWidget
 
 SHAPES = {
+    "history": ("#5355ce", "M3 10a9 9 0 1 1 2 8 M3 4v6h6 M12 7v5l4 2"),
     "pdf": (
         "#d84350",
         "M5 3h9l5 5v13H5z M14 3v6h5 M7 17c7-1 4-9 3-5-1 3 5 7 6 5 2-3-8-3-9 0z",

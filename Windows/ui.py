@@ -560,8 +560,39 @@ class SaveRow(QWidget):
             b.setStyleSheet("padding:6px 8px; font-size:13px;")
             self.buttons.append(b)
             row.addWidget(b, 2 if i == 3 else 1)
+        self.recent = QPushButton()
+        self.recent.setIcon(symbol("history"))
+        self.recent.setIconSize(QSize(28, 28))
+        self.recent.setFixedSize(29, 29)
+        self.recent.setCursor(Qt.PointingHandCursor)
+        self.recent.setStyleSheet(
+            "QPushButton {padding:0; border:0;} QPushButton::menu-indicator {width:0;}"
+        )
+        self.recent.setAccessibleName("最近使用的保存位置")
+        self.recent.setToolTip(self.recent.accessibleName())
+        self.recent.setMenu(QMenu(self.recent))
+        self.recent.menu().setToolTipsVisible(True)
+        self.recent.hide()
+        row.addWidget(self.recent)
         row.setContentsMargins(0, 0, 0, 0)
         self.setLayout(row)
+
+    def update_recent(self, folders):
+        menu = self.recent.menu()
+        menu.clear()
+        self.recent.setVisible(bool(folders))
+        if not folders:
+            return
+        for path in folders:
+            title = str(path)
+            title = menu.fontMetrics().elidedText(title, Qt.ElideMiddle, 420)
+            action = menu.addAction(title.replace("&", "&&"))
+            action.setToolTip(str(path))
+            action.triggered.connect(
+                lambda checked=False, p=path: self.app.choose_recent(p)
+            )
+        menu.addSeparator()
+        menu.addAction("清空最近位置", self.app.clear_recent)
 
     def refresh(self):
         app = self.app
@@ -692,6 +723,7 @@ class Toolkit(QWidget):
         self.files = []
         self.batch_choice = None
         self.place = 0
+        self.recent_folders = []
         self.regions = []
         self.rotations = ()
         self.corrections = ()
@@ -2055,6 +2087,7 @@ class Toolkit(QWidget):
                 self.unsaved_proof = False
             self.receipt = data
             self.saved = data = self.receipt.path
+            self.remember_folder(data.parent)
             self.set_status("已导出  " + data.name)
             self.card.heading.setMenu(None)
             self.card.heading.setText("已导出")
@@ -2119,6 +2152,31 @@ class Toolkit(QWidget):
             )
             if not self.saved and not self.product.documents:
                 self.status.setToolTip(self.card.volume.toolTip())
+
+    def remember_folder(self, folder):
+        # A menu shortcut, never a new default. Paths stay in this session.
+        self.recent_folders = [folder] + [
+            p for p in self.recent_folders if p != folder
+        ][:5]
+        for row in (self.save, self.card.save):
+            row.update_recent(self.recent_folders)
+
+    def clear_recent(self):
+        self.recent_folders.clear()
+        for row in (self.save, self.card.save):
+            row.update_recent([])
+
+    def choose_recent(self, folder):
+        if (
+            not self.files
+            or self.job
+            or self.saved
+            or folder not in self.recent_folders
+        ):
+            return
+        self.place, self.directory = 3, folder
+        self.save.refresh()
+        self.card.save.refresh()
 
     def original_folder(self):
         if self.work:

@@ -13,6 +13,7 @@ def check_workflow(window, root, wait, passed):
     check_fast_navigation(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
+    check_recent_destinations(window, root, wait, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -189,6 +190,55 @@ def check_workflow(window, root, wait, passed):
     window.home()
     passed(
         "incomplete cloud PDF, inline retry, measured compression size and saved byte count"
+    )
+
+
+def check_recent_destinations(window, root, wait, passed):
+    from PySide6.QtWidgets import QPushButton
+
+    source = root / "发票清单.txt"
+    source.write_text("New invoice", encoding="utf-8")
+    folders = [root / name / "交付" for name in ("北区", "南区")]
+    for folder in folders:
+        folder.mkdir(parents=True)
+        window.start([source], "pdf")
+        wait()
+        window.directory = folder
+        window.confirm_button.click()
+        wait()
+        assert window.saved.parent == folder
+    window.start([source], "pdf", True)
+    wait()
+    assert window.directory == root, "old destination must remain opt-in"
+    window.card.output.field.setText("客户副本")
+    buttons = [
+        b
+        for b in window.card.findChildren(QPushButton)
+        if b.accessibleName() == "最近使用的保存位置" and b.isVisible()
+    ]
+    assert len(buttons) == 1, "missing recent output locations in tray"
+    menu = buttons[0].menu()
+    locations = menu.actions()
+    assert "南区" in locations[0].text() and "北区" in locations[1].text()
+    locations[1].trigger()
+    assert window.directory == folders[0] and not window.saved
+    window.card.details.click()
+    wait()
+    assert window.directory == folders[0] and window.output.field.text() == "客户副本"
+    window.confirm_button.click()
+    wait()
+    assert window.saved == folders[0] / "客户副本.pdf"
+    window.start([source], "pdf", True)
+    wait()
+    locations = buttons[0].menu().actions()
+    assert "北区" in locations[0].text()
+    assert len([a for a in locations if "北区" in a.text()]) == 1
+    locations[-1].trigger()
+    wait()
+    assert not buttons[0].isVisible() and window.directory == root
+    window.home()
+    passed(
+        "recent locations distinguish identical folder names, preserve rename and can be cleared"
     )
 
 

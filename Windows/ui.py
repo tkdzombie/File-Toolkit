@@ -19,7 +19,7 @@ from engine import (
     Revision,
     SourceChanged,
     Workspace,
-    check_files,
+    check_paths,
     output_name,
     publish,
 )
@@ -1252,7 +1252,7 @@ class Toolkit(QWidget):
         if not paths or self.job:
             return
         try:
-            check_files(self.files + paths)
+            check_paths(self.files + paths)
         except ValueError as error:
             self.set_status(str(error))
             return
@@ -1314,7 +1314,7 @@ class Toolkit(QWidget):
         if not self.can_start():
             return
         try:
-            check_files(files)
+            check_paths(files)
         except ValueError as error:
             if self.files:
                 self.set_status(str(error))

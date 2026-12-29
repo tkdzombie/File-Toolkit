@@ -11,6 +11,7 @@ from quickwheel import auto_tool
 def check_workflow(window, root, wait, passed):
     check_catalogue(window, passed)
     check_fast_navigation(window, root, wait, passed)
+    check_pending_file(window, root, wait, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -188,6 +189,25 @@ def check_workflow(window, root, wait, passed):
     passed(
         "incomplete cloud PDF, inline retry, measured compression size and saved byte count"
     )
+
+
+def check_pending_file(window, root, wait, passed):
+    missing = root / "正在同步的扫描件.png"
+    window.start([missing], "pdf", True)
+    assert window.card.isVisible() and window.job == "build", (
+        "drop was rejected before preview"
+    )
+    wait()
+    assert not window.product and window.card.refresh.isVisible()
+    assert missing.name in window.card.name.toolTip()
+    assert window.files == [missing] and not window.card.confirm.isEnabled()
+    Image.new("RGB", (200, 120), "#276656").save(missing)
+    window.card.refresh.click()
+    wait()
+    assert window.product.count == 1 and not window.saved and not window.isVisible()
+    assert window.card.confirm.isEnabled() and not missing.with_suffix(".pdf").exists()
+    window.home()
+    passed("missing file stays in the tray for an explicit retry without writing")
 
 
 def check_fast_navigation(window, root, wait, passed):

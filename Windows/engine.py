@@ -167,11 +167,19 @@ def rgb(image):
     return image.convert("RGB")
 
 
-def check_files(paths):
+def check_paths(paths):
+    """Only inspect the supplied names in the synchronous drop callback."""
     if not paths or len(paths) > 200:
         raise ValueError("一次请选择 1 到 200 个文件。")
     for file in paths:
-        if file.suffix[1:].lower() not in TYPES or not file.is_file():
+        if file.suffix[1:].lower() not in TYPES:
+            raise ValueError(f"无法读取 {file.name}，请选择 PDF、图片或 Office 文档。")
+
+
+def check_files(paths):
+    check_paths(paths)
+    for file in paths:
+        if not file.is_file():
             raise ValueError(f"无法读取 {file.name}，请选择 PDF、图片或 Office 文档。")
 
 

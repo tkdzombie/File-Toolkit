@@ -70,6 +70,7 @@ from engine import (
     publish,
 )
 from board import arrange
+from catalog import pinned_tools, search_tools
 from delivery import finish, Delivery, ELIGIBLE
 from quickwheel import Wheel, auto_tool, dropped
 
@@ -247,7 +248,26 @@ class Tile(QPushButton):
         self.setObjectName("tile")
         self.setAcceptDrops(True)
         self.app, self.tool = app, tool
+        self.setContextMenuPolicy(Qt.ActionsContextMenu)
+        self.pin = self.addAction("固定到常用")
+        self.pin.triggered.connect(lambda: app.toggle_pin(tool))
+        self.update_pin()
         self.clicked.connect(lambda: app.pick(tool))
+
+    def update_pin(self):
+        self.pin.setText("取消固定" if self.tool in self.app.pinned else "固定到常用")
+        self.setToolTip(f"拖入文件或点击选择  ·  右键{self.pin.text()}")
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.tool in self.app.pinned:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(self.palette().highlight())
+            painter.drawEllipse(self.width() - 16, 10, 6, 6)
+            painter.end()
 
     def dragEnterEvent(self, event):
         if dropped(event.mimeData()) and event.possibleActions() & Qt.CopyAction:
@@ -568,7 +588,9 @@ class SaveRow(QWidget):
         original = app.original_folder()
         self.buttons[0].setEnabled(original is not None)
         self.buttons[0].setToolTip(
-            str(original) if original is not None else "截图没有原文件夹，请选择其他位置"
+            str(original)
+            if original is not None
+            else "截图没有原文件夹，请选择其他位置"
         )
         for i, b in enumerate(self.buttons):
             b.setChecked(i == app.place)
@@ -780,12 +802,27 @@ class Toolkit(QWidget):
             row.addWidget(tab)
             self.categories[title] = tab
         row.addStretch()
+        self.previous_tools = button("‹", lambda: self.show_hits(self.hit_page - 1))
+        self.next_tools = button("›", lambda: self.show_hits(self.hit_page + 1))
+        self.match_page = label("", "small")
+        for arrow, name in (
+            (self.previous_tools, "上页工具"),
+            (self.next_tools, "下页工具"),
+        ):
+            arrow.setAccessibleName(name)
+            arrow.setToolTip(name)
+            arrow.setFixedWidth(28)
+            arrow.setStyleSheet("padding:5px;")
+        row.addWidget(self.previous_tools)
+        row.addWidget(self.match_page)
+        row.addWidget(self.next_tools)
         row.addWidget(self.search)
         box.addLayout(row)
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.first_hit)
         self.grid = QGridLayout()
         self.grid.setSpacing(10)
+        self.pinned = pinned_tools(self.preferences)
         self.tiles = {key: Tile(key, i, self) for i, key in enumerate(TOOLS)}
         self.empty = label("找不到工具，试试 PDF、文字或 OCR", "small")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -800,7 +837,18 @@ class Toolkit(QWidget):
 
     def first_hit(self):
         if self.matches:
-            self.pick(self.matches[0])
+            self.pick(self.matches[self.hit_page * 16])
+
+    def toggle_pin(self, tool):
+        if tool in self.pinned:
+            self.pinned.remove(tool)
+        else:
+            self.pinned = [tool, *self.pinned[:15]]
+        self.preferences.setValue("pinned", " ".join(self.pinned))
+        for tile in self.tiles.values():
+            tile.update_pin()
+        if self.group == "常用" and not self.search.text().strip():
+            self.filter("")
 
     def filter(self, query):
         query = query.strip().lower()
@@ -808,14 +856,21 @@ class Toolkit(QWidget):
             b.setChecked(not query and title == self.group)
         keys = GROUPS[self.group].split()
         if query:
-            keys = [
-                k
-                for k, title in TOOLS.items()
-                if query in (title + k + NOTES.get(k, "")).lower()
-            ]
-        if query == "svg":
-            keys = ["jpg", "png", "pdf", "resize"]
+            keys = search_tools(query)
+        elif self.group == "常用":
+            keys = list(dict.fromkeys(self.pinned + keys))[:16]
         self.matches = keys
+        self.show_hits(0)
+
+    def show_hits(self, page):
+        pages = max(1, (len(self.matches) + 15) // 16)
+        self.hit_page = max(0, min(page, pages - 1))
+        for item in (self.previous_tools, self.next_tools, self.match_page):
+            item.setVisible(pages > 1)
+        self.match_page.setText(f"{self.hit_page + 1}/{pages}")
+        self.previous_tools.setEnabled(self.hit_page > 0)
+        self.next_tools.setEnabled(self.hit_page + 1 < pages)
+        keys = self.matches[self.hit_page * 16 :][:16]
         for tile in self.tiles.values():
             self.grid.removeWidget(tile)
             tile.hide()
@@ -823,7 +878,7 @@ class Toolkit(QWidget):
         for i in range(4):
             self.grid.setRowStretch(i, 1)
             self.grid.setColumnStretch(i, 1)
-        for i, key in enumerate(keys[:16]):
+        for i, key in enumerate(keys):
             tile = self.tiles[key]
             self.grid.addWidget(tile, i // 4, i % 4)
             tile.show()

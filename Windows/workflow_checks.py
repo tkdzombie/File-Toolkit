@@ -10,6 +10,7 @@ from quickwheel import auto_tool
 
 
 def check_workflow(window, root, wait, passed):
+    check_catalogue(window, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -145,6 +146,45 @@ def check_workflow(window, root, wait, passed):
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
     check_zoom_crop(window, duplicate, wait, passed)
+
+
+def check_catalogue(window, passed):
+    window.category("常用")
+    initial = list(window.matches)
+    for query, expected in (
+        ("Word 转 PDF", "pdf"),
+        ("pdf → Word", "docx"),
+        ("SVG转JPG", "jpg"),
+        ("截图转文字", "text"),
+        ("PDF转表格", "xlsx"),
+        ("压缩到指定大小", "compress"),
+        ("扫描去白边", "crop"),
+        ("合同对比", "compare"),
+    ):
+        window.search.setText(query)
+        assert window.matches and window.matches[0] == expected, (query, window.matches)
+    window.tiles["compare"].actions()[0].trigger()
+    window.category("常用")
+    assert window.matches[0] == "compare" and "compare" in window.preferences.value(
+        "pinned"
+    )
+    window.tiles["compare"].actions()[0].trigger()
+    assert window.matches == initial and "compare" not in window.preferences.value(
+        "pinned"
+    )
+    window.search.setText("PDF")
+    assert len(window.matches) > 16 and window.next_tools.isVisibleTo(
+        window.stack.widget(0)
+    )
+    later = window.matches[16]
+    window.next_tools.click()
+    assert window.tiles[later].isVisibleTo(window.stack.widget(0))
+    window.previous_tools.click()
+    assert window.tiles[window.matches[0]].isVisibleTo(window.stack.widget(0))
+    window.category("常用")
+    passed(
+        "Office, scan and format intent search, tool pagination and pin/unpin from the tile"
+    )
 
 
 def check_mixed_input(window, file, wait, passed):

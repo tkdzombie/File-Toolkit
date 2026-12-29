@@ -1,58 +1,12 @@
-from pathlib import Path
 import sys
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 
-from PySide6.QtCore import (
-    QObject,
-    QMimeData,
-    Qt,
-    QRect,
-    QSize,
-    QStandardPaths,
-    QSettings,
-    QThreadPool,
-    QRunnable,
-    Signal,
-    Slot,
-    QTimer,
-    QUrl,
-)
-from PySide6.QtGui import (
-    QDesktopServices,
-    QFont,
-    QIcon,
-    QImage,
-    QPainter,
-    QPixmap,
-    QShortcut,
-    QKeySequence,
-)
-from PySide6.QtWidgets import (
-    QApplication,
-    QCheckBox,
-    QFileDialog,
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QSpinBox,
-    QStackedWidget,
-    QSystemTrayIcon,
-    QVBoxLayout,
-    QWidget,
-)
-
-from PySide6.QtWidgets import QDialog, QPlainTextEdit, QRubberBand
-from features import GROUPS, BOX, TEXT, DIRECT, FIELDS, VARIANTS, NOTES
+from artwork import DocumentStack, Picker, symbol
+from board import arrange
+from catalog import pinned_tools, search_tools
+from delivery import ELIGIBLE, Delivery, finish
 from engine import (
     OFFICE,
     PLAIN,
@@ -68,11 +22,58 @@ from engine import (
     output_name,
     publish,
 )
-from artwork import symbol, DocumentStack, Picker
-from board import arrange
-from catalog import pinned_tools, search_tools
+from features import BOX, DIRECT, FIELDS, GROUPS, NOTES, TEXT, VARIANTS
 from feedback import failure_message, size_summary
-from delivery import finish, Delivery, ELIGIBLE
+from PySide6.QtCore import (
+    QMimeData,
+    QObject,
+    QRect,
+    QRunnable,
+    QSettings,
+    QSize,
+    QStandardPaths,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import (
+    QDesktopServices,
+    QFont,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+    QShortcut,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QRubberBand,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
 from quickwheel import Wheel, auto_tool, dropped
 
 EDITABLE = TEXT - {"searchable"}
@@ -232,7 +233,7 @@ class Job(QRunnable):
     def run(self):
         try:
             data = self.fn()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - send all worker errors to the UI
             self.signals.done.emit(None, exc.with_traceback(None))
         else:
             self.signals.done.emit(data, None)
@@ -1370,7 +1371,7 @@ class Toolkit(QWidget):
             self.changed()
 
     def handwrite(self):
-        from PySide6.QtGui import QPen, QColor
+        from PySide6.QtGui import QColor, QPen
 
         class Pad(QLabel):
             def __init__(self):

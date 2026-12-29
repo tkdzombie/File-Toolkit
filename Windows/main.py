@@ -1,8 +1,8 @@
 import sys
 from pathlib import Path
 
-from ui import Toolkit, create_app
 from quickwheel import auto_tool
+from ui import Toolkit, create_app
 
 
 def main():

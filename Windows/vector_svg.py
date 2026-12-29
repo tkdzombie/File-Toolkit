@@ -1,19 +1,19 @@
 """Static, self-contained SVG rendering on the document worker."""
 
+import re
 from base64 import b64decode
 from io import BytesIO
-import re
 from xml.etree import ElementTree as ET
 
-from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 from PIL import Image
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtSvg import QSvgRenderer
 
 _MAX_BYTES = 12 * 1024 * 1024
-_LOCAL_URL = re.compile(r"""url\(\s*(['"]?)#[^\s'"()]+\1\s*\)""", re.I)
+_LOCAL_URL = re.compile(r"""url\(\s*(['"]?)#[^\s'"()]+\1\s*\)""", re.IGNORECASE)
 _UNITS = {
     "": 1,
     "px": 1,
@@ -107,8 +107,10 @@ def _check_content(root):
             elif attr == "style" or "(" in value:
                 styles.append(value)
         for style in styles:
-            style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
-            if re.search(r"url\s*\(|@|\\|/\*", _LOCAL_URL.sub("", style), re.I):
+            style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+            if re.search(
+                r"url\s*\(|@|\\|/\*", _LOCAL_URL.sub("", style), re.IGNORECASE
+            ):
                 raise ValueError("SVG 样式含外部资源或不支持的语法。")
         stack.extend((child, depth + 1) for child in node)
 

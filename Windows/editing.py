@@ -1,16 +1,17 @@
 """Review markup, native text-object changes, form filling and image-only redaction."""
 
 from pathlib import Path
+
+import pypdfium2 as pdfium
+from engine import Product, page_image
+from imaging import pixels, raster
 from PIL import Image, ImageDraw
-from pypdf import PdfWriter, PdfReader
+from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Highlight, Text
 from pypdf.generic import ArrayObject, FloatObject, NameObject, TextStringObject
-from reportlab.lib.utils import ImageReader
-import pypdfium2 as pdfium
 from pypdfium2 import raw
-from engine import Product, page_image
-from recognition import layer, fit_text, export_text, FONT, recognize
-from imaging import pixels, raster
+from recognition import FONT, export_text, fit_text, layer, recognize
+from reportlab.lib.utils import ImageReader
 
 
 def hits(pdf, query):
@@ -88,7 +89,7 @@ def replace_objects(pdf, opt, folder):
         page = writer.pages[i]
         x, y = map(float, page.cropbox.lower_left)
 
-        def draw(c, w, h):
+        def draw(c, w, h, items=items, x=x, y=y):
             for (a, b, r, t), value in items:
                 fit_text(c, value, a - x, b - y, r - a, t - b)
 
@@ -284,7 +285,7 @@ def edit(pdf, writer, opt, folder, name, cache):
             writer.append(PdfReader(out))
             for i, boxes in regions.items():
 
-                def replacement(c, w, h):
+                def replacement(c, w, h, boxes=boxes):
                     for a, b, r, t in boxes:
                         fit_text(
                             c,
@@ -313,6 +314,6 @@ def edit(pdf, writer, opt, folder, name, cache):
             for area in (
                 [None] if kind == "mark" else [b for n, b in opt.regions if n == i]
             ):
-                layer(p, lambda c, w, h: paint(c, w, h, opt, i, area))
+                layer(p, lambda c, w, h, i=i, area=area: paint(c, w, h, opt, i, area))
     writer.write(str(out))
     return Product(out, name + ".pdf", (out,), len(writer.pages))

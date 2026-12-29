@@ -1,12 +1,13 @@
 """Apply optional PDF finishing steps to a private result before publication."""
 
 from dataclasses import dataclass, field
-from engine import Product, Options, page_image
-from pypdf import PdfWriter, PdfReader
+
+from editing import paint
+from engine import Options, Product, page_image
+from imaging import raster
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from recognition import layer
-from editing import paint
-from imaging import raster
 
 ELIGIBLE = {
     "pdf",
@@ -52,7 +53,7 @@ def finish(product, settings, folder):
             if page.rotation:
                 page.transfer_rotation_to_content()
 
-            def draw(c, w, h):
+            def draw(c, w, h, i=i):
                 if settings.watermark:
                     c.saveState()
                     paint(

@@ -1,8 +1,9 @@
+import sys
 from pathlib import Path
 from zipfile import ZipFile
-import sys
+
+from engine import Options, page_image, publish
 from pypdf import PdfReader
-from engine import Options, publish, page_image
 
 
 def exercise(work, root, passed):
@@ -36,10 +37,10 @@ def exercise(work, root, passed):
 
 
 def office_tests(work, root, pdf, passed):
-    from openpyxl import load_workbook, Workbook
     from docx import Document
-    from pptx import Presentation
     from engine import office_path
+    from openpyxl import Workbook, load_workbook
+    from pptx import Presentation
 
     for ext in ["docx", "xlsx", "pptx", "md", "rtf", "html", "csv"]:
         p = work.build([pdf], Options(ext, choice=int(ext == "pptx")))
@@ -113,12 +114,12 @@ def office_tests(work, root, pdf, passed):
 
 
 def studio_tests(work, root, pdf, passed):
+    import zxingcpp
     from engine import TOOLS
     from features import MORE
     from office_tools import text_pdf
     from PIL import Image
     from reportlab.pdfgen.canvas import Canvas
-    import zxingcpp
 
     fixture = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fixture.png"
     text = text_pdf("Original total\nSecond line", root / "text.pdf")
@@ -138,14 +139,14 @@ def studio_tests(work, root, pdf, passed):
     ).save(qr)
     mark = publish(work.build([text], Options("find", value="Original")), root)
     params = {
-        "outline": dict(value="1 开始\n>1 子项"),
-        "protect": dict(value="test password"),
-        "sign": dict(value="Signed", regions=((0, (0.1, 0.1, 0.5, 0.15)),)),
-        "redact": dict(regions=((0, (0, 0, 1, 0.32)),)),
-        "find": dict(value="Original"),
-        "edit": dict(value="Original", replacement="Updated"),
-        "form": dict(value="Amount=123"),
-        "resize": dict(value="600"),
+        "outline": {"value": "1 开始\n>1 子项"},
+        "protect": {"value": "test password"},
+        "sign": {"value": "Signed", "regions": ((0, (0.1, 0.1, 0.5, 0.15)),)},
+        "redact": {"regions": ((0, (0, 0, 1, 0.32)),)},
+        "find": {"value": "Original"},
+        "edit": {"value": "Original", "replacement": "Updated"},
+        "form": {"value": "Amount=123"},
+        "resize": {"value": "600"},
     }
     special = {
         "codes": [qr],
@@ -160,7 +161,19 @@ def studio_tests(work, root, pdf, passed):
     }
     for tool in sorted(
         MORE.keys()
-        - set("format assembly sheets slim docx xlsx pptx rtf md html csv".split())
+        - {
+            "format",
+            "assembly",
+            "sheets",
+            "slim",
+            "docx",
+            "xlsx",
+            "pptx",
+            "rtf",
+            "md",
+            "html",
+            "csv",
+        }
     ):
         p = work.build(special.get(tool, [pdf]), Options(tool, **params.get(tool, {})))
         assert p.render(0).width > 0
@@ -214,7 +227,7 @@ def studio_tests(work, root, pdf, passed):
     passed(
         "alternative variants including OCR scan, booklet, flatten, trim and size splitting"
     )
-    from delivery import finish, Delivery
+    from delivery import Delivery, finish
 
     joined = work.build([text, fixture], Options("merge"))
     final = finish(

@@ -1,19 +1,20 @@
 """Offline recognition, proof text, searchable overlays and document exports."""
 
-from functools import lru_cache
-from io import BytesIO
 import csv
 import hashlib
 import html
-import re
+import itertools
 import os
+import re
+from functools import lru_cache
+from io import BytesIO
 
-from pypdf import PdfReader, PdfWriter
 import pypdfium2 as pdfium
-from reportlab.pdfgen.canvas import Canvas
+from engine import Product, page_image
+from pypdf import PdfReader, PdfWriter
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-from engine import Product, page_image
+from reportlab.pdfgen.canvas import Canvas
 
 FONT = "STSong-Light"
 pdfmetrics.registerFont(UnicodeCIDFont(FONT))
@@ -267,8 +268,8 @@ def export_text(folder, ext, pages, variant=0, pdf=None, corrected=False):
         doc.save(path)
     elif ext == "pptx":
         from pptx import Presentation
-        from pptx.util import Pt
         from pptx.enum.text import MSO_AUTO_SIZE
+        from pptx.util import Pt
 
         deck = Presentation()
         w, h = deck.slide_width, deck.slide_height
@@ -399,7 +400,7 @@ def read_pages(pdf, opt, cache):
                     runs = sorted(parts, key=lambda b: (round(b[1]), b[0]))
                     crowded = any(
                         abs(a[1] - b[1]) < 1 and b[0] - a[2] < (a[3] - a[1]) * 0.4
-                        for a, b in zip(runs, runs[1:])
+                        for a, b in itertools.pairwise(runs)
                     )
                     if not crowded:
                         text = candidate
@@ -447,7 +448,7 @@ def convert(pdf, opt, folder, name, cache):
             if page.rotation:
                 page.transfer_rotation_to_content()
 
-            def overlay(c, w, h):
+            def overlay(c, w, h, boxes=boxes):
                 for x, y, r, b, text, _ in boxes:
                     fit_text(
                         c, text, x * w, (1 - b) * h, (r - x) * w, (b - y) * h, True

@@ -4,14 +4,15 @@ import csv
 import io
 import re
 import shutil
-from pathlib import Path
 from copy import copy
-from zipfile import ZipFile, ZIP_DEFLATED
-from PIL import Image
-from reportlab.pdfgen.canvas import Canvas
-from reportlab.pdfbase.pdfmetrics import stringWidth
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
 from engine import Product, office_pdf
+from PIL import Image
 from recognition import FONT, add_rows
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen.canvas import Canvas
 
 FAMILIES = [("docx", "doc", "odt"), ("xlsx", "xls", "ods"), ("pptx", "ppt", "odp")]
 
@@ -66,7 +67,7 @@ def slim(path, dest, variant, limit):
             for key in z.namelist():
                 raw = z.read(key)
                 if re.fullmatch(
-                    r"(word|xl|ppt)/media/[^/]+\.(jpg|jpeg|png)", key, re.I
+                    r"(word|xl|ppt)/media/[^/]+\.(jpg|jpeg|png)", key, re.IGNORECASE
                 ):
                     with Image.open(io.BytesIO(raw)) as im:
                         if not getattr(im, "is_animated", False):
@@ -253,7 +254,7 @@ def merge_ppt(files, path):
             raise ValueError("请使用页面尺寸相同的幻灯片。")
         copied = {src.part: dest.part}
 
-        def clone(part):
+        def clone(part, copied=copied):
             if part in copied:
                 return copied[part]
             orig = Path(str(part.partname))
@@ -316,12 +317,14 @@ def assemble(files, ext, opt, batch):
         body = doc._element.body
         starts = [0]
         for i, item in enumerate(body):
-            if i and item.xpath('./w:pPr/w:pStyle[@w:val="Heading1" or @w:val="1"]'):
-                starts.append(i)
-            elif (
+            if (
                 i
-                and body[i - 1].xpath('.//w:br[@w:type="page"]|./w:pPr/w:sectPr')
-                and item.tag != qn("w:sectPr")
+                and item.xpath('./w:pPr/w:pStyle[@w:val="Heading1" or @w:val="1"]')
+                or (
+                    i
+                    and body[i - 1].xpath('.//w:br[@w:type="page"]|./w:pPr/w:sectPr')
+                    and item.tag != qn("w:sectPr")
+                )
             ):
                 starts.append(i)
         for n, (a, b) in enumerate(zip(starts, starts[1:] + [len(body)]), 1):

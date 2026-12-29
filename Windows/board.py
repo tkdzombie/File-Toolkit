@@ -2,6 +2,7 @@
 
 from collections import deque
 
+from engine import page_image, selection
 from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import (
@@ -13,8 +14,6 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
 )
-
-from engine import page_image, selection
 
 LIMIT = 500
 

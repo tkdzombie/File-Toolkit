@@ -1,15 +1,16 @@
 """Image, scan and print tools using Pillow and local OpenCV."""
 
+import hashlib
+import re
 from io import BytesIO
 from zipfile import ZipFile
-import re
-import hashlib
+
+from engine import Product, page_image
 from PIL import Image, ImageOps
 from pypdf import PdfReader
-from reportlab.pdfgen.canvas import Canvas
-from reportlab.lib.utils import ImageReader
-from engine import Product, page_image
 from recognition import write_csv
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
 
 
 def pixels(box, im):
@@ -172,7 +173,7 @@ def extract_images(files, opt, folder, name):
                     if re.fullmatch(
                         r"(word|ppt|xl)/media/[^/]+\.(png|jpe?g|webp|gif|bmp|tiff?)",
                         key,
-                        re.I,
+                        re.IGNORECASE,
                     ):
                         save(z.read(key), "." + key.split(".")[-1], False)
         else:
@@ -329,8 +330,8 @@ def images_job(pdf, writer, opt, folder, name, cache):
 
         raster(scans(), out)
         if tool == "searchable" or v == 4:
-            from recognition import convert
             from engine import Options
+            from recognition import convert
 
             return convert(out, Options("searchable"), folder, name, cache)
     return Product(out, name + ".pdf", (out,), len(PdfReader(out).pages))

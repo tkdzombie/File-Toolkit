@@ -1,20 +1,20 @@
 """Page assembly, review and PDF destinations."""
 
-from io import BytesIO
 import difflib
 import hashlib
-from PIL import Image, ImageOps, ImageChops
-from pypdf import PdfReader, PdfWriter, PageObject, Transformation
-from pypdf.generic import RectangleObject
-from engine import Product, page_image, selection, compose
+from io import BytesIO
+
+from engine import Product, compose, page_image, selection
 from imaging import images_job, raster
+from PIL import Image, ImageChops, ImageOps
+from pypdf import PageObject, PdfReader, PdfWriter, Transformation
+from pypdf.generic import RectangleObject
 from recognition import read_pages
 
 
 def compare(files, opt, folder, name, cache):
     if len(files) != 2:
         raise ValueError("请依次加入原稿和新版。")
-    a, b = files
     if opt.tool == "compare":
         left, right = (
             "\n".join(read_pages(f, opt, cache)[0]).splitlines() for f in files

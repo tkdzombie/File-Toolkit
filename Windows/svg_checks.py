@@ -1,8 +1,8 @@
 """Regression checks for the frozen SVG import and export path."""
 
+from engine import Options, page_image, publish
 from PIL import Image
 from pypdf import PdfReader
-from engine import Options, page_image, publish
 
 
 def svg_fixture(root):
@@ -26,7 +26,7 @@ def exercise_svg(work, root, passed):
         assert result.render(0).size == (1320, 660)
         with Image.open(result.source) as image:
             assert image.size == (2200, 1100)
-            r, g, b = image.getpixel((1100, 550))[:3]
+            r, _, b = image.getpixel((1100, 550))[:3]
             assert b > 190 and r < 50
             if ext == "png":
                 assert image.getpixel((5, 5))[3] == 0

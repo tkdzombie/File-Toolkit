@@ -3,28 +3,27 @@
 import hashlib
 import os
 import platform
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import time
 import traceback
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from engine import (
+    ROOT,
+    TOOLS,
+    Options,
+    Workspace,
+    office_path,
+    page_image,
+    publish,
+    selection,
+)
 from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import QFileDialog
-
-from engine import (
-    Options,
-    ROOT,
-    TOOLS,
-    Workspace,
-    office_path,
-    publish,
-    selection,
-    page_image,
-)
 from quickwheel import sector
 from ui import Toolkit
 
@@ -106,8 +105,8 @@ def test(app, root, log, output):
     word_sample(doc)
     originals = {p: hashlib.sha256(p.read_bytes()).digest() for p in source.iterdir()}
     from PySide6.QtCore import QSettings
-    from wheel_checks import run_wheel_checks
     from svg_checks import exercise_svg, svg_fixture
+    from wheel_checks import run_wheel_checks
 
     run_wheel_checks(app, passed)
     prefs = QSettings(str(root / "test.ini"), QSettings.IniFormat)
@@ -334,12 +333,13 @@ def test(app, root, log, output):
     passed(
         "wheel reopens after save and unconfirmed tasks still accept additional inputs"
     )
-    from features import GROUPS
     import sys
 
+    from features import GROUPS
+
     fixture = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "fixture.png"
-    from PySide6.QtGui import QImage
     from PySide6.QtCore import QStandardPaths
+    from PySide6.QtGui import QImage
 
     clipboard = QMimeData()
     clipboard.setImageData(QImage(str(fixture)))
@@ -552,14 +552,14 @@ def run(app):
     output = Path(destination).absolute() if destination else None
     if output:
         output.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="ft-test-", ignore_cleanup_errors=True) as temp:
-        with ((output or Path(temp)) / "results.txt").open(
-            "w", encoding="utf-8"
-        ) as log:
-            try:
-                test(app, Path(temp), log, output)
-                log.write("OK\n")
-                return 0
-            except Exception:
-                traceback.print_exc(file=log)
-                return 1
+    with (
+        TemporaryDirectory(prefix="ft-test-", ignore_cleanup_errors=True) as temp,
+        ((output or Path(temp)) / "results.txt").open("w", encoding="utf-8") as log,
+    ):
+        try:
+            test(app, Path(temp), log, output)
+            log.write("OK\n")
+            return 0
+        except Exception:  # noqa: BLE001 - record the trace for a packaged GUI run
+            traceback.print_exc(file=log)
+            return 1

@@ -2,10 +2,9 @@
 
 import os
 
+from engine import page_image
 from PIL import Image
 from pypdf import PdfReader
-
-from engine import page_image
 from quickwheel import auto_tool
 
 
@@ -218,7 +217,7 @@ def check_finder(window, wait, passed):
 
 
 def check_board(window, files, wait, passed):
-    from PySide6.QtCore import QEvent, QPointF, QTimer, Qt
+    from PySide6.QtCore import QEvent, QPointF, Qt, QTimer
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QApplication, QListWidget, QPushButton
 
@@ -441,7 +440,7 @@ def check_zoom_crop(window, file, wait, passed):
 def check_table_review(window, files, out, wait, passed):
     from openpyxl import load_workbook
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QComboBox, QTableView, QPushButton
+    from PySide6.QtWidgets import QApplication, QComboBox, QPushButton, QTableView
 
     window.start(files, "xlsx")
     wait()

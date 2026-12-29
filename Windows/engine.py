@@ -1,27 +1,39 @@
 """Local document processing. All output stays in a private workspace until publish()."""
 
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
 import contextlib
-from features import MORE, TEXT, DIRECT
 import math
 import os
 import re
-import warnings
 import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
 
+from features import DIRECT, MORE, TEXT
 from PIL import Image, ImageOps, ImageSequence
 
 warnings.simplefilter("error", Image.DecompressionBombWarning)
-from pypdf import PdfReader, PdfWriter, PageObject, Transformation
-from pypdf.generic import RectangleObject
 import pypdfium2 as pdfium
+from pypdf import PageObject, PdfReader, PdfWriter, Transformation
+from pypdf.generic import RectangleObject
 
-IMAGES = set("jpg jpeg png bmp tif tiff webp heic heif gif svg".split())
-OFFICE = set("doc docx xls xlsx ppt pptx odt ods odp rtf".split())
+IMAGES = {
+    "jpg",
+    "jpeg",
+    "png",
+    "bmp",
+    "tif",
+    "tiff",
+    "webp",
+    "heic",
+    "heif",
+    "gif",
+    "svg",
+}
+OFFICE = {"doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"}
 PLAIN = {"txt", "md", "csv", "tsv"}
 TYPES = IMAGES | OFFICE | {"pdf"} | PLAIN
 TOOLS = {

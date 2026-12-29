@@ -1,5 +1,6 @@
 """Review the visible document and its editable table side by side."""
 
+from artwork import Picker
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
@@ -10,8 +11,6 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableView,
 )
-
-from artwork import Picker
 from recognition import cell_rows, safe_cell
 
 
@@ -27,11 +26,11 @@ class Cells(QAbstractTableModel):
     def edited(self):
         return self.rows != self.initial
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
+    def rowCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else len(self.rows)
 
-    def columnCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else self.width
+    def columnCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else self.width
 
     def flags(self, index):
         return super().flags(index) | Qt.ItemIsEditable
@@ -176,7 +175,7 @@ class Original(QScrollArea):
                     )
                 )
             self.fit()
-        except Exception:
+        except (ValueError, RuntimeError, OSError):
             self.image.setText("原稿预览不可用")
             self.image.adjustSize()
 

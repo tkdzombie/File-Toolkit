@@ -124,7 +124,7 @@ def check_workflow(window, root, wait, passed):
 def check_table_review(window, files, out, wait, passed):
     from openpyxl import load_workbook
     from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication, QComboBox, QTableView
+    from PySide6.QtWidgets import QApplication, QComboBox, QTableView, QPushButton
 
     window.start(files, "xlsx")
     wait()
@@ -155,6 +155,23 @@ def check_table_review(window, files, out, wait, passed):
     window.review.click()
     wait()
     assert observed == ["Alpha", "Beta", "项目  A"], observed
+    back = next(b for b in window.findChildren(QPushButton) if "返回" in b.text())
+
+    def stay():
+        box = QApplication.activeModalWidget()
+        if box:
+            box.reject()
+
+    dismiss = QTimer()
+    dismiss.setSingleShot(True)
+    dismiss.timeout.connect(stay)
+    dismiss.start(80)
+    back.click()
+    dismiss.stop()
+    wait()
+    assert window.files == files and window.product, (
+        "Back discarded unsaved corrections"
+    )
     window.directory = out
     window.confirm_button.click()
     wait()
@@ -163,11 +180,14 @@ def check_table_review(window, files, out, wait, passed):
     assert book.worksheets[0]["A1"].value == "项目  A"
     assert book.worksheets[1]["A1"].value == "000482"
     book.close()
-    window.home()
+    dismiss.start(80)
+    back.click()
+    dismiss.stop()
+    assert not window.files, "a saved proof must not ask again"
     passed(
         "editable grid retains page corrections, interior spaces and leading zeros in Excel"
     )
-    from PySide6.QtWidgets import QPushButton
+    passed("Back protects unsaved edits without interrupting a completed job")
     from office_checks import _table
 
     window.start([_table(out)], "xlsx")

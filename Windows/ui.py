@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QSpinBox,
@@ -474,7 +475,7 @@ class Card(QWidget):
         self.copy = button("复制文字", app.copy_text)
         self.share = button("复制文件", app.copy_result)
         self.details = button("详细编辑", app.detail)
-        self.close_button = button("×", app.home)
+        self.close_button = button("×", app.request_home)
         self.close_button.setToolTip("取消预览")
         box.addLayout(line(self.heading, None, self.close_button))
         box.addWidget(self.name)
@@ -522,6 +523,7 @@ class Toolkit(QWidget):
         self.regions = []
         self.rotations = ()
         self.corrections = ()
+        self.unsaved_proof = False
         self.corrected_key = self.preview_key = self.last_tool = None
         self.draft = None
         self.directory = Path.home()
@@ -571,7 +573,7 @@ class Toolkit(QWidget):
             ("Ctrl+K", self.search.setFocus),
             ("Ctrl+O", self.pick),
             ("Ctrl+S", self.confirm),
-            ("Esc", self.home),
+            ("Esc", self.request_home),
         ]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(fn)
@@ -702,7 +704,7 @@ class Toolkit(QWidget):
         self.refresh.hide()
         self.output = OutputName(self)
         self.output.setMaximumWidth(355)
-        back = button("‹  返回", self.home)
+        back = button("‹  返回", self.request_home)
         back.setFixedWidth(88)
         top = line(
             back,
@@ -962,10 +964,10 @@ class Toolkit(QWidget):
         i = self.inputs.currentRow()
         if self.job or i < 0:
             return
-        self.files.pop(i)
-        if not self.files:
-            self.home()
+        if len(self.files) == 1:
+            self.request_home()
             return
+        self.files.pop(i)
         self.pages.clear()
         self.sync_inputs(min(i, len(self.files) - 1))
         self.changed()
@@ -993,6 +995,8 @@ class Toolkit(QWidget):
         # A fresh drop after export must never silently merge the previous job
         # or reuse its destination. Explicit "添加" still extends that job.
         if self.saved is not None:
+            if not self.can_leave():
+                return
             self.home()
         self.work = workspace or Workspace()
         self.batch_choice = None
@@ -1315,6 +1319,7 @@ class Toolkit(QWidget):
                 if corrected != self.product.proof:
                     self.corrections = corrected
                     self.corrected_key = self.preview_key
+                    self.unsaved_proof = True
                     self.changed()
                 return
         dialog = QDialog(self)
@@ -1365,6 +1370,7 @@ class Toolkit(QWidget):
             if tuple(pages) != self.product.proof:
                 self.corrections = tuple(pages)
                 self.corrected_key = self.preview_key
+                self.unsaved_proof = True
                 self.changed()
 
     def changed(self):
@@ -1608,6 +1614,8 @@ class Toolkit(QWidget):
             self.set_status("已复制  " + data.name)
             self.card.name.setText("已复制，可直接粘贴")
         elif kind == "save":
+            if self.preview_key and self.corrected_key == self.preview_key:
+                self.unsaved_proof = False
             self.receipt = data
             self.saved = data = self.receipt.path
             self.set_status("已导出  " + data.name)
@@ -1734,7 +1742,7 @@ class Toolkit(QWidget):
 
     def detail(self):
         if self.saved:
-            self.home()
+            self.request_home()
             return
         self.quick = False
         self.card.hide()
@@ -1763,6 +1771,47 @@ class Toolkit(QWidget):
             self.set_status("正在停止…")
             self.draw(None, "正在停止…")
 
+    def can_leave(self):
+        if not self.files:
+            return True
+        dirty = self.unsaved_proof or (
+            not self.saved
+            and (
+                self.regions
+                or self.rotations
+                or self.more.toPlainText()
+                or self.new_value.text()
+                or self.delivery != Delivery()
+                or (
+                    self.tools.currentData() in {"edit", "sign", "mark"}
+                    and self.value.text()
+                )
+            )
+        )
+        if not dirty:
+            return True
+        parent = self.card if self.quick else self
+        prompt = QMessageBox(parent)
+        prompt.setWindowTitle("File Toolkit")
+        prompt.setText("结束本次编辑？")
+        prompt.setInformativeText(
+            "还有未导出的修改。结束后将清除本次修改，原文件不受影响。"
+        )
+        keep = prompt.addButton("继续编辑", QMessageBox.RejectRole)
+        discard = prompt.addButton("放弃修改", QMessageBox.DestructiveRole)
+        prompt.setDefaultButton(keep)
+        prompt.setEscapeButton(keep)
+        prompt.exec()
+        return prompt.clickedButton() is discard
+
+    def request_home(self):
+        if self.job == "build":
+            self.stop_preview()
+        elif not self.files:
+            self.search.clear()
+        elif not self.job and self.can_leave():
+            self.home()
+
     def home(self):
         if self.job == "build":
             self.stop_preview(discard=True)
@@ -1781,6 +1830,7 @@ class Toolkit(QWidget):
         self.delivery = Delivery()
         self.draft = None
         self.corrections = ()
+        self.unsaved_proof = False
         self.corrected_key = self.preview_key = self.last_tool = None
         self.copy_previous.hide()
         self.regions.clear()
@@ -1815,6 +1865,9 @@ class Toolkit(QWidget):
         if self.job:
             self.restore()
             return
+        if not self.can_leave():
+            self.restore()
+            return
         self.home()
         self.wheel.enable(False)
         self.tray.hide()
@@ -1829,6 +1882,8 @@ class Toolkit(QWidget):
             self.wheel_mode.currentData() != "off"
             and QSystemTrayIcon.isSystemTrayAvailable()
         ):
+            if not self.can_leave():
+                return
             self.home()
             self.hide()
         else:

@@ -2,7 +2,7 @@
 
 from artwork import Picker
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PySide6.QtGui import QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 from recognition import cell_rows, safe_cell
+from rendering import PageLoader
 
 
 class Cells(QAbstractTableModel):
@@ -155,29 +156,33 @@ class Original(QScrollArea):
         )
         self.pix = None
         self.zoom = 1
+        self.loader = PageLoader(self, app.pool, app.product.render)
+        self.loader.ready.connect(self.loaded)
 
     def page(self, index):
         self.zoom = 1
-        self.pix = None
+        self.loader.request(None)
         self.image.clear()
-        try:
-            if index == self.app.page and self.app.preview.pixmap:
-                self.pix = self.app.preview.pixmap
-            else:
-                picture = self.app.product.render(index)
-                self.pix = QPixmap.fromImage(
-                    QImage(
-                        picture.tobytes(),
-                        picture.width,
-                        picture.height,
-                        picture.width * 3,
-                        QImage.Format_RGB888,
-                    )
-                )
+        self.pix = self.app.recent_pages.get(index)
+        if self.pix:
             self.fit()
-        except (ValueError, RuntimeError, OSError):
+            return
+        self.image.setText("正在载入原稿…")
+        self.image.adjustSize()
+        self.loader.request(index)
+
+    def loaded(self, index, pix):
+        self.pix = pix
+        if self.pix:
+            self.app.remember_page(index, pix)
+            self.fit()
+        else:
             self.image.setText("原稿预览不可用")
             self.image.adjustSize()
+
+    def closeEvent(self, event):
+        self.loader.request(None)
+        super().closeEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -313,4 +318,5 @@ def review_table(app):
             return tuple(model.text() for model in models)
         return original
     finally:
+        source.loader.request(None)
         dialog.deleteLater()

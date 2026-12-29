@@ -12,6 +12,7 @@ def check_workflow(window, root, wait, passed):
     check_catalogue(window, passed)
     check_fast_navigation(window, root, wait, passed)
     check_board_loading(window, root, wait, passed)
+    check_original_loading(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
@@ -448,6 +449,62 @@ def check_board_loading(window, root, wait, passed):
     view.deleteLater()
     window.home()
     passed("PDF board remains editable during decoding and rotates a pending duplicate")
+
+
+def check_original_loading(window, root, wait, passed):
+    from threading import Event
+    from time import monotonic, sleep
+
+    from PySide6.QtWidgets import QApplication
+    from reportlab.pdfgen.canvas import Canvas
+    from table_review import Original
+
+    doc = root / "表格预览.pdf"
+    pdf = Canvas(str(doc), pagesize=(320, 500))
+    for index, color in enumerate(("red", "yellow", "blue")):
+        pdf.setFillColor(color)
+        pdf.rect(0, 0, 320, 500, fill=1)
+        pdf.setFillColor("black")
+        pdf.drawString(30, 380, f"Invoice    {index + 1}")
+        pdf.showPage()
+    pdf.save()
+    window.start([doc], "xlsx")
+    wait()
+    reader = Original(window)
+    reader.resize(460, 400)
+    reader.show()
+    reader.page(0)
+    assert reader.pix.toImage().pixelColor(10, 10).red() > 220
+    gate = Event()
+    window.pool.start(lambda: gate.wait(5))
+    try:
+        reader.page(1)
+        assert not reader.pix, "table review did a blocking render on a page change"
+        reader.page(0)
+        assert reader.pix, "previously viewed page should appear immediately"
+        reader.page(2)
+        assert not reader.pix, "last page must not show an earlier original"
+        reader.fit(2)
+    finally:
+        gate.set()
+    limit = monotonic() + 10
+    while not reader.pix:
+        QApplication.processEvents()
+        sleep(0.01)
+        assert monotonic() < limit, "missing table preview"
+    assert reader.pix.toImage().pixelColor(10, 10).blue() > 220
+    assert reader.zoom == 2 and window.page == 0
+    reader.page(1)
+    reader.close()
+    reader.deleteLater()
+    folder = window.work.root
+    window.home()
+    assert window.pool.waitForDone(10000)
+    QApplication.processEvents()
+    assert not folder.exists(), "closed preview left temporary files behind"
+    passed(
+        "rapid table review shows only the last original, preserves zoom and closes during decoding"
+    )
 
 
 def check_board(window, files, wait, passed):

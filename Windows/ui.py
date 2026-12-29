@@ -1864,24 +1864,27 @@ class Toolkit(QWidget):
         self.status.setToolTip(text)
         self.status.setText(text)
 
+    def remember_page(self, index, pixmap):
+        # Share the exact displayed raster with table review. Neither zoom
+        # nor switching dialogs should retain another full decoded copy.
+        self.recent_pages.pop(index, None)
+        self.recent_pages[index] = pixmap
+        while (
+            len(self.recent_pages) > 6
+            or sum(
+                frame.width() * frame.height() for frame in self.recent_pages.values()
+            )
+            > 6_000_000
+        ):
+            del self.recent_pages[next(iter(self.recent_pages))]
+
     def draw(self, image, message=""):
         pixmap = pixmap_for(image)
         if image is None:
             # A new build owns a new set of renders, even with identical page numbers.
             self.recent_pages.clear()
         if pixmap:
-            # Reuse the exact raster shown on screen. Limit history both by
-            # count and by decoded pixels so zoom never adds another large copy.
-            self.recent_pages[self.page] = pixmap
-            while (
-                len(self.recent_pages) > 6
-                or sum(
-                    frame.width() * frame.height()
-                    for frame in self.recent_pages.values()
-                )
-                > 6_000_000
-            ):
-                del self.recent_pages[next(iter(self.recent_pages))]
+            self.remember_page(self.page, pixmap)
         for preview in (self.preview, self.card.preview):
             show = bool(
                 image

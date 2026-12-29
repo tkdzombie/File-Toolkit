@@ -387,6 +387,16 @@ class Preview(QFrame):
             shortcut.activated.connect(item.click)
         QShortcut(QKeySequence("Ctrl+="), self).activated.connect(self.plus.click)
         QShortcut(QKeySequence("Ctrl+G"), self).activated.connect(self.focus_page)
+        self.copy_image = button("", app.copy_preview_image)
+        self.copy_image.setAccessibleName("复制当前页为图片")
+        self.copy_image.setToolTip("复制当前预览整页为图片  ·  Ctrl+Shift+C")
+        self.copy_image.setFixedSize(28, 28)
+        self.copy_image.setIcon(symbol("copy-page"))
+        self.copy_image.setIconSize(QSize(28, 28))
+        self.copy_image.setStyleSheet("padding:0; border:0;")
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self).activated.connect(
+            self.copy_image.click
+        )
         box = column(self, 12, 8)
         box.addWidget(self.scroll, 1)
         self.transcript = QPlainTextEdit()
@@ -410,6 +420,7 @@ class Preview(QFrame):
                 self.fit_button,
                 self.plus,
                 None,
+                self.copy_image,
                 gap=4,
             )
         )
@@ -1714,6 +1725,27 @@ class Toolkit(QWidget):
             self.regions.pop()
             self.changed()
 
+    def copy_preview_image(self):
+        product, index = self.product, self.page
+        if self.job or not product or self.timer.isActive():
+            return
+
+        def image_for_paste():
+            product.validate()
+            # Use the page on display, including its position inside an
+            # individual PDF. Never copy the scaled viewport or selection UI.
+            image = product.render(index, edge=2400).convert("RGBA")
+            data = image.tobytes()
+            raster = QImage(
+                data, image.width, image.height, image.width * 4, QImage.Format_RGBA8888
+            ).copy()
+            if raster.isNull():
+                raise ValueError("这页无法复制，请尝试另存为图片。")
+            product.validate()
+            return raster
+
+        self.run("copy", image_for_paste)
+
     def copy_text(self):
         product = self.product
         if self.job or not product or not product.proof:
@@ -1978,6 +2010,7 @@ class Toolkit(QWidget):
         self.card.heading.setEnabled(idle and not self.saved and not self.regions)
         for preview in (self.preview, self.card.preview):
             preview.jump.setReadOnly(not idle)
+            preview.copy_image.setEnabled(idle and bool(self.product))
         self.arrange.setEnabled(idle and bool(self.product))
         self.delivery_button.setEnabled(idle)
         self.pen.setEnabled(idle)
@@ -2115,6 +2148,10 @@ class Toolkit(QWidget):
                 message = "剪贴板已更新，保留了新内容"
                 self.set_status(message)
                 self.card.describe(message)
+            elif isinstance(data, QImage):
+                QApplication.clipboard().setImage(data)
+                self.set_status("已复制本页图片")
+                self.card.describe("已复制本页图片，可直接粘贴")
             elif isinstance(data, str):
                 QApplication.clipboard().setText(data)
                 self.set_status("已复制文字")

@@ -314,18 +314,20 @@ class Product:
             index -= count
         raise ValueError("页码超出范围。")
 
-    def render(self, index):
+    def render(self, index, *, edge=None):
         if not 0 <= index < self.count:
             raise ValueError("页码超出范围。")
         if self.documents:
             n, _, page, _ = self.document(index)
-            return page_image(self.views[n], page)
+            return page_image(self.views[n], page, edge or 1200)
         file = self.views[min(index, len(self.views) - 1)]
         if file.suffix.lower() != ".pdf":
             with Image.open(file) as im:
-                im.thumbnail((1320, 1320))
+                im.thumbnail((edge or 1320, edge or 1320))
+                if edge and im.has_transparency_data:
+                    return im.convert("RGBA")
                 return rgb(im)
-        return page_image(file, index if len(self.views) == 1 else 0)
+        return page_image(file, index if len(self.views) == 1 else 0, edge or 1200)
 
 
 class RecognitionCache(dict):

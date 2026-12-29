@@ -17,6 +17,7 @@ def check_workflow(window, root, wait, passed):
     check_page_progress(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
+    check_copy_preview(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
     check_save_drop(window, root, wait, passed)
     documents = root / "连续任务"
@@ -331,6 +332,48 @@ def check_copy_race(window, root, wait, passed):
     assert window.saved.is_file()
     window.home()
     passed("a newer clipboard update wins during text and result checks")
+
+
+def check_copy_preview(window, root, wait, passed):
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    files = []
+    for i, color in enumerate(("red", "blue")):
+        file = root / f"复制整页 {i}.png"
+        Image.new("RGB", (690, 450), color).save(file)
+        files.append(file)
+    for quick in (True, False):
+        window.start(files, "pdf", quick)
+        wait()
+        view = window.card.preview if quick else window.preview
+        view.forward.click()
+        wait()
+        view.plus.click()
+        buttons = [
+            b
+            for b in view.findChildren(QPushButton)
+            if b.accessibleName() == "复制当前页为图片" and b.isVisible()
+        ]
+        assert len(buttons) == 1, "missing Copy Page Image in preview"
+        before = set(root.iterdir())
+        buttons[0].click()
+        # Do not write to a real user's system clipboard during --self-test.
+        QApplication.clipboard().dataChanged.emit()
+        wait()
+        assert "剪贴板" in window.status.toolTip()
+        assert window.page == 1 and not window.saved and set(root.iterdir()) == before
+        if QApplication.platformName() == "offscreen":
+            buttons[0].click()
+            wait()
+            image = QApplication.clipboard().image()
+            assert image.width() >= 1800 and image.height() < image.width()
+            assert image.pixelColor(12, 12).blue() > 235
+            QApplication.clipboard().clear()
+        assert view.step == 1 and window.product and window.page == 1
+        window.home()
+    passed(
+        "copy current preview image at full page scale, preserve page, zoom and newer clipboard"
+    )
 
 
 def check_page_progress(window, root, wait, passed):

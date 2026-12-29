@@ -71,6 +71,7 @@ from engine import (
 from artwork import symbol, DocumentStack, Picker
 from board import arrange
 from catalog import pinned_tools, search_tools
+from feedback import failure_message, size_summary
 from delivery import finish, Delivery, ELIGIBLE
 from quickwheel import Wheel, auto_tool, dropped
 
@@ -595,7 +596,8 @@ class Card(QWidget):
         self.details = button("详细编辑", app.detail)
         self.close_button = button("×", app.request_home)
         self.close_button.setToolTip("取消预览")
-        box.addLayout(line(self.heading, None, self.close_button))
+        self.volume = label("", "small")
+        box.addLayout(line(self.heading, None, self.volume, self.close_button))
         box.addWidget(self.name)
         box.addWidget(self.batch)
         box.addWidget(self.preview, 1)
@@ -1756,6 +1758,7 @@ class Toolkit(QWidget):
                 issue,
                 index,
                 key if not issue else None,
+                size_summary(product, tool) if not issue else ("", ""),
             )
 
         self.draw(None, "正在准备预览…")
@@ -1873,6 +1876,9 @@ class Toolkit(QWidget):
 
     def run(self, kind, function):
         self.job = kind
+        if kind == "build":
+            self.card.volume.clear()
+            self.card.volume.setToolTip("")
         self.controls()
         self.set_status(
             {
@@ -1888,6 +1894,7 @@ class Toolkit(QWidget):
 
     def stale_preview(self, message):
         self.product = self.draft = self.preview_key = None
+        self.card.volume.clear()
         self.set_status(message)
         self.draw(None, message)
         self.refresh.show()
@@ -1907,17 +1914,13 @@ class Toolkit(QWidget):
         if isinstance(error, SourceChanged):
             self.stale_preview(str(error))
         elif error:
-            message = str(error)[:300] or type(error).__name__
-            self.set_status(message)
+            message = failure_message(error, kind)
             if kind == "build":
-                self.product = None
-            if kind in {"save", "copy"}:
-                self.card.name.setText(
-                    self.card.name.fontMetrics().elidedText(message, Qt.ElideRight, 350)
-                )
-                self.card.name.setToolTip(message)
-            elif kind != "turn":
-                self.draw(None, message)
+                self.stale_preview(message)
+            else:
+                self.set_status(message)
+                self.card.describe(message)
+            self.status.setToolTip(f"{message}\n{type(error).__name__}")
         elif kind == "copy":
             mime = QMimeData()
             mime.setUrls([QUrl.fromLocalFile(str(data))])
@@ -1940,7 +1943,9 @@ class Toolkit(QWidget):
                 self.card.preview.draw(None, message="已保存到\n" + str(data.parent))
         else:
             if kind == "build":
-                self.product, image, issue, self.page, self.preview_key = data
+                self.product, image, issue, self.page, self.preview_key, volume = data
+                self.card.volume.setText(volume[0])
+                self.card.volume.setToolTip(volume[1])
                 if issue:
                     self.draft, self.product = self.product, None
                     self.draw(image)
@@ -1981,8 +1986,10 @@ class Toolkit(QWidget):
                     if self.saved
                     else title
                     if self.product.documents
-                    else ""
+                    else self.card.volume.text()
                 )
+                if not self.saved and not self.product.documents:
+                    self.status.setToolTip(self.card.volume.toolTip())
         self.controls()
 
     def original_folder(self):

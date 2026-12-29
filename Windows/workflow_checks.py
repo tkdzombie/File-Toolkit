@@ -165,6 +165,29 @@ def check_workflow(window, root, wait, passed):
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
     check_zoom_crop(window, duplicate, wait, passed)
+    invalid = documents / "暂未同步.pdf"
+    invalid.write_bytes(b"")
+    window.start([invalid], "compress", True)
+    wait()
+    assert not window.product and window.card.refresh.isVisible()
+    assert (
+        "PDF" in window.card.preview.picture.text()
+        and "刷新" in window.card.preview.picture.text()
+    )
+    invalid.write_bytes(duplicate.read_bytes())
+    window.card.refresh.click()
+    wait()
+    assert window.product and not window.saved and not window.card.refresh.isVisible()
+    assert "→" in window.card.volume.text()
+    assert str(window.product.source.stat().st_size) in window.card.volume.toolTip()
+    window.directory = out
+    window.card.confirm.click()
+    wait()
+    assert window.saved.stat().st_size == window.product.source.stat().st_size
+    window.home()
+    passed(
+        "incomplete cloud PDF, inline retry, measured compression size and saved byte count"
+    )
 
 
 def check_finder(window, wait, passed):

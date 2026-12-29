@@ -18,6 +18,7 @@ def check_workflow(window, root, wait, passed):
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
+    check_save_drop(window, root, wait, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -254,6 +255,55 @@ def check_recent_destinations(window, root, wait, passed):
         "recent locations distinguish identical folder names, preserve rename and can be cleared"
     )
     passed("choose a save folder during tray preparation, lock it during export")
+
+
+def check_save_drop(window, root, wait, passed):
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+    from PySide6.QtWidgets import QApplication
+
+    source = root / "客户原件.txt"
+    source.write_text("Original", encoding="utf-8")
+    folder = root / "核算.2026"
+    folder.mkdir()
+    other = root / "年度交付"
+    other.mkdir()
+    window.start([source], "pdf", True)
+    wait()
+    window.card.output.field.setText("核对稿")
+
+    def target(row, paths, action=Qt.CopyAction):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+        point = row.rect().center()
+        event = QDragEnterEvent(point, action, mime, Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(row, event)
+        if not event.isAccepted():
+            return False
+        final = QDropEvent(QPointF(point), action, mime, Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(row, final)
+        wait()
+        return final.isAccepted() and final.dropAction() == Qt.CopyAction
+
+    assert target(window.card.save, [folder])
+    assert window.directory == folder and window.files == [source] and not window.saved
+    assert not target(window.card.save, [other], Qt.MoveAction)
+    assert not target(window.card.save, [other, folder])
+    assert window.directory == folder and not list(folder.iterdir())
+    window.card.details.click()
+    wait()
+    assert target(window.save, [other])
+    assert window.files == [source] and window.output.field.text() == "核对稿"
+    window.confirm_button.click()
+    wait()
+    assert (
+        window.saved == other / "核对稿.pdf" and len(PdfReader(window.saved).pages) == 1
+    )
+    window.home()
+    window.clear_recent()
+    passed(
+        "drop a folder on the tray or editor destination without importing or moving it"
+    )
 
 
 def check_copy_race(window, root, wait, passed):

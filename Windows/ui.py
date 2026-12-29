@@ -531,6 +531,7 @@ class OutputName(QWidget):
 class SaveRow(QWidget):
     def __init__(self, app):
         super().__init__()
+        self.setAcceptDrops(True)
         self.app = app
         self.buttons = []
         row = line(label("保存到", "small"), gap=4)
@@ -556,6 +557,51 @@ class SaveRow(QWidget):
         row.addWidget(self.recent)
         row.setContentsMargins(0, 0, 0, 0)
         self.setLayout(row)
+
+    def folder_candidate(self, event):
+        if (
+            not self.app.product
+            or self.app.job
+            or not self.app.can_choose_destination()
+            or not event.possibleActions() & Qt.CopyAction
+        ):
+            return None
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile() or urls[0].host():
+            return None
+        path = Path(urls[0].toLocalFile())
+        # Let ordinary document drops bubble up to the document window.
+        if not path.is_absolute() or path.suffix[1:].lower() in TYPES:
+            return None
+        return path
+
+    def dragEnterEvent(self, event):
+        if self.folder_candidate(event) is None:
+            event.ignore()
+            return
+        self.buttons[-1].setText("松开选择")
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+
+    def dragLeaveEvent(self, event):
+        self.refresh()
+
+    def dropEvent(self, event):
+        self.refresh()
+        folder = self.folder_candidate(event)
+        if folder is None:
+            event.ignore()
+            return
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        root = self.app.work.root
+
+        def validate():
+            if not folder.is_dir() or folder.resolve().is_relative_to(root.resolve()):
+                raise ValueError("请拖入一个可用的保存文件夹。")
+            return folder
+
+        self.app.run("folder", validate)
 
     def update_recent(self, folders):
         menu = self.recent.menu()
@@ -592,7 +638,7 @@ class SaveRow(QWidget):
                 text or str(app.directory), Qt.ElideMiddle, 88
             )
         )
-        self.setToolTip(str(app.directory))
+        self.setToolTip(f"{app.directory}\n可直接拖入文件夹更改保存位置")
 
 
 def batch_mode(app):
@@ -2002,6 +2048,7 @@ class Toolkit(QWidget):
                 "turn": "正在翻页…",
                 "save": "正在导出…",
                 "copy": "正在核对文件…",
+                "folder": "正在检查保存位置…",
             }[kind]
         )
         self.worker = Job(function)
@@ -2058,6 +2105,11 @@ class Toolkit(QWidget):
                 self.set_status(message)
                 self.card.describe(message)
             self.status.setToolTip(f"{message}\n{type(error).__name__}")
+        elif kind == "folder":
+            self.place, self.directory = 3, data
+            self.save.refresh()
+            self.card.save.refresh()
+            self.page_status()
         elif kind == "copy":
             if self.copy_superseded:
                 message = "剪贴板已更新，保留了新内容"

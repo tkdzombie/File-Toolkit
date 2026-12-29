@@ -85,7 +85,6 @@ h1 {
   letter-spacing: -.055em;
   margin-left: -.04em;
 }
-h1 span { color: var(--accent); }
 .intro p { color: var(--copy); font-size: clamp(16px,1.5vw,20px); line-height: 1.8; margin: 24px 0 32px; }
 .actions { gap: 14px; }
 .action {
@@ -111,6 +110,24 @@ h1 span { color: var(--accent); }
 .meta a:last-child { color: var(--accent); }
 .illustration { position: relative; isolation: isolate; }
 .illustration img { width: 100%; transform: translateX(3%); }
+.try-wheel:not([hidden]) {
+  position: absolute;
+  left: 53%;
+  bottom: 1%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 30px;
+  white-space: nowrap;
+  color: var(--accent);
+  background: var(--paper);
+  font-weight: 580;
+  font-size: 15px;
+  box-shadow: 0 6px 20px #28247121, inset 0 0 0 1px var(--ring);
+}
+.try-wheel:hover { box-shadow: 0 6px 20px #28247121, inset 0 0 0 1px var(--accent); }
 .rings, .rings::before, .rings::after {
   position: absolute;
   border: 1px solid var(--ring);
@@ -131,7 +148,7 @@ h1 span { color: var(--accent); }
 .rings::before { inset: -8%; opacity: .65; }
 .rings::after { inset: -16%; opacity: .35; }
 
-.gallery, .downloads { scroll-margin-top: 24px; }
+.gallery, .downloads, #wheel { scroll-margin-top: 24px; }
 .tabs:not([hidden]) {
   display: flex;
   width: fit-content;
@@ -209,15 +226,79 @@ h1 span { color: var(--accent); }
   box-shadow: calc(var(--window-bar) * .56) 0 #febc2e, calc(var(--window-bar) * 1.12) 0 #28c840;
 }
 .window[data-image=paragraph] { max-width: 72%; }
-.window[data-image=wheel] {
-  width: min(50%, 430px);
-  padding: 0;
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: 0 20px 44px #25225740;
+.window[hidden] { display: none; }
+.wheel-demo:not([hidden]) {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7%;
 }
-.window[data-image=wheel]::before { display: none; }
-dialog[data-image=wheel] img { width: min(92vw, 80dvh, 656px); }
+.wheel-demo .status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.dial {
+  --mark: 247.5deg;
+  --selection: #524bdc;
+  width: min(43%, 426px);
+  border-radius: 50%;
+  aspect-ratio: 1;
+  background:
+    repeating-conic-gradient(from 22.1deg, var(--paper) 0 .8deg, transparent .8deg 45deg),
+    conic-gradient(from var(--mark), var(--selection) 0deg 45deg, transparent 45deg),
+    var(--track);
+  border: 3px solid var(--paper);
+  position: relative;
+  container-type: inline-size;
+  box-shadow: 0 18px 52px #201b5630;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  cursor: pointer;
+}
+.dial button, .hub {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.9cqw;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  white-space: nowrap;
+  padding: 0;
+  width: 21%;
+  height: 21%;
+  font-size: clamp(11px, 3.9cqw, 17px);
+  font-weight: 610;
+}
+.dial button svg { color: var(--accent); width: 5.6cqw; height: 5.6cqw; stroke-width: 1.65; }
+.dial button:nth-child(3n+2) svg { color: #138c81; }
+.dial button:nth-child(3n) svg { color: #cd5440; }
+.dial button.aim, .dial button.aim svg { color: white; }
+.dial button:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; border-radius: 50%; }
+.hub {
+  left: 50%; top: 50%; width: 36%; height: 36%;
+  background: var(--paper);
+  border-radius: 50%;
+  border: 1px solid var(--rule);
+  font-size: clamp(12px, 4.4cqw, 19px);
+  cursor: grab;
+}
+.hub span { color: var(--copy); font-size: .85em; font-weight: 500; }
+.dial:active, .dial:active * { cursor: grabbing; }
+.sample {
+  width: min(36%, 352px);
+  cursor: zoom-in;
+  border-radius: 5.1% / 4.1%;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: 0 24px 48px -12px #21165d55;
+}
+.sample img { aspect-ratio: 352/438; width: 100%; }
+@media (min-width: 761px) {
+  .scene:has(.wheel-demo:not([hidden])) { aspect-ratio: 1.82; }
+}
+dialog[data-image=wheel] img { width: min(82vw, 66dvh, 530px); }
 .window[data-image=grid], .window[data-image=compare] { background: #fdfdfd; }
 figcaption { color: var(--copy); font-size: 16px; gap: 16px; padding: 20px 0; }
 figcaption a, .install a { white-space: nowrap; color: var(--accent); font-weight: 520; gap: 6px; }
@@ -313,7 +394,6 @@ footer nav { font-size: 14px; }
   .tabs:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); }
   .tabs button { flex-direction: row; gap: 5px; font-size: 12px; }
   .tabs svg { width: 16px; height: 16px; }
-  .window[data-image=wheel] { width: 61%; }
 }
 @media (max-width: 365px) {
   .intro p { font-size: 12px; }
@@ -347,4 +427,15 @@ footer nav { font-size: 14px; }
 }
 @media (max-width: 420px) {
   .tabs button { flex-direction: column; gap: 3px; font-size: 11px; }
+}
+@media (max-width: 760px) {
+  .try-wheel:not([hidden]) { left: 50%; padding: 8px 15px; font-size: 14px; }
+  .scene:has(.wheel-demo:not([hidden])) { aspect-ratio: auto; }
+  .wheel-demo:not([hidden]) { padding: 30px 0; gap: 26px; flex-direction: column; }
+  .dial { width: min(88%, 336px); }
+  .sample { width: min(80%, 310px); }
+}
+@media (prefers-color-scheme: dark) {
+  .dial button:nth-child(3n+2):not(.aim) svg { color: #56dac7; }
+  .dial button:nth-child(3n):not(.aim) svg { color: #ff947e; }
 }

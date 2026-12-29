@@ -53,7 +53,10 @@ struct PreviewScrollArea: NSViewRepresentable {
                 guard let self, let desk, let window, event.window === window, window.attachedSheet == nil,
                       !isHiddenOrHasHiddenAncestor, NSEvent.pressedMouseButtons == 0,
                       event.modifierFlags.intersection([.option,.command,.shift,.control]).isEmpty,
-                      visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return event }
+                      // Unclipped AppKit views can report a visibleRect as
+                      // large as the window, including its toolbar and footer.
+                      bounds.intersection(visibleRect).contains(convert(event.locationInWindow, from: nil))
+                else { return event }
                 let used = gesture.apply(to: desk, x: event.scrollingDeltaX, y: event.scrollingDeltaY,
                                          precise: event.hasPreciseScrollingDeltas, phase: event.phase,
                                          momentum: !event.momentumPhase.isEmpty, time: event.timestamp)

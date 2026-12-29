@@ -1,6 +1,55 @@
 import AppKit
 
+// Send only to this process. A synthetic window-bound wheel event exercises
+// AppKit's real monitor without changing the system cursor or focus.
+private final class PreviewWheelEvent: NSEvent {
+    weak var target: NSWindow?
+    var point = NSPoint.zero
+    var flags = NSEvent.ModifierFlags()
+    override var type: NSEvent.EventType { .scrollWheel }
+    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    override var locationInWindow: NSPoint { point }
+    override var window: NSWindow? { target }
+    override var windowNumber: Int { target?.windowNumber ?? 0 }
+    override var modifierFlags: NSEvent.ModifierFlags { flags }
+    override var hasPreciseScrollingDeltas: Bool { false }
+    override var scrollingDeltaX: CGFloat { 0 }
+    override var scrollingDeltaY: CGFloat { -1 }
+    override var phase: NSEvent.Phase { [] }
+    override var momentumPhase: NSEvent.Phase { [] }
+}
+
 enum NavigationTests {
+    @MainActor private static func scrollBounds(_ desk: Desk) throws {
+        let app = NSApplication.shared
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 352, height: 438),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        let view = PreviewScrollArea.Area(frame: CGRect(x: 16, y: 140, width: 320, height: 188))
+        view.desk = desk
+        panel.contentView?.addSubview(view)
+        defer { view.removeFromSuperview(); panel.close() }
+        func scroll(_ x: CGFloat, _ y: CGFloat, _ flags: NSEvent.ModifierFlags = []) {
+            let event = PreviewWheelEvent()
+            event.target = panel
+            event.point = CGPoint(x: x, y: y)
+            event.flags = flags
+            app.sendEvent(event)
+        }
+        let initial = desk.index
+        scroll(150, 21)
+        scroll(150, 378)
+        scroll(5, 202)
+        scroll(170, 197, .command)
+        try expect(desk.index == initial, "在保存区、标题、侧栏或按住修饰键时滚动不能翻页")
+        scroll(170, 197)
+        try expect(desk.index == initial + 1, "预览内部滚动才翻页")
+        view.removeFromSuperview()
+        scroll(170, 197)
+        try expect(desk.index == initial + 1, "预览移除后立即停止接收滚轮操作")
+        desk.select(initial)
+    }
+
     @MainActor static func run() async throws {
         let desk = Desk()
         let f = try TestFiles()
@@ -8,6 +57,7 @@ enum NavigationTests {
         let file = try f.pdf("页码.pdf",pages:13)
         desk.load([file],as:.crop)
         try await BatchTests.wait(desk)
+        try scrollBounds(desk)
         desk.options.range = "6,3,10,11,12,4,2,8,7"
         let order = desk.options.range
         try expect(desk.jumpTo(" １２ ") && desk.index == 11,"接受全角页码")

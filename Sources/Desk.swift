@@ -1066,7 +1066,7 @@ final class Desk: ObservableObject {
     private func remember(_ file: URL) {
         recent = [file] + recent.filter { $0 != file }.prefix(11)
     }
-    func copyText(to board: NSPasteboard = .general, allPages: Bool = false) {
+    func copyText(to board: NSPasteboard = .general, from previewPages: [Sheet]? = nil) {
         guard busy == nil, !pages.isEmpty else { return }
         let before = board.changeCount
         if let file = result, file.pathExtension == "txt", quickResult || areaOutput == .text {
@@ -1091,7 +1091,7 @@ final class Desk: ObservableObject {
         Task {
             defer { busy = nil }
             do {
-                let sheets = try allPages ? pages : job().pages
+                let sheets = try previewPages ?? job().pages
                 let force = options.forceOCR
                 let value = try await background {
                     let snapshot = try InputSnapshot(sheets)

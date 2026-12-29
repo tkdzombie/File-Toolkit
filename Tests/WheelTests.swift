@@ -142,6 +142,19 @@ import PDFKit
             let recognition = try await card.readPageText()
             try expect(recognition.value.contains("Inventory") && board.changeCount == before,
                        "菜单栏可读取截图，未点复制前不改剪贴板")
+            let clock = ContinuousClock()
+            let started = clock.now
+            for _ in 0..<4 {
+                let repeated = try await card.readPageText()
+                try expect(repeated.value == recognition.value, "再看同一页文字不变")
+            }
+            print("Menu OCR, four repeat visits: \(started.duration(to: clock.now))")
+            card.work.pages[0].correction = "已校对的清单"
+            let stale: Void? = try? card.copyPageText(recognition, to: board)
+            try expect(stale == nil && board.changeCount == before, "校对后不能复制旧识别结果")
+            let corrected = try await card.readPageText()
+            try expect(corrected.value == "已校对的清单", "校对优先于原识别内容")
+            card.work.pages[0].correction = nil
             board.clearContents()
             board.setString("纯文字", forType: .string)
             do {
@@ -209,9 +222,10 @@ import PDFKit
                        "长文识别期间在别处复制时保留新内容，卡片仍可导出")
             _ = try f.pdf("Invoice.pdf", pages: 3)
             let changed: Void? = try? card.copyPageText(second, to: board)
+            let stalePage = try? await card.readPageText()
             card.copyAllText(to: board)
             try await BatchTests.wait(card.work)
-            try expect(changed == nil && board.string(forType: .string) == "其他应用中刚复制的内容",
+            try expect(changed == nil && stalePage == nil && board.string(forType: .string) == "其他应用中刚复制的内容",
                        "原件变化不复制本页或全文")
             desk.discardWheel(card)
             print("OK  menu OCR page and full copy, busy clipboard, source changes and no implicit output")

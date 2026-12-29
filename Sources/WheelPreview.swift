@@ -153,34 +153,60 @@ final class WheelPreview {
 
     struct PageText {
         let value: String
-        fileprivate let id: UUID
+        fileprivate let sheet: Sheet
+        fileprivate let forceOCR: Bool
         fileprivate let snapshot: InputSnapshot
+
+        fileprivate func matches(_ current: Sheet?, force: Bool) -> Bool {
+            guard let current else { return false }
+            return forceOCR == force && sheet.id == current.id && sheet.source == current.source &&
+                sheet.index == current.index && sheet.revision == current.revision &&
+                sheet.convertedFrom?.0 == current.convertedFrom?.0 && sheet.convertedFrom?.1 == current.convertedFrom?.1 &&
+                sheet.turns == current.turns && sheet.crop == current.crop && sheet.notes == current.notes &&
+                sheet.correction == current.correction
+        }
     }
+
+    // This short history belongs only to the open card. Keep no annotation
+    // payloads, user corrections or text from a page with no source revision.
+    private var recentText: [PageText] = []
 
     // A large scan should cost one page of work to preview. Never touch the
     // clipboard until the user chooses Copy on the same page.
     func readPageText() async throws -> PageText {
         guard tool == .text, let sheet = work.current, work.busy == nil else { throw CancellationError() }
         let force = work.options.forceOCR
+        let cached = recentText.first { $0.matches(sheet, force: force) }
         let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            if let cached {
+                try cached.snapshot.validate()
+                return cached
+            }
             let snapshot = try InputSnapshot([sheet])
             let value = try TextEngine.text([sheet], forceOCR: force)
             try Task.checkCancellation()
             try snapshot.validate()
-            return PageText(value: value, id: sheet.id, snapshot: snapshot)
+            return PageText(value: value, sheet: sheet, forceOCR: force, snapshot: snapshot)
         }
         let text = try await withTaskCancellationHandler {
             try await task.value
         } onCancel: { task.cancel() }
         try Task.checkCancellation()
-        guard tool == .text, work.current?.id == text.id, work.options.forceOCR == force else {
+        guard tool == .text, text.matches(work.current, force: work.options.forceOCR) else {
             throw CancellationError()
+        }
+        if sheet.revision != nil, sheet.notes.isEmpty, sheet.correction == nil, text.value.utf8.count <= 128 * 1024 {
+            recentText.removeAll { $0.sheet.id == sheet.id }
+            recentText.insert(text, at: 0)
+            if recentText.count > 16 { recentText.removeLast() }
         }
         return text
     }
 
     func copyPageText(_ text: PageText, to board: NSPasteboard = .general) throws {
-        guard tool == .text, work.current?.id == text.id, work.busy == nil, work.result == nil else {
+        guard tool == .text, text.matches(work.current, force: work.options.forceOCR),
+              work.busy == nil, work.result == nil else {
             throw DeskError("当前页面已改变。")
         }
         try text.snapshot.validate()
@@ -191,7 +217,16 @@ final class WheelPreview {
     func copyAllText(to board: NSPasteboard = .general) {
         guard tool == .text, work.tool == tool, work.busy == nil, !choosingDestination,
               work.result == nil, work.error == nil else { return }
-        work.copyText(to: board, allPages: true)
+        // Supply known text only to this copy. Desk still checks every source
+        // before and after reading, including pages served from this history.
+        let pages = work.pages.map { sheet in
+            var copy = sheet
+            if let text = recentText.first(where: { $0.matches(sheet, force: work.options.forceOCR) }) {
+                copy.correction = text.value
+            }
+            return copy
+        }
+        work.copyText(to: board, from: pages)
     }
 
     var page: PagedPreview? {

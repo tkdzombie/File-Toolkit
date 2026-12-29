@@ -501,6 +501,7 @@ class Card(QWidget):
 
 class Toolkit(QWidget):
     progress = Signal(int, int)
+    converting = Signal(int, int, int)
 
     def __init__(self, preferences=None):
         super().__init__()
@@ -537,6 +538,7 @@ class Toolkit(QWidget):
         self.stack = QStackedWidget()
         column(self, 0, 0).addWidget(self.stack)
         self.progress.connect(self.recognition_progress, Qt.QueuedConnection)
+        self.converting.connect(self.office_progress, Qt.QueuedConnection)
         self.make_home()
         self.make_editor()
         self.card = Card(self)
@@ -688,7 +690,7 @@ class Toolkit(QWidget):
         self.status.setMinimumWidth(0)
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.share = button("复制文件", self.copy_result)
-        self.cancel = button("取消识别", self.home)
+        self.cancel = button("停止", self.stop_preview)
         self.cancel.hide()
         self.refresh = button("刷新预览", self.prepare)
         self.refresh.hide()
@@ -931,6 +933,7 @@ class Toolkit(QWidget):
         self.work = Workspace()
         self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
+        self.work.file_progress = self.converting.emit
         self.quick = quick
         self.place = self.page = 0
         self.files = list(files)
@@ -1304,6 +1307,8 @@ class Toolkit(QWidget):
             return
         self.refresh.hide()
         self.card.refresh.hide()
+        self.discard_after_stop = False
+        self.work.ocr.cancelled = False
         self.timer.stop()
         current = self.page
         self.page = 0
@@ -1455,9 +1460,11 @@ class Toolkit(QWidget):
                 if self.saved and self.product.source.is_dir()
                 else "复制文件"
             )
-        reading = self.job == "build" and self.tools.currentData() in TEXT
-        self.card.close_button.setEnabled(idle or reading)
-        self.cancel.setVisible(reading)
+        building = self.job == "build"
+        self.card.close_button.setEnabled(idle or building)
+        self.card.close_button.setToolTip("停止处理" if building else "取消预览")
+        self.cancel.setVisible(building)
+        self.cancel.setEnabled(not (building and self.work.ocr.cancelled))
         self.card.details.setEnabled(idle)
         self.card.details.setText("完成" if self.saved else "详细编辑")
         for save in (self.save, self.card.save):
@@ -1499,7 +1506,12 @@ class Toolkit(QWidget):
     def finished(self, data, error):
         kind, self.job = self.job, None
         if self.work and self.work.ocr.cancelled:
-            self.home()
+            self.work.ocr.cancelled = False
+            if self.discard_after_stop:
+                self.home()
+            else:
+                self.stale_preview("已停止，调整设置或刷新预览即可继续。")
+                self.controls()
             return
         if isinstance(error, SourceChanged):
             self.stale_preview(str(error))
@@ -1643,16 +1655,31 @@ class Toolkit(QWidget):
         self.stack.setCurrentIndex(1)
         self.restore()
 
+    @Slot(int, int, int)
+    def office_progress(self, first, last, total):
+        if self.job == "build" and self.work and not self.work.ocr.cancelled:
+            span = str(first) if first == last else f"{first}–{last}"
+            message = f"正在转换文档  {span} / {total}"
+            self.draw(None, message)
+            self.set_status(message)
+
     @Slot(int, int)
     def recognition_progress(self, n, count):
         if self.job == "build" and self.work and not self.work.ocr.cancelled:
             self.draw(None, f"正在读取文字  {n} / {count}")
             self.set_status(f"正在读取文字  {n} / {count}")
 
-    def home(self):
-        if self.job == "build" and self.tools.currentData() in TEXT:
+    def stop_preview(self, discard=False):
+        if self.job == "build":
+            self.discard_after_stop = discard
             self.work.ocr.cancelled = True
-            self.draw(None, "正在取消…")
+            self.cancel.setEnabled(False)
+            self.set_status("正在停止…")
+            self.draw(None, "正在停止…")
+
+    def home(self):
+        if self.job == "build":
+            self.stop_preview(discard=True)
             return
         if self.job:
             self.set_status("任务进行中，请稍候。")

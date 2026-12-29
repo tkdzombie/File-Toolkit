@@ -47,6 +47,18 @@ def check_workflow(window, root, wait, passed):
     for folder, text in ((left, "Alpha"), (right, "Beta")):
         (folder / "合同.txt").write_text(text, encoding="utf-8")
     files = [left / "合同.txt", right / "合同.txt"]
+    window.start(files, "pdf")
+    assert window.cancel.isVisible(), "no way to interrupt batch conversions"
+    window.directory = out
+    window.cancel.click()
+    wait()
+    assert not window.saved and not window.product
+    assert window.files == files and window.refresh.isVisible()
+    window.refresh.click()
+    wait()
+    assert window.product and window.product.count == 2 and window.directory == out
+    window.home()
+    passed("batch stop and resume retains the source list and destination")
     window.start(files, auto_tool(files), True)
     wait()
     assert window.product and window.product.source.is_dir(), "separate by default"

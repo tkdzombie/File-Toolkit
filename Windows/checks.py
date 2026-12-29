@@ -442,6 +442,35 @@ def test(app, root, log, output):
         passed(
             "DOCX to two-page PDF, extracted text, isolated Office profile and Unicode paths"
         )
+        window.home()
+        sample = root / "会 议 #1.docx"
+        word_sample(sample)
+        window.start([doc, sample, doc], "pdf", True)
+        wait()
+        assert window.product and window.product.count == 6, window.status.toolTip()
+        assert window.product.source.is_dir()
+        window.card.preview.forward.click()
+        wait()
+        assert (
+            "季度计划.pdf" in window.card.name.text()
+            and "2/2" in window.card.name.text()
+        )
+        window.card.preview.forward.click()
+        wait()
+        assert (
+            "会 议 #1.pdf" in window.card.name.text()
+            and "1/2" in window.card.name.text()
+        )
+        window.directory = target
+        window.card.confirm.click()
+        wait()
+        for name in ("季度计划.pdf", "会 议 #1.pdf", "季度计划 (1).pdf"):
+            reader = PdfReader(window.saved / name)
+            assert len(reader.pages) == 2 and "Beta" in reader.pages[1].extract_text()
+        window.home()
+        passed(
+            "batch DOCX with spaces, Unicode and repeats has correct document and page boundaries"
+        )
     else:
         try:
             work.build([doc], Options())

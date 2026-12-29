@@ -68,6 +68,10 @@ def office_path():
 
 
 def office_pdf(file, directory, extension="pdf"):
+    return convert_office([file], directory, extension)[0]
+
+
+def convert_office(files, directory, extension):
     exe = office_path()
     if not exe:
         raise ValueError("请使用完整版，或安装 64 位 LibreOffice 后重试。")
@@ -92,7 +96,7 @@ def office_pdf(file, directory, extension="pdf"):
         extension,
         "--outdir",
         str(directory),
-        str(file),
+        *(str(file) for file in files),
     ]
     env = {
         k: v
@@ -126,15 +130,20 @@ def office_pdf(file, directory, extension="pdf"):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     try:
-        proc.wait(timeout=150)
+        proc.wait(timeout=150 + (len(files) - 1) * 30)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
         raise ValueError("转换超时，请检查文档或分批处理。") from None
-    result = directory / (file.stem + "." + extension)
-    if proc.returncode or not result.is_file():
-        raise ValueError(f"无法转换 {file.name}，请确认文件完整且未加密。")
-    return result
+    results = []
+    for file in files:
+        result = directory / (file.stem + "." + extension)
+        if not result.is_file() or not result.stat().st_size:
+            raise ValueError(f"无法转换「{file.name}」，请确认文件完整且未加密。")
+        results.append(result)
+    if proc.returncode:
+        raise ValueError("文档转换未完成，请检查文件或减少本批数量。")
+    return results
 
 
 def rgb(image):
@@ -309,11 +318,56 @@ class Workspace:
         self.cache = {}
         self.ocr = RecognitionCache()
         self.latest = None
+        self.file_progress = None
 
     def close(self):
         self.temp.cleanup()
 
+    def checkpoint(self):
+        if self.ocr.cancelled:
+            raise InterruptedError("已停止")
+
+    def prepare_office(self, files):
+        """One private Office process per small group, never two equal output names."""
+        from unicodedata import normalize
+
+        pending = [
+            rev
+            for rev in dict.fromkeys(
+                Revision.read(f) for f in files if f.suffix[1:].lower() in OFFICE
+            )
+            if rev not in self.cache
+        ]
+        total = len(pending)
+        while pending:
+            self.checkpoint()
+            group, remaining, names = [], [], set()
+            length = 0
+            for rev in pending:
+                name = normalize("NFC", rev.path.stem).casefold()
+                units = len(str(rev.path).encode("utf-16-le")) // 2 + 4
+                if (
+                    name in names
+                    or len(group) >= 8
+                    or (group and length + units > 24000)
+                ):
+                    remaining.append(rev)
+                    continue
+                group.append(rev)
+                names.add(name)
+                length += units
+            if self.file_progress:
+                start = total - len(pending) + 1
+                self.file_progress(start, start + len(group) - 1, total)
+            out = Path(tempfile.mkdtemp(dir=self.root))
+            products = convert_office([r.path for r in group], out, "pdf")
+            for rev, pdf in zip(group, products, strict=True):
+                rev.validate()
+                self.cache[rev] = pdf
+            pending = remaining
+
     def input_pdf(self, file):
+        self.checkpoint()
         ext = file.suffix[1:].lower()
         if ext == "pdf":
             return file
@@ -382,6 +436,7 @@ class Workspace:
         if options.rotations and len(options.rotations) != len(indices):
             raise ValueError("页数已变化，请重新整理。")
         for index, n in enumerate(indices, 1):
+            self.checkpoint()
             source, page = sources[n]
             if page is None:
                 from vector_svg import svg_image
@@ -411,6 +466,7 @@ class Workspace:
         from delivery import finish
 
         check_files(files)
+        self.prepare_office(files)
         folder = self._new_folder()
         batch = folder / "batch"
         batch.mkdir()
@@ -418,6 +474,7 @@ class Workspace:
         views, documents = [], []
         total = 0
         for n, source in enumerate(files):
+            self.checkpoint()
             pdf = self.input_pdf(source)
             with pdf.open("rb") as stream:
                 reader = PdfReader(stream)
@@ -455,6 +512,8 @@ class Workspace:
         tool, variant = options.tool, options.choice
         stem = files[0].stem[:90]
         name = stem + "-" + TOOLS[tool]
+        if tool not in DIRECT | {"images"} and len(files) > 1:
+            self.prepare_office(files)
         if tool in {"png", "jpg"}:
             return self._export_images(files, options, folder, name)
         if tool in DIRECT or (
@@ -522,6 +581,7 @@ class Workspace:
             if tool == "clean":
                 writer.metadata = None
             for page in writer.pages:
+                self.checkpoint()
                 if (
                     tool
                     in {"crop", "grid", "join", "slice", "mark", "edit", "sign", "find"}
@@ -583,6 +643,7 @@ class Workspace:
                 quality, edge = [(76, 1660), (58, 1120), (90, 2380)][variant]
                 out = PdfWriter()
                 for i, page in enumerate(writer.pages):
+                    self.checkpoint()
                     image = page_image(pdf, i, edge)
                     if tool == "gray":
                         image = image.convert("L")

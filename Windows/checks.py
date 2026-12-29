@@ -169,6 +169,9 @@ def test(app, root, log, output):
     passed(
         "new drop after export isolates files and destination, confirms once without overwriting"
     )
+    from workflow_checks import check_workflow
+
+    check_workflow(window, root, wait, passed)
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QListWidget, QPushButton
 

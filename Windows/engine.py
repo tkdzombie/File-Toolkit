@@ -233,6 +233,33 @@ class Options:
     rotations: tuple = ()
 
 
+class SourceChanged(ValueError):
+    """An input no longer matches the displayed preview."""
+
+
+@dataclass(frozen=True)
+class Revision:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    modified: int
+
+    @classmethod
+    def read(cls, path):
+        try:
+            info = path.stat()
+        except OSError:
+            raise SourceChanged(
+                f"找不到或无法读取「{path.name}」，请检查原件后刷新。"
+            ) from None
+        return cls(path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+    def validate(self):
+        if self != Revision.read(self.path):
+            raise SourceChanged(f"「{self.path.name}」已修改，请刷新预览后重新确认。")
+
+
 @dataclass(frozen=True)
 class Product:
     source: Path
@@ -240,6 +267,11 @@ class Product:
     views: tuple
     count: int
     proof: tuple = ()
+    originals: tuple = ()
+
+    def validate(self):
+        for original in self.originals:
+            original.validate()
 
     def render(self, index):
         if not 0 <= index < self.count:
@@ -274,8 +306,7 @@ class Workspace:
         ext = file.suffix[1:].lower()
         if ext == "pdf":
             return file
-        stat = file.stat()
-        key = (file, stat.st_size, stat.st_mtime_ns)
+        key = Revision.read(file)
         if key in self.cache:
             return self.cache[key]
         dest = Path(tempfile.mkdtemp(dir=self.root))
@@ -310,6 +341,7 @@ class Workspace:
                     resolution=144,
                     quality=96,
                 )
+        key.validate()
         self.cache[key] = result
         return result
 
@@ -515,6 +547,7 @@ class Workspace:
 
 def publish(product, directory):
     """Stage the complete result on the destination volume, then commit without replacing files."""
+    product.validate()
     if not directory.is_dir():
         raise ValueError("目录已失效，请换一个保存位置。")
     folder = product.source.is_dir()
@@ -530,6 +563,7 @@ def publish(product, directory):
             candidate = target if not i else directory / f"{stem} ({i}){suffix}"
             if candidate.exists() or candidate.is_symlink():
                 continue
+            product.validate()
             try:
                 if os.name == "nt" or folder:
                     staged.rename(candidate)

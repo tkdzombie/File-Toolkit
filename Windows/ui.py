@@ -51,7 +51,17 @@ from PySide6.QtWidgets import (
 
 from PySide6.QtWidgets import QDialog, QPlainTextEdit, QRubberBand
 from features import GROUPS, BOX, TEXT, DIRECT, FIELDS, VARIANTS, NOTES
-from engine import ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
+from engine import (
+    ROOT,
+    TOOLS,
+    TYPES,
+    Options,
+    Revision,
+    SourceChanged,
+    Workspace,
+    check_files,
+    publish,
+)
 from board import arrange
 from delivery import finish, Delivery, ELIGIBLE
 from quickwheel import Wheel, auto_tool, dropped
@@ -59,19 +69,15 @@ from quickwheel import Wheel, auto_tool, dropped
 EDITABLE = TEXT - {"searchable"}
 
 
-def proof_key(files, options):
+def proof_key(versions, options):
     """Bind corrections to the same source pages, independently of export layout."""
     if options.tool not in EDITABLE or (options.tool, options.choice) in {
         ("pptx", 0),
         ("docx", 1),
     }:
         return None
-    versions = []
-    for path in files:
-        stat = path.stat()
-        versions.append((path, stat.st_ino, stat.st_size, stat.st_mtime_ns))
     mode = options.choice if options.tool == "text" else int(options.force)
-    return tuple(versions), options.pages.strip(), options.regions, mode
+    return versions, options.pages.strip(), options.regions, mode
 
 
 STYLE = """
@@ -251,7 +257,7 @@ class Tile(QPushButton):
 
 
 class JobSignal(QObject):
-    done = Signal(object, str)
+    done = Signal(object, object)
 
 
 class Job(QRunnable):
@@ -264,9 +270,9 @@ class Job(QRunnable):
         try:
             data = self.fn()
         except Exception as exc:
-            self.signals.done.emit(None, str(exc)[:300] or type(exc).__name__)
+            self.signals.done.emit(None, exc.with_traceback(None))
         else:
-            self.signals.done.emit(data, "")
+            self.signals.done.emit(data, None)
 
 
 class CanvasLabel(QLabel):
@@ -413,6 +419,8 @@ class Card(QWidget):
         self.heading = label("", "title")
         self.name = label("", "small")
         self.preview = Preview(app)
+        self.refresh = button("刷新预览", app.prepare)
+        self.refresh.hide()
         self.save = SaveRow(app)
         self.confirm = button("确认导出", app.confirm, "primary")
         self.copy = button("复制文字", app.copy_text)
@@ -422,6 +430,7 @@ class Card(QWidget):
         box.addLayout(line(self.heading, None, self.close_button))
         box.addWidget(self.name)
         box.addWidget(self.preview, 1)
+        box.addWidget(self.refresh)
         box.addWidget(self.save)
         box.addLayout(line(self.details, self.copy, self.confirm))
 
@@ -623,10 +632,17 @@ class Toolkit(QWidget):
         self.reveal = button("打开文件夹", self.reveal_file)
         self.cancel = button("取消识别", self.home)
         self.cancel.hide()
+        self.refresh = button("刷新预览", self.prepare)
+        self.refresh.hide()
         back = button("‹  返回", self.home)
         back.setFixedWidth(88)
         top = line(
-            back, label("File Toolkit", "title"), self.status, self.cancel, self.reveal
+            back,
+            label("File Toolkit", "title"),
+            self.status,
+            self.cancel,
+            self.refresh,
+            self.reveal,
         )
         top.setStretch(2, 1)
         self.status.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
@@ -1120,6 +1136,12 @@ class Toolkit(QWidget):
 
     def copy_text(self):
         if self.product and self.product.proof:
+            try:
+                self.product.validate()
+            except SourceChanged as error:
+                self.stale_preview(str(error))
+                self.controls()
+                return
             QApplication.clipboard().setText("\n\n".join(self.product.proof))
             self.set_status("已复制")
             if self.quick:
@@ -1195,6 +1217,8 @@ class Toolkit(QWidget):
     def prepare(self):
         if self.job or not self.files:
             return
+        self.refresh.hide()
+        self.card.refresh.hide()
         self.timer.stop()
         current = self.page
         self.page = 0
@@ -1224,21 +1248,24 @@ class Toolkit(QWidget):
 
         def build():
             issue = ""
-            key = proof_key(files, options)
+            versions = tuple(Revision.read(f) for f in files)
+            key = proof_key(versions, options)
             use_draft = key is not None and key == draft_key
             try:
                 product = work.build(
                     files, replace(options, proof=draft) if use_draft else options
                 )
-                if key is not None and key != proof_key(files, options):
-                    raise ValueError("识别过程中原件发生变化，请重新预览。")
                 if tool in ELIGIBLE:
                     product = finish(product, delivery, work.latest)
+            except SourceChanged:
+                raise
             except ValueError as exc:
                 if tool not in BOX | {"mark", "outline", "form", "protect", "find"}:
                     raise
                 issue = str(exc)
                 product = work.build(files, Options("pdf", options.pages))
+            product = replace(product, originals=versions)
+            product.validate()
             index = (
                 min(current, product.count - 1) if options.regions or use_draft else 0
             )
@@ -1352,18 +1379,28 @@ class Toolkit(QWidget):
         self.worker.signals.done.connect(self.finished, Qt.QueuedConnection)
         self.pool.start(self.worker)
 
-    @Slot(object, str)
+    def stale_preview(self, message):
+        self.product = self.draft = self.preview_key = None
+        self.set_status(message)
+        self.draw(None, message)
+        self.refresh.show()
+        self.card.refresh.show()
+
+    @Slot(object, object)
     def finished(self, data, error):
         kind, self.job = self.job, None
         if self.work and self.work.ocr.cancelled:
             self.home()
             return
-        if error:
-            self.set_status(error)
+        if isinstance(error, SourceChanged):
+            self.stale_preview(str(error))
+        elif error:
+            message = str(error)[:300] or type(error).__name__
+            self.set_status(message)
             if kind == "build":
                 self.product = None
             if kind != "turn":
-                self.draw(None, error)
+                self.draw(None, message)
         elif kind == "save":
             self.saved = data
             self.set_status("已导出  " + data.name)

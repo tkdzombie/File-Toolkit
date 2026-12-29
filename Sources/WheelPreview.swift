@@ -131,14 +131,33 @@ final class WheelPreview {
         work.save(job, to: file)
     }
 
+    // Import works in its own scratch directory. The destination can still
+    // change until export starts, including while an Office file is opening.
+    fileprivate var acceptsDestination: Bool {
+        !choosingDestination && work.result == nil &&
+            (work.busy == nil || (!attemptedExport && work.pages.isEmpty))
+    }
+
+    fileprivate var destination: URL {
+        if work.folderPath.isEmpty, work.pages.isEmpty, let first = files.first,
+           !first.path.hasPrefix(work.temp.path + "/") {
+            return first.deletingLastPathComponent()
+        }
+        return work.directory
+    }
+
     func selectDestination(_ path: String) {
-        guard !choosingDestination, work.busy == nil, work.result == nil else { return }
+        guard acceptsDestination else { return }
+        applyDestination(path)
+    }
+
+    private func applyDestination(_ path: String) {
         work.folderPath = path
         if exportFailed { work.error = nil }
     }
 
     func beginChoosingFolder() -> Bool {
-        guard !choosingDestination, work.busy == nil, work.result == nil else { return false }
+        guard acceptsDestination else { return false }
         picker = .folder
         return true
     }
@@ -146,7 +165,8 @@ final class WheelPreview {
     func finishChoosingFolder(_ folder: URL?) {
         guard case .folder = picker else { return }
         picker = nil
-        if let folder { selectDestination(folder.path) }
+        // The picker blocked confirmation even if import finished meanwhile.
+        if let folder { applyDestination(folder.path) }
     }
 
     struct PageText {
@@ -419,6 +439,7 @@ struct WheelCard: View {
                 ProgressView().controlSize(.small)
                 Text(busy).lineLimit(2).foregroundStyle(Color.dim)
                 Spacer()
+                if preview.acceptsDestination { destinations }
                 Button("停止") { work.cancel() }.disabled(!work.canCancel)
             } else if let result = work.result {
                 Spacer()
@@ -531,7 +552,8 @@ struct WheelCard: View {
         let downloads = URL.downloadsDirectory.path
         let path = work.folderPath
         let custom = !path.isEmpty && path != desktop && path != downloads
-        let recent = owner.recentFolders.filter { ![desktop, downloads, work.directory.path].contains($0.path) }
+        let directory = preview.destination
+        let recent = owner.recentFolders.filter { ![desktop, downloads, directory.path].contains($0.path) }
         return HStack(spacing: 3) {
             Text("保存到").font(.system(size: 12)).foregroundStyle(Color.dim).padding(.trailing, 4)
             if !preview.files.contains(where: { $0.path.hasPrefix(work.temp.path + "/") }) {
@@ -548,7 +570,7 @@ struct WheelCard: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("最近使用的保存位置").help("最近使用的保存位置")
             }
-        }.help(work.directory.path)
+        }.help(directory.path)
     }
 
     private func choice(_ name: String, selected: Bool, flexible: Bool = false,
@@ -756,7 +778,7 @@ final class WheelStatus: NSObject {
         dialog.canChooseFiles = false
         dialog.canChooseDirectories = true
         dialog.allowsMultipleSelection = false
-        dialog.directoryURL = preview.work.directory
+        dialog.directoryURL = preview.destination
         dialog.prompt = "保存到这里"
         present(dialog, preview: preview, finish: preview.finishChoosingFolder)
     }

@@ -267,8 +267,20 @@ import SwiftUI
             let out = f("改名交付")
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
             try expect(desk.receiveWheel([a, b], tool: .organize), "准备预览合并")
+            guard let pending = desk.wheelPreview, pending.work.busy != nil else {
+                throw DeskError("预览应先异步准备")
+            }
+            pending.selectDestination(URL.desktopDirectory.path)
+            try expect(pending.work.directory.path == URL.desktopDirectory.path && !pending.canConfirm,
+                       "准备文件时可先选位置，不可提前导出")
+            try expect(pending.beginChoosingFolder(), "读取期间可选择其他文件夹")
+            pending.selectDestination("")
             let named = try await preview()
-            named.selectDestination(out.path)
+            try expect(named.work.directory.path == URL.desktopDirectory.path && !named.canConfirm,
+                       "预览就绪时文件夹选择仍有效，不能重复切换")
+            pending.finishChoosingFolder(out)
+            try expect(named.work.directory.path == out.path && named.canConfirm && desk.folderPath.isEmpty,
+                       "预览就绪后使用选中的其他位置，不改全局默认")
             let occupied = out.appendingPathComponent("部门例会.pdf")
             try before.write(to: occupied)
             try rename("  部门例会.PDF ", owner: desk, card: named)

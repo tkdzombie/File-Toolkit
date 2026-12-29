@@ -114,17 +114,18 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
     @objc func exportFile() { desk.chooseOutput() }
     @objc func goHome() { desk.requestHome() }
+    private var focusedText: NSTextView? {
+        (window.attachedSheet ?? window).firstResponder as? NSTextView
+    }
     @objc func undoPage() {
-        if let editor = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView,
-           let manager = editor.undoManager, manager.canUndo { manager.undo() }
-        else if window.attachedSheet != nil { return }
-        else { desk.undo() }
+        if let editor = focusedText {
+            if let manager = editor.undoManager, manager.canUndo { manager.undo() }
+        } else if window.attachedSheet == nil { desk.undo() }
     }
     @objc func redoPage() {
-        if let field = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView,
-           let manager = field.undoManager, manager.canRedo { manager.redo() }
-        else if window.attachedSheet != nil { return }
-        else { desk.redo() }
+        if let editor = focusedText {
+            if let manager = editor.undoManager, manager.canRedo { manager.redo() }
+        } else if window.attachedSheet == nil { desk.redo() }
     }
     @objc func duplicatePage() {
         if desk.overview { desk.duplicateSelection() }
@@ -166,13 +167,13 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
             if let sheet = window.attachedSheet { return sheet.firstResponder is NSTextView }
             return desk.media != nil || desk.overview || desk.splittingOffice || desk.rowWork != nil || window.firstResponder is NSTextView || window.firstResponder is SelectionView
         }
-        if let editor = window.attachedSheet?.firstResponder as? NSTextView {
+        if let editor = focusedText {
             if item.action == #selector(undoPage) { return editor.undoManager?.canUndo == true }
             if item.action == #selector(redoPage) { return editor.undoManager?.canRedo == true }
         }
         guard window.attachedSheet == nil else { return false }
-        if item.action == #selector(undoPage) { return !desk.history.isEmpty || window.firstResponder is NSTextView }
-        if item.action == #selector(redoPage) { return !desk.future.isEmpty || window.firstResponder is NSTextView }
+        if item.action == #selector(undoPage) { return !desk.history.isEmpty }
+        if item.action == #selector(redoPage) { return !desk.future.isEmpty }
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
             || item.action == #selector(makeCode) { return true }
         if desk.tool == .officeAssembly || desk.tool == .sheetRows {

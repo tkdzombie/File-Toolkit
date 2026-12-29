@@ -6,7 +6,8 @@ enum PageTests {
         let f = try TestFiles()
         defer { f.clean() }
         let doc = try f.pdf("材料.pdf", pages: 5)
-        let desk = Desk()
+        let controller = ToolkitApplication()
+        let desk = controller.desk
         defer { desk.cleanup() }
         desk.load([doc])
         try await BatchTests.wait(desk)
@@ -17,6 +18,30 @@ enum PageTests {
         try expect(try desk.job().pages.map(\.id) == [ids[0], ids[2]], "Command 取消单页")
         desk.rotateRange()
         try expect(desk.pages.map(\.turns) == [1,0,1,0,0], "仅旋转所选页")
+        do {
+            _ = NSApplication.shared
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 260, height: 80),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            controller.window = window
+            let editor = NSTextView(frame: window.contentView!.bounds)
+            editor.allowsUndo = false
+            window.contentView?.addSubview(editor)
+            defer { window.close(); controller.window = nil }
+            try expect(window.makeFirstResponder(editor) && window.firstResponder === editor, "名称编辑框应获得焦点")
+            let undo = NSMenuItem(title: "撤销", action: #selector(ToolkitApplication.undoPage), keyEquivalent: "z")
+            let redo = NSMenuItem(title: "重做", action: #selector(ToolkitApplication.redoPage), keyEquivalent: "z")
+            controller.undoPage()
+            try expect(desk.pages.map(\.turns) == [1,0,1,0,0] && !controller.validateMenuItem(undo),
+                       "名称输入没有可撤销操作时，不能撤销页面旋转")
+            desk.undo()
+            controller.redoPage()
+            try expect(desk.pages.allSatisfy { $0.turns == 0 } && !controller.validateMenuItem(redo),
+                       "输入框没有重做操作时不能重做文档修改")
+            try expect(window.makeFirstResponder(nil) && controller.validateMenuItem(redo), "退出输入框时恢复页面菜单")
+            controller.redoPage()
+            try expect(desk.pages.map(\.turns) == [1,0,1,0,0], "退出输入框可重做页面旋转")
+        }
         desk.undo()
         try expect(desk.pages.allSatisfy { $0.turns == 0 }, "撤销旋转")
         desk.redo()

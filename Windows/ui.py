@@ -1974,7 +1974,7 @@ class Toolkit(QWidget):
         self.card.details.setEnabled(idle)
         self.card.details.setText("完成" if self.saved else "详细编辑")
         for save in (self.save, self.card.save):
-            save.setEnabled(idle and not self.saved)
+            save.setEnabled(self.can_choose_destination())
         for output in (self.output, self.card.output):
             output.setVisible(bool(self.product and not self.saved))
             output.setEnabled(idle)
@@ -2157,13 +2157,15 @@ class Toolkit(QWidget):
         for row in (self.save, self.card.save):
             row.update_recent([])
 
+    def can_choose_destination(self):
+        # A build only writes to its own workspace. Snapshot the user's
+        # destination later, when the preview is confirmed.
+        return (
+            bool(self.files) and not self.saved and self.job in (None, "build", "turn")
+        )
+
     def choose_recent(self, folder):
-        if (
-            not self.files
-            or self.job
-            or self.saved
-            or folder not in self.recent_folders
-        ):
+        if not self.can_choose_destination() or folder not in self.recent_folders:
             return
         self.place, self.directory = 3, folder
         self.save.refresh()
@@ -2177,16 +2179,19 @@ class Toolkit(QWidget):
         return None
 
     def destination(self, i):
-        if not self.files or self.job:
+        if not self.can_choose_destination():
             return
         original = self.original_folder()
         if i == 0 and original is None:
             i = 2
         if i == 3:
             parent = self.card if self.quick else self
+            work = self.work
             chosen = QFileDialog.getExistingDirectory(
                 parent, "选择保存位置", str(self.directory)
             )
+            if work is not self.work or not self.can_choose_destination():
+                return
             if chosen:
                 self.place, self.directory = i, Path(chosen)
         else:

@@ -212,8 +212,16 @@ def check_recent_destinations(window, root, wait, passed):
         wait()
         assert window.saved.parent == folder
     window.start([source], "pdf", True)
-    wait()
+    assert window.card.save.isEnabled() and not window.card.confirm.isEnabled(), (
+        "select the destination while preparing, without premature export"
+    )
     assert window.directory == root, "old destination must remain opt-in"
+    window.card.save.recent.menu().actions()[1].trigger()
+    assert window.directory == folders[0] and not window.saved
+    wait()
+    assert window.directory == folders[0] and not window.saved
+    window.card.save.buttons[0].click()
+    assert window.directory == root
     window.card.output.field.setText("客户副本")
     buttons = [
         b
@@ -230,6 +238,7 @@ def check_recent_destinations(window, root, wait, passed):
     wait()
     assert window.directory == folders[0] and window.output.field.text() == "客户副本"
     window.confirm_button.click()
+    assert not window.save.isEnabled(), "do not redirect a save already in progress"
     wait()
     assert window.saved == folders[0] / "客户副本.pdf"
     window.start([source], "pdf", True)
@@ -244,6 +253,7 @@ def check_recent_destinations(window, root, wait, passed):
     passed(
         "recent locations distinguish identical folder names, preserve rename and can be cleared"
     )
+    passed("choose a save folder during tray preparation, lock it during export")
 
 
 def check_copy_race(window, root, wait, passed):

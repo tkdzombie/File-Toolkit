@@ -127,6 +127,7 @@ extension Desk {
     }
     func copyIllustration(to board:NSPasteboard = .general) {
         guard let draft = editPicture, content?.selected == draft.item.id, accepts(draft.item,layer:draft.layer) else { return }
+        let copy = PendingImageCopy(board)
         busy = "正在拷贝图片…"
         editPicture?.issue = nil
         editPicture?.copied = false
@@ -137,8 +138,10 @@ extension Desk {
                 guard editPicture?.id == draft.id, editPicture?.edit == draft.edit,
                       content?.layer === draft.layer, content?.selected == draft.item.id,
                       content?.key == current.map(ContentSession.Key.init) else { return }
-                board.clearContents()
-                guard board.setData(png,forType:.png) else { throw DeskError("无法拷贝图片。") }
+                guard try copy.publish(png) else {
+                    editPicture?.issue = "剪贴板已更新，未覆盖新内容"
+                    return
+                }
                 editPicture?.copied = true
             } catch is CancellationError { toast("已停止") }
             catch { if editPicture?.id == draft.id { editPicture?.issue = error.localizedDescription } }

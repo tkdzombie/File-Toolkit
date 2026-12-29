@@ -139,6 +139,12 @@ enum IllustrationTests {
         let value = PictureEdit(crop:CGRect(x:0,y:0,width:1,height:0.5),flipX:true,opacity:0.8)
         d.editPicture?.edit = value
         d.copyIllustration(to:board)
+        board.clearContents()
+        board.setString("另一份稿件", forType: .string)
+        try await BatchTests.wait(d)
+        try expect(board.string(forType: .string) == "另一份稿件" && d.editPicture?.copied == false &&
+                   d.editPicture?.issue?.contains("剪贴板") == true, "复制插图不能覆盖稍后拷贝的内容")
+        d.copyIllustration(to:board)
         try await BatchTests.wait(d)
         guard let data = board.data(forType:.png), let bitmap = NSBitmapImageRep(data:data)?.cgImage else {
             throw DeskError(d.editPicture?.issue ?? "复制插图失败")

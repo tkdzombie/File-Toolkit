@@ -86,6 +86,12 @@ enum AreaTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         desk.copyArea(to:board)
+        board.clearContents()
+        board.setString("稍后复制的单号", forType: .string)
+        try await BatchTests.wait(desk)
+        try expect(board.string(forType: .string) == "稍后复制的单号" && desk.hint?.contains("剪贴板") == true,
+                   "选区还在生成图片时应保留用户新复制的内容")
+        desk.copyArea(to:board)
         try await BatchTests.wait(desk)
         guard let png = board.data(forType:.png), let img = NSBitmapImageRep(data:png) else {
             throw DeskError(desk.error ?? "无选区图像")

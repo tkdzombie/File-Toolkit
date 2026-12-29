@@ -96,6 +96,7 @@ extension Desk {
 extension Desk {
     func copyArea(to board:NSPasteboard = .general) {
         guard busy == nil, proof == nil, let area else { return }
+        let copy = PendingImageCopy(board)
         let job:ExportJob
         do { job = try areaJob(.raster) }
         catch { self.error = error.localizedDescription; return }
@@ -110,8 +111,7 @@ extension Desk {
                     return try Data(contentsOf:output)
                 }
                 guard self.area == area, current?.id == job.pages.first?.id else { return }
-                board.clearContents()
-                guard board.setData(data,forType:.png) else { throw DeskError("拷贝失败，请另存为 PNG。") }
+                guard try copy.publish(data) else { toast("剪贴板已更新，未覆盖新内容"); return }
                 toast("已拷贝选区图片")
             } catch is CancellationError { toast("已停止") }
             catch { self.error = error.localizedDescription }

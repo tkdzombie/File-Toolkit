@@ -388,7 +388,8 @@ struct WheelCard: View {
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .help("直接更换工具，不用重新拖入")
                     }
-                    Text(preview.sourceTitle).lineLimit(1).truncationMode(.middle)
+                    Text(preview.tool != .text && work.result == nil ? work.hint ?? preview.sourceTitle : preview.sourceTitle)
+                        .lineLimit(1).truncationMode(.middle)
                         .font(.system(size: 12)).foregroundStyle(Color.dim).help(preview.sourceTitle)
                 }
                 Spacer(minLength: 0)
@@ -407,6 +408,9 @@ struct WheelCard: View {
                     }.menuStyle(.borderlessButton).fixedSize().help("选择合并或分别保存")
                 } else if preview.tool.perPageOnly, work.pages.count > 1, work.busy == nil, work.result == nil {
                     Text("\(work.pages.count) 份").font(.caption).foregroundStyle(Color.dim)
+                }
+                if preview.tool != .text && work.busy == nil && work.result == nil && work.error == nil {
+                    CopyPageImageButton(desk: work)
                 }
                 IconButton("xmark", work.busy != nil ? "收起" : work.result == nil ? "取消预览" : "关闭", action: close)
             }

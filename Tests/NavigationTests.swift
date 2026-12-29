@@ -54,6 +54,37 @@ enum NavigationTests {
         let desk = Desk()
         let f = try TestFiles()
         defer { desk.cleanup(); f.clean() }
+        do {
+            let demo = try f.pdf("整页图片.pdf", pages: 2) { context, index in
+                context.setFillColor(index == 0 ? NSColor.red.cgColor : NSColor.blue.cgColor)
+                context.fill(CGRect(x: 0, y: 0, width: 360, height: 500))
+            }
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            desk.load([demo], as: .organize)
+            try await BatchTests.wait(desk)
+            desk.turnPreview(by: 1)
+            desk.rotate(desk.pages[1].id)
+            desk.zoomBy(2)
+            desk.copyPreviewImage(to: board)
+            await desk.copyingPage?.value
+            guard let data = board.data(forType: .png), let png = NSBitmapImageRep(data: data),
+                  let color = png.colorAt(x: 7, y: 7)?.usingColorSpace(.deviceRGB) else {
+                throw DeskError("不能复制当前预览图")
+            }
+            try expect(color.blueComponent > 0.9 && color.redComponent < 0.1 &&
+                       png.pixelsWide > png.pixelsHigh && png.pixelsWide >= 1800,
+                       "复制旋转后的第二页，不截取缩放窗口或缩略图")
+            try expect(desk.index == 1 && desk.zoom == 2 && desk.result == nil &&
+                       (try FileManager.default.contentsOfDirectory(atPath: f.root.path)).count == 1,
+                       "整页复制保持缩放和页码，不另存")
+            desk.copyPreviewImage(to: board)
+            board.clearContents()
+            board.setString("保留新内容", forType: .string)
+            await desk.copyingPage?.value
+            try expect(board.string(forType: .string) == "保留新内容", "复制整页不覆盖较新的剪贴板")
+            desk.reset()
+        }
         let file = try f.pdf("页码.pdf",pages:13)
         desk.load([file],as:.crop)
         try await BatchTests.wait(desk)

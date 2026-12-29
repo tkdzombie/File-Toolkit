@@ -337,6 +337,7 @@ struct PreviewArea: View {
                     }.buttonStyle(.plain).help("框选区域，提取文字、表格或图片 ⇧⌘A")
                     Spacer()
                 }
+                CopyPageImageButton(desk: desk)
                 IconButton("minus.magnifyingglass", "缩小 ⌘−") { desk.zoomBy(1/1.4) }.disabled(desk.zoom <= 1)
                 Button { desk.zoom = 1 } label: {
                     Text(currentZoom == 1 ? "适合窗口" : "\(Int((currentZoom * 100).rounded()))%").monospacedDigit()

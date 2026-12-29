@@ -465,7 +465,10 @@ final class Desk: ObservableObject {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
     }
     private(set) var previews = PreviewSession()
+    @Published var copyingPage: Task<Void, Never>?
     func cleanup(deferRemoval: Bool = false) {
+        copyingPage?.cancel()
+        copyingPage = nil
         previews = PreviewSession()
         compressed = nil
         clearMedia()

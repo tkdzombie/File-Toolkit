@@ -200,7 +200,7 @@ final class Desk: ObservableObject {
     @Published private var savedFolder = UserDefaults.standard.string(forKey: "folderPath") ?? ""
     // nil uses the persistent preference. An empty string explicitly selects the source folder.
     @Published private var wheelFolder: String?
-    @Published var outputNames: [OutputName: String] = [:]
+    private(set) var outputNames = OutputNames()
     var folderPath: String {
         get { wheelFolder ?? savedFolder }
         set {
@@ -295,6 +295,7 @@ final class Desk: ObservableObject {
         work.temp = Desk.newTemp()
         wheelFolder = work.wheelFolder
         outputNames = work.outputNames
+        work.outputNames = OutputNames()
         originals = work.originals
         pages = work.pages
         selected = work.selected
@@ -499,7 +500,7 @@ final class Desk: ObservableObject {
         overview = false
         if failedImport != nil { error = nil }
         wheelFolder = nil
-        outputNames.removeAll()
+        outputNames = OutputNames()
         cleanup()
         temp = Desk.newTemp()
         quickResult = false

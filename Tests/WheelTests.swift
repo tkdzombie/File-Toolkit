@@ -44,8 +44,14 @@ import SwiftUI
         guard let input = editable(content), input.bounds.width > 75 else {
             throw DeskError("需能在菜单栏直接改名")
         }
-        input.stringValue = title
-        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: input)
+        var documentUpdates = 0
+        let observation = card.work.objectWillChange.sink { documentUpdates += 1 }
+        defer { observation.cancel() }
+        for value in ["周", "周例", "周例会", title] {
+            input.stringValue = value
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: input)
+        }
+        try expect(documentUpdates == 0, "连续键入名称不应刷新整个文档预览，触发 \(documentUpdates) 次")
     }
 
     static func run() async throws {

@@ -486,8 +486,8 @@ struct WheelCard: View {
                     let job = preview.readyJob
                     let ready = job != nil
                     let output = job?.outputName
-                    let invalid = output.map { $0.issue(work.outputNames[$0]) != nil } ?? false
-                    if let output { OutputNameRow(desk: work, name: output) }
+                    let validation = ValidOutputName(names: work.outputNames, name: output)
+                    if let output { OutputNameRow(names: work.outputNames, name: output) }
                     if ready || preview.exportFailed {
                         destinations
                     } else {
@@ -502,7 +502,7 @@ struct WheelCard: View {
                             }.buttonStyle(.plain).disabled(!owner.wheelReady)
                             if let job, !job.producesFolder {
                                 Button("另存为…", action: saveAs).buttonStyle(.plain)
-                                    .disabled(invalid)
+                                    .modifier(validation)
                                     .foregroundStyle(Color.linkInk)
                                     .help("选择文件名和保存位置")
                             }
@@ -511,7 +511,7 @@ struct WheelCard: View {
                                 owner.confirmWheel(preview)
                             } label: {
                                 Text(ready ? "确认导出" : "重试导出").frame(maxWidth: .infinity)
-                            }.buttonStyle(FilledButton(height: 36)).disabled(invalid)
+                            }.buttonStyle(FilledButton(height: 36)).modifier(validation)
                         } else {
                             Button(action: edit) { Text("详细编辑").frame(maxWidth: .infinity) }
                                 .buttonStyle(FilledButton(height: 36)).disabled(!owner.wheelReady)

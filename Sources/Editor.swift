@@ -292,8 +292,10 @@ struct Inspector: View {
             Divider()
             VStack(spacing: 11) {
                 if tool.supportsDelivery { DeliveryButton() }
-                if desk.area == nil, let job = try? desk.job(editingDelivery: true) {
-                    OutputNameRow(desk: desk, name: job.outputName)
+                let job = try? desk.job(editingDelivery: true)
+                let output = desk.area == nil ? job?.outputName : nil
+                if let output {
+                    OutputNameRow(names: desk.outputNames, name: output)
                 }
                 HStack(spacing:4) {
                     DestinationPicker()
@@ -319,9 +321,9 @@ struct Inspector: View {
                     }
                     Spacer(minLength:0)
                     if let selection {
-                        if (tool.composite || tool == .split || tool == .officeFormat || tool == .officeSlim), let job = try? desk.job(editingDelivery:true) {
+                        if (tool.composite || tool == .split || tool == .officeFormat || tool == .officeSlim), let job {
                             Text(job.sizedParts ? "\(selection.count) 页" : "\(job.groups.count) 份").font(.callout).foregroundStyle(Color.dim)
-                        } else if (tool.paged || tool == .slice), let job = try? desk.job(editingDelivery:true) {
+                        } else if (tool.paged || tool == .slice), let job {
                             Text("\(job.groups.reduce(0) { $0 + job.outputCount($1) }) 页").font(.callout).foregroundStyle(Color.dim)
                         } else { Text("\(selection.count) 页").font(.callout).foregroundStyle(Color.dim) }
                     }
@@ -331,6 +333,7 @@ struct Inspector: View {
                     Button { desk.quickSave() } label: {
                         Text(tool == .officeSlim ? "导出瘦身副本" : "导出 \(suffix)").frame(maxWidth: .infinity)
                     }.buttonStyle(FilledButton()).help("快速导出 ⌘S")
+                        .modifier(ValidOutputName(names: desk.outputNames, name: output))
                     if tool.printable { IconButton("printer", "打印… ⌘P") { desk.printDocument() } }
                     IconButton("square.and.arrow.up", "另存为 ⇧⌘S") { desk.chooseOutput() }
                 }.disabled(!ready)

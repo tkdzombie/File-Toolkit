@@ -1,5 +1,29 @@
 import SwiftUI
 
+// Only the field and its export actions need updates for each keystroke.
+// Replacing this object starts a new task, so an ending field edit cannot
+// write into the next document.
+@MainActor
+final class OutputNames: ObservableObject {
+    @Published private var drafts: [OutputName: String] = [:]
+    var isEmpty: Bool { drafts.isEmpty }
+    subscript(name: OutputName) -> String? {
+        get { drafts[name] }
+        set {
+            if drafts[name] != newValue { drafts[name] = newValue }
+        }
+    }
+}
+
+struct ValidOutputName: ViewModifier {
+    @ObservedObject var names: OutputNames
+    let name: OutputName?
+
+    func body(content: Content) -> some View {
+        content.disabled(name.map { $0.issue(names[$0]) != nil } ?? false)
+    }
+}
+
 extension OutputName {
     var suffix: String { folder ? "" : "." + (suggestion as NSString).pathExtension }
     var stem: String { String(suggestion.dropLast(suffix.count)) }
@@ -59,17 +83,16 @@ private struct NameInput: NSViewRepresentable {
 }
 
 struct OutputNameRow: View {
-    @ObservedObject var desk: Desk
+    @ObservedObject var names: OutputNames
     let name: OutputName
     var body: some View {
         let label = name.folder ? "文件夹" : "文件名"
-        let draft = desk.outputNames[name]
+        let draft = names[name]
         let issue = name.issue(draft)
         HStack(spacing: 6) {
             Text(issue ?? label).foregroundStyle(issue == nil ? Color.dim : .red).fixedSize()
-            NameInput(text: Binding(get: { desk.outputNames[name] ?? name.stem }, set: { value in
-                if desk.outputNames[name] != value { desk.outputNames[name] = value }
-            }), label: label).id(name).frame(maxWidth: .infinity, minHeight: 24)
+            NameInput(text: Binding(get: { names[name] ?? name.stem }, set: { names[name] = $0 }),
+                      label: label).id(name).frame(maxWidth: .infinity, minHeight: 24)
             if !name.folder { Text(name.suffix).foregroundStyle(Color.dim).fixedSize() }
         }.font(.system(size: 12)).help("直接改名，重名时自动编号")
     }

@@ -383,58 +383,68 @@ struct WheelCard: View {
     let chooseFolder: () -> Void
     let saveAs: () -> Void
 
+    @ViewBuilder private var toolChoice: some View {
+        let items = preview.alternatives
+        if items.isEmpty {
+            Text(preview.action.title).font(.system(size: 15, weight: .semibold))
+        } else {
+            Menu {
+                ForEach(items.indices, id: \.self) { index in
+                    let choice = items[index]
+                    Button { preview.selectAction(choice) } label: {
+                        Label(choice.title, systemImage: choice.symbol)
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(preview.action.title).font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.linkInk)
+                }
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("直接更换工具，不用重新拖入")
+        }
+    }
+
+    @ViewBuilder private var groupingChoice: some View {
+        let modes = preview.groupings
+        if !modes.isEmpty {
+            Menu {
+                ForEach(modes, id: \.self) { mode in
+                    Button { preview.selectGrouping(mode) } label: {
+                        if mode == work.options.grouping {
+                            Label(preview.groupingTitle(mode), systemImage: "checkmark")
+                        } else { Text(preview.groupingTitle(mode)) }
+                    }
+                }
+            } label: {
+                Text(preview.groupingTitle(work.options.grouping)).font(.system(size: 12)).lineLimit(1)
+            }.menuStyle(.borderlessButton).fixedSize().help("选择合并或分别保存")
+        } else if preview.tool.perPageOnly, work.pages.count > 1, work.busy == nil, work.result == nil {
+            Text("\(work.pages.count) 份").font(.caption).foregroundStyle(Color.dim)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 9) {
             HStack(spacing: 10) {
                 Image(systemName: preview.tool.symbol).font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Color.linkInk).frame(width: 38, height: 38)
                     .background(Color.linkInk.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 3) {
-                    let items = preview.alternatives
-                    if items.isEmpty {
-                        Text(preview.action.title).font(.system(size: 15, weight: .semibold))
-                    } else {
-                        Menu {
-                            ForEach(items.indices, id: \.self) { index in
-                                let choice = items[index]
-                                Button { preview.selectAction(choice) } label: {
-                                    Label(choice.title, systemImage: choice.symbol)
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(preview.action.title).font(.system(size: 15, weight: .semibold))
-                                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.linkInk)
-                            }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 5) {
+                        toolChoice
+                        Spacer(minLength: 0)
+                        groupingChoice
+                        if preview.tool != .text && work.busy == nil && work.result == nil && work.error == nil {
+                            CopyPageImageButton(desk: work)
                         }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .help("直接更换工具，不用重新拖入")
+                        IconButton("xmark", work.busy != nil ? "收起" : work.result == nil ? "取消预览" : "关闭", action: close)
                     }
                     Text(preview.tool != .text && work.result == nil ? work.hint ?? preview.sourceTitle : preview.sourceTitle)
                         .lineLimit(1).truncationMode(.middle)
                         .font(.system(size: 12)).foregroundStyle(Color.dim).help(preview.sourceTitle)
                 }
-                Spacer(minLength: 0)
-                let modes = preview.groupings
-                if !modes.isEmpty {
-                    Menu {
-                        ForEach(modes, id: \.self) { mode in
-                            Button { preview.selectGrouping(mode) } label: {
-                                if mode == work.options.grouping {
-                                    Label(preview.groupingTitle(mode), systemImage: "checkmark")
-                                } else { Text(preview.groupingTitle(mode)) }
-                            }
-                        }
-                    } label: {
-                        Text(preview.groupingTitle(work.options.grouping)).font(.system(size: 12))
-                    }.menuStyle(.borderlessButton).fixedSize().help("选择合并或分别保存")
-                } else if preview.tool.perPageOnly, work.pages.count > 1, work.busy == nil, work.result == nil {
-                    Text("\(work.pages.count) 份").font(.caption).foregroundStyle(Color.dim)
-                }
-                if preview.tool != .text && work.busy == nil && work.result == nil && work.error == nil {
-                    CopyPageImageButton(desk: work)
-                }
-                IconButton("xmark", work.busy != nil ? "收起" : work.result == nil ? "取消预览" : "关闭", action: close)
             }
             if let busy = work.busy {
                 Spacer()

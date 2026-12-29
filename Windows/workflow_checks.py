@@ -10,6 +10,7 @@ from quickwheel import auto_tool
 
 def check_workflow(window, root, wait, passed):
     check_catalogue(window, passed)
+    check_fast_navigation(window, root, wait, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -187,6 +188,45 @@ def check_workflow(window, root, wait, passed):
     passed(
         "incomplete cloud PDF, inline retry, measured compression size and saved byte count"
     )
+
+
+def check_fast_navigation(window, root, wait, passed):
+    files = []
+    for index, color in enumerate(("red", "white", "blue", "yellow", "green")):
+        path = root / f"翻页 {index + 1}.png"
+        Image.new("RGB", (510, 640), color).save(path)
+        files.append(path)
+    for quick in (False, True):
+        window.start(files, "pdf", quick)
+        wait()
+        preview = window.card.preview if quick else window.preview
+        assert window.product.count == 5
+        preview.forward.click()
+        preview.forward.click()
+        preview.forward.click()
+        wait()
+        assert window.page == 3, f"lost rapid page turns at {window.page + 1}"
+        assert preview.jump.text() == "4"
+        pixel = preview.pixmap.toImage().pixelColor(10, 10)
+        assert pixel.red() > 230 and pixel.green() > 230 and pixel.blue() < 20
+        preview.back.click()
+        preview.back.click()
+        preview.forward.click()
+        wait()
+        assert window.page == 2 and preview.jump.text() == "3"
+        assert preview.pixmap.toImage().pixelColor(10, 10).blue() > 230
+        preview.forward.click()
+        assert preview.jump.text() == "4", "return to a recent page should be immediate"
+        assert preview.pixmap.toImage().pixelColor(10, 10).green() > 230
+        preview.jump.setText("1")
+        preview.jump.returnPressed.emit()
+        assert window.page == 0 and preview.jump.text() == "1"
+        assert preview.pixmap.toImage().pixelColor(10, 10).red() > 230
+        window.home()
+    passed(
+        "rapid forward and reverse turns reach the requested pixels in editor and tray"
+    )
+    passed("instant return to recent pages by button or page number")
 
 
 def check_finder(window, wait, passed):

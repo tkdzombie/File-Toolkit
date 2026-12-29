@@ -410,8 +410,8 @@ class Preview(QFrame):
         except ValueError:
             page = -1
         self.restore_number()
-        if page >= 0 and page != self.index:
-            self.app.turn(page - self.index)
+        if page >= 0:
+            self.app.show_page(page)
 
     def draw(self, image, n=0, count=0, message=""):
         reset = n != self.index
@@ -425,11 +425,14 @@ class Preview(QFrame):
         self.restore_number()
         self.number.setText(f"/ {count}" if count and image else "—")
         self.jump.setEnabled(bool(image) and count > 1)
-        self.back.setEnabled(bool(image) and n > 0)
-        self.forward.setEnabled(bool(image) and n + 1 < count)
+        self.enable_turns(n, count if image else 0)
         self.fit()
         if reset:
             self.scroll.verticalScrollBar().setValue(0)
+
+    def enable_turns(self, page, count):
+        self.back.setEnabled(0 < page < count)
+        self.forward.setEnabled(0 <= page < count - 1)
 
     def zoom(self, delta):
         if not self.pixmap or self.picture.anchor is not None:
@@ -662,6 +665,8 @@ class Toolkit(QWidget):
         self.receipt = None
         self.quick = False
         self.page = 0
+        self.turn_target = None
+        self.recent_pages = {}
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.timer = QTimer(self)
@@ -1772,9 +1777,31 @@ class Toolkit(QWidget):
         self.run("build", build)
 
     def turn(self, delta):
+        current = self.page if self.turn_target is None else self.turn_target
+        self.show_page(current + delta)
+
+    def show_page(self, page):
         product = self.product or self.draft
-        page = self.page + delta
-        if self.job or not product or not 0 <= page < product.count:
+        if (
+            self.job not in (None, "turn")
+            or not product
+            or not 0 <= page < product.count
+        ):
+            return
+        if self.job is None and page == self.page:
+            return
+        # Keep one renderer and one destination, even on key auto-repeat.
+        self.turn_target = page
+        for preview in (self.preview, self.card.preview):
+            preview.enable_turns(page, product.count)
+        if self.job == "turn":
+            return
+        if page in self.recent_pages:
+            self.turn_target = None
+            self.page = page
+            self.draw(self.recent_pages.pop(page))
+            self.page_status()
+            self.controls()
             return
         self.run("turn", lambda: (page, product.render(page)))
 
@@ -1784,7 +1811,12 @@ class Toolkit(QWidget):
 
     def draw(self, image, message=""):
         pixmap = None
-        if image is not None:
+        if image is None:
+            # A new build owns a new set of renders, even with identical page numbers.
+            self.recent_pages.clear()
+        elif isinstance(image, QPixmap):
+            pixmap = image
+        else:
             data = image.tobytes()
             pixmap = QPixmap.fromImage(
                 QImage(
@@ -1795,6 +1827,19 @@ class Toolkit(QWidget):
                     QImage.Format_RGB888,
                 )
             )
+        if pixmap:
+            # Reuse the exact raster shown on screen. Limit history both by
+            # count and by decoded pixels so zoom never adds another large copy.
+            self.recent_pages[self.page] = pixmap
+            while (
+                len(self.recent_pages) > 6
+                or sum(
+                    frame.width() * frame.height()
+                    for frame in self.recent_pages.values()
+                )
+                > 6_000_000
+            ):
+                del self.recent_pages[next(iter(self.recent_pages))]
         for preview in (self.preview, self.card.preview):
             show = bool(
                 image
@@ -1910,6 +1955,19 @@ class Toolkit(QWidget):
     @Slot(object, object)
     def finished(self, data, error):
         kind, self.job = self.job, None
+        if kind == "turn":
+            target, self.turn_target = self.turn_target, None
+            if not error and target != data[0] and target != self.page:
+                self.show_page(target)
+                return
+            if error or target == self.page:
+                product = self.product or self.draft
+                for preview in (self.preview, self.card.preview):
+                    preview.enable_turns(self.page, product.count)
+                if not error:
+                    self.page_status()
+                    self.controls()
+                    return
         if self.work and self.work.ocr.cancelled:
             self.work.ocr.cancelled = False
             if self.discard_after_stop:
@@ -1980,24 +2038,29 @@ class Toolkit(QWidget):
             else:
                 self.page, image = data
             self.draw(image)
-            if self.product:
-                title = self.input_title()
-                if self.product.documents:
-                    n, name, page, count = self.product.document(self.page)
-                    title = f"{n + 1}/{len(self.product.documents)}  {name}  ·  第 {page + 1}/{count} 页"
-                    self.note.setText("分别保存到新文件夹，遇重名自动编号。")
-                if self.quick:
-                    self.card.describe(title)
-                self.set_status(
-                    ("已导出  " + self.saved.name)
-                    if self.saved
-                    else title
-                    if self.product.documents
-                    else self.card.volume.text()
-                )
-                if not self.saved and not self.product.documents:
-                    self.status.setToolTip(self.card.volume.toolTip())
+            self.page_status()
         self.controls()
+
+    def page_status(self):
+        if self.draft:
+            self.set_status(self.note.text())
+        if self.product:
+            title = self.input_title()
+            if self.product.documents:
+                n, name, page, count = self.product.document(self.page)
+                title = f"{n + 1}/{len(self.product.documents)}  {name}  ·  第 {page + 1}/{count} 页"
+                self.note.setText("分别保存到新文件夹，遇重名自动编号。")
+            if self.quick:
+                self.card.describe(title)
+            self.set_status(
+                ("已导出  " + self.saved.name)
+                if self.saved
+                else title
+                if self.product.documents
+                else self.card.volume.text()
+            )
+            if not self.saved and not self.product.documents:
+                self.status.setToolTip(self.card.volume.toolTip())
 
     def original_folder(self):
         if self.work:

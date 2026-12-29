@@ -667,8 +667,11 @@ class Toolkit(QWidget):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.prepare)
-        self.stack = QStackedWidget()
-        column(self, 0, 0).addWidget(self.stack)
+        # On native Windows a height-for-width constraint from wrapped labels on
+        # an inactive page can prevent the resize event that enables compact mode.
+        # The stack is our only child, so size it directly to the client area.
+        self.stack = QStackedWidget(self)
+        self.stack.setGeometry(self.rect())
         self.progress.connect(self.recognition_progress, Qt.QueuedConnection)
         self.converting.connect(self.office_progress, Qt.QueuedConnection)
         self.make_home()
@@ -721,6 +724,9 @@ class Toolkit(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if not hasattr(self, "stack"):
+            return
+        self.stack.setGeometry(self.rect())
         compact = self.height() < 590 or self.width() < 811
         if compact == self.compact or not hasattr(self, "tiles"):
             return

@@ -354,13 +354,23 @@ def check_catalogue(window, passed):
     regular = window.size()
     window.resize(820, 480)
     QApplication.processEvents()
-    assert window.height() <= 480, (
-        "export and tools can fall below a scaled laptop display"
+    QApplication.processEvents()
+    assert (
+        window.height() <= 480
+        and window.compact
+        and window.stack.size() == window.size()
+    ), (
+        f"compact layout: window={window.size()}, min={window.minimumSize()}, "
+        f"stack={window.stack.size()}, hint={window.minimumSizeHint()}, scale={window.devicePixelRatioF()}"
     )
     for key in window.matches:
         tile = window.tiles[key]
         rect = tile.rect().translated(tile.mapTo(window, QPoint()))
-        assert window.rect().contains(rect) and rect.height() >= 38
+        assert window.rect().contains(rect) and rect.height() >= 38, (
+            key,
+            rect,
+            window.rect(),
+        )
     window.resize(regular)
     QApplication.processEvents()
     passed("compact home keeps all sixteen tools visible on a short display")

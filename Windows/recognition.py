@@ -82,7 +82,32 @@ def recognize(image):
     return boxes
 
 
-def rows(boxes):
+def _align(row, template, aspect):
+    """Map a sparse row to a wider neighbour without moving later amounts left."""
+    values = [""] * len(template)
+    start = 0
+    for x, y, r, b, text, _ in row:
+        closest, best = None, 1.15
+        for i in range(start, len(template)):
+            left, top, right, bottom, *_ = template[i]
+            # OCR boxes are normalised independently on each axis. Native
+            # PDF text already uses points on both axes, so its aspect is 1.
+            unit = max(b - y, bottom - top) * aspect
+            if unit <= 0:
+                continue
+            distance = (
+                min(abs(x - left), abs(r - right), abs(x + r - left - right) / 2) / unit
+            )
+            if distance < best:
+                closest, best = i, distance
+        if closest is None:
+            return None
+        values[closest] = text
+        start = closest + 1
+    return values
+
+
+def rows(boxes, *, aspect=None):
     groups = []
     for box in sorted(boxes, key=lambda b: (b[1] + b[3], b[0])):
         if groups:
@@ -93,7 +118,26 @@ def rows(boxes):
                 groups[-1].append(box)
                 continue
         groups.append([box])
-    return "\n".join("\t".join(b[4] for b in sorted(group)) for group in groups)
+    groups = [sorted(group) for group in groups]
+    output = []
+    for i, group in enumerate(groups):
+        values = [item[4] for item in group]
+        # Treat a lone run as a cell only between table rows, not as a title.
+        inside_table = (
+            0 < i < len(groups) - 1
+            and len(groups[i - 1]) > 1
+            and len(groups[i + 1]) > 1
+        )
+        if aspect and len(group) < 128 and (len(group) > 1 or inside_table):
+            nearby = range(max(0, i - 4), min(len(groups), i + 5))
+            for j in sorted(nearby, key=lambda j: abs(j - i)):
+                other = groups[j]
+                if len(values) < len(other) <= 128:
+                    aligned = _align(group, other, aspect)
+                    if aligned is not None:
+                        values = aligned
+        output.append("\t".join(values))
+    return "\n".join(output)
 
 
 def layer(page, draw):
@@ -277,10 +321,37 @@ def export_text(folder, ext, pages, variant=0, pdf=None):
     return path
 
 
+def _native_bounds(page, area):
+    left, bottom, right, top = page.get_bbox()
+    if not area:
+        return left, bottom, right, top
+    # The preview is top-down after page rotation. PDFium expects unrotated
+    # coordinates in the original PDF, including the CropBox offset.
+    x, y, r, b = area
+    for _ in range(page.get_rotation() // 90):
+        x, y, r, b = y, 1 - r, b, 1 - x
+    width, height = right - left, top - bottom
+    return left + x * width, top - b * height, left + r * width, top - y * height
+
+
+def _page_bounds(obj):
+    # Text inside a Form XObject is in that form's local coordinates.
+    bounds = obj.get_bounds()
+    parent = obj.container
+    while parent is not None:
+        bounds = parent.get_matrix().on_rect(*bounds)
+        parent = parent.container
+    return bounds
+
+
 def read_pages(pdf, opt, cache):
     with pdf.open("rb") as source:
         key = hashlib.file_digest(source, "sha256").digest()
     pages, positions = [], []
+    tabular = opt.tool in {"xlsx", "csv", "docx", "md", "html"}
+    original_only = opt.tool == "text" and opt.choice == 2
+    force_ocr = opt.force or (opt.tool in {"text", "searchable"} and opt.choice == 1)
+    regions = dict(opt.regions)
     with pdfium.PdfDocument(pdf) as doc:
         for i in range(len(doc)):
             if getattr(cache, "cancelled", False):
@@ -291,30 +362,34 @@ def read_pages(pdf, opt, cache):
             textpage = page.get_textpage()
             w, h = page.get_size()
             edge = min(11000, max(2000, round(max(w, h) / max(1, min(w, h)) * 900)))
-            area = dict(opt.regions).get(i)
+            area = regions.get(i)
+            bounds = _native_bounds(page, area)
             text = (
                 ""
-                if area
-                or opt.force
-                or (opt.tool in {"text", "searchable"} and opt.choice == 1)
-                else textpage.get_text_bounded().strip()
+                if not original_only and (area or force_ocr)
+                else textpage.get_text_bounded(*bounds).strip()
             )
-            if (
-                text
-                and opt.tool in {"xlsx", "csv", "docx", "md", "html"}
-                and not page.get_rotation()
-            ):
+            if text and tabular and not page.get_rotation():
                 from pypdfium2 import raw
 
                 parts = []
+                left, bottom, right, top = bounds
                 for obj in page.get_objects(
                     filter=[raw.FPDF_PAGEOBJ_TEXT], textpage=textpage
                 ):
+                    # get_objects includes text outside the visible page. Do
+                    # not restore cropped content during table reconstruction.
+                    x, y, r, t = _page_bounds(obj)
+                    if r <= left or x >= right or t <= bottom or y >= top:
+                        continue
+                    if not (left <= x < r <= right and bottom <= y < t <= top):
+                        parts.clear()  # A clipped run needs bounded extraction.
+                        break
                     part = obj.extract().strip()
                     if part:
-                        x, y, r, t = obj.get_bounds()
                         parts.append((x, -t, r, -y, part, 1))
-                if parts and any("\t" in row for row in rows(parts).splitlines()):
+                candidate = rows(parts, aspect=1)
+                if "\t" in candidate:
                     # Some PDFs store a word as a series of separate glyphs.
                     # Keep native extraction when runs touch or overlap.
                     runs = sorted(parts, key=lambda b: (round(b[1]), b[0]))
@@ -323,11 +398,11 @@ def read_pages(pdf, opt, cache):
                         for a, b in zip(runs, runs[1:])
                     )
                     if not crowded:
-                        text = rows(parts)
+                        text = candidate
             textpage.close()
             page.close()
             boxes = []
-            if not text and not (opt.tool == "text" and opt.choice == 2):
+            if not text and not original_only:
                 token = (key, i, area)
                 if token not in cache:
                     image = page_image(pdf, i, edge)
@@ -337,7 +412,10 @@ def read_pages(pdf, opt, cache):
                         )
                     cache[token] = recognize(image)
                 boxes = cache[token]
-                text = rows(boxes)
+                aspect = h / max(w, 1)
+                if area:
+                    aspect *= (area[3] - area[1]) / (area[2] - area[0])
+                text = rows(boxes, aspect=aspect if tabular else None)
             pages.append(text.replace("\r\n", "\n"))
             positions.append(boxes)
     return pages, positions

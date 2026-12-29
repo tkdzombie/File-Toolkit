@@ -164,6 +164,7 @@ def sheets(files, opt, target):
         return data
 
     results = {}
+    titles = {}
     if opt.choice in (3, 4):
         if len(tables) != 2:
             raise ValueError("请选择两张表。")
@@ -172,19 +173,15 @@ def sheets(files, opt, target):
         if opt.choice == 4:
             before = index(left)
             diff = [keys + ["变化", "字段", "原值", "新值"]]
+            fields = [col for col in columns if col not in keys]
             for key in dict.fromkeys([*before, *lookup]):
                 a, b = before.get(key, {}), lookup.get(key, {})
-                for col in columns:
-                    if col not in keys and (a.get(col) != b.get(col) or not a or not b):
-                        diff.append(
-                            [
-                                *key,
-                                "新增" if not a else "删除" if not b else "修改",
-                                col,
-                                a.get(col),
-                                b.get(col),
-                            ]
-                        )
+                change = "新增" if not a else "删除" if not b else "修改"
+                if not fields and (not a or not b):
+                    diff.append([*key, change, None, None, None])
+                for col in fields:
+                    if not a or not b or a.get(col) != b.get(col):
+                        diff.append([*key, change, col, a.get(col), b.get(col)])
             results["核对"] = diff
         else:
             a, b = ([str(v).strip() for v in t[0]] for t in sources)
@@ -204,21 +201,29 @@ def sheets(files, opt, target):
                 continue
             if opt.choice == 1:
                 seen.add(values)
-            title = "汇总"
+            group = "汇总"
             if opt.choice == 2:
-                title = " ".join(str(r.get(k) or "空白") for k in keys)
+                # Display names may collide. Keep values and column boundaries
+                # distinct, including False, 0 and a literal "空白".
+                cells = tuple(r.get(k) for k in keys)
+                group = tuple(None if v in ("", None) else (type(v), v) for v in cells)
+                if group not in titles:
+                    titles[group] = " ".join(
+                        "空白" if v in ("", None) else str(v) for v in cells
+                    )
             if opt.choice == 5:
                 size = int(opt.value or 100)
                 if size <= 0:
                     raise ValueError("请输入正整数。")
-                title = f"分组 {n // size + 1}"
-            results.setdefault(title, [columns]).append(values)
+                group = f"分组 {n // size + 1}"
+            results.setdefault(group, [columns]).append(values)
     if not 1 <= len(results) <= 200:
         raise ValueError("请检查数据量，最多拆分 200 组。")
     wb = Workbook()
     wb.remove(wb.active)
     preview = []
-    for title, data in results.items():
+    for group, data in results.items():
+        title = titles.get(group, group)
         safe = re.sub(r"[\\/:*?\[\]]", "_", title)[:26] or "数据"
         sheet = wb.create_sheet(safe)
         add_rows(sheet, data)

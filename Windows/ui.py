@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+from dataclasses import replace
 from functools import partial
 
 from PySide6.QtCore import (
@@ -54,6 +55,24 @@ from engine import ROOT, TOOLS, TYPES, Options, Workspace, check_files, publish
 from board import arrange
 from delivery import finish, Delivery, ELIGIBLE
 from quickwheel import Wheel, auto_tool, dropped
+
+EDITABLE = TEXT - {"searchable"}
+
+
+def proof_key(files, options):
+    """Bind corrections to the same source pages, independently of export layout."""
+    if options.tool not in EDITABLE or (options.tool, options.choice) in {
+        ("pptx", 0),
+        ("docx", 1),
+    }:
+        return None
+    versions = []
+    for path in files:
+        stat = path.stat()
+        versions.append((path, stat.st_ino, stat.st_size, stat.st_mtime_ns))
+    mode = options.choice if options.tool == "text" else int(options.force)
+    return tuple(versions), options.pages.strip(), options.regions, mode
+
 
 STYLE = """
 QWidget { color:#20243b; font-size:14px; }
@@ -441,6 +460,7 @@ class Toolkit(QWidget):
         self.regions = []
         self.rotations = ()
         self.corrections = ()
+        self.corrected_key = self.preview_key = self.last_tool = None
         self.draft = None
         self.directory = Path.home()
         self.job = None
@@ -466,7 +486,7 @@ class Toolkit(QWidget):
         menu.addAction("退出", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self.tray_click)
-        self.wheel = Wheel(lambda: not self.files and self.job is None)
+        self.wheel = Wheel(self.can_start)
         self.wheel.chosen.connect(lambda files, tool: self.start(files, tool, True))
         index = self.wheel_mode.findData(self.preferences.value("wheelMode", "hold"))
         self.wheel_mode.setCurrentIndex(max(0, index))
@@ -688,6 +708,12 @@ class Toolkit(QWidget):
         self.note = label("", "small")
         self.note.setWordWrap(True)
         settings.addWidget(self.note)
+        self.copy_previous = button("本次未使用上次校对 · 复制旧稿", self.copy_draft)
+        self.copy_previous.setToolTip(
+            "还原原件、页码、选区和识别方式可恢复。返回首页会清除校对。"
+        )
+        self.copy_previous.hide()
+        settings.addWidget(self.copy_previous)
         self.preview = Preview(self)
         body.addWidget(self.preview, 1)
         self.save = SaveRow(self)
@@ -729,7 +755,7 @@ class Toolkit(QWidget):
         if paths and not self.job and event.possibleActions() & Qt.CopyAction:
             event.setDropAction(Qt.CopyAction)
             event.accept()
-            if self.files:
+            if self.files and self.saved is None:
                 self.append_files(paths)
             else:
                 self.start(paths, tool or auto_tool(paths))
@@ -744,7 +770,7 @@ class Toolkit(QWidget):
     def pick(self, tool=None):
         if self.job:
             return
-        if self.files:
+        if self.files and self.saved is None:
             self.add()
             return
         files = self.choose()
@@ -799,16 +825,30 @@ class Toolkit(QWidget):
         self.sync_inputs(min(i, len(self.files) - 1))
         self.changed()
 
+    def can_start(self):
+        return (
+            self.job is None
+            and (not self.files or self.saved is not None)
+            and QApplication.activeModalWidget() is None
+        )
+
     def start(self, files, tool, quick=False):
-        if self.job or self.files:
+        if not self.can_start():
             return
         try:
             check_files(files)
         except ValueError as error:
-            self.hint.setText(str(error))
+            if self.files:
+                self.set_status(str(error))
+            else:
+                self.hint.setText(str(error))
             if quick:
                 self.tray.showMessage("File Toolkit", str(error))
             return
+        # A fresh drop after export must never silently merge the previous job
+        # or reuse its destination. Explicit "添加" still extends that job.
+        if self.saved is not None:
+            self.home()
         self.work = Workspace()
         self.work.ocr.progress = self.progress.emit
         self.quick = quick
@@ -946,17 +986,29 @@ class Toolkit(QWidget):
         self.delivery = Delivery()
         self.delivery_button.setText("导出选项")
         tool = self.tools.currentData()
+        keep_scope = (
+            self.corrections and self.last_tool in EDITABLE and tool in EDITABLE
+        )
+        force = (
+            self.variant.currentIndex() == 1
+            if self.last_tool == "text"
+            else self.force.isChecked()
+        )
+        self.last_tool = tool
         self.variant.blockSignals(True)
         self.variant.clear()
         self.variant.addItems(VARIANTS.get(tool, []))
+        if keep_scope and (tool == "pptx" or (tool == "text" and force)):
+            self.variant.setCurrentIndex(1)
         self.variant.blockSignals(False)
         self.variant.setVisible(tool in VARIANTS)
-        self.regions.clear()
+        if not keep_scope:
+            self.regions.clear()
         self.rotations = ()
         self.value.clear()
         self.new_value.clear()
         self.more.clear()
-        self.force.setChecked(False)
+        self.force.setChecked(bool(keep_scope and force))
         self.update_fields()
 
     def update_fields(self):
@@ -1073,6 +1125,11 @@ class Toolkit(QWidget):
             if self.quick:
                 self.card.name.setText("已复制文字")
 
+    def copy_draft(self):
+        if self.corrections:
+            QApplication.clipboard().setText("\n\n".join(self.corrections))
+            self.set_status("已复制上次校对")
+
     def proofread(self):
         if not self.product or not self.product.proof:
             return
@@ -1081,7 +1138,7 @@ class Toolkit(QWidget):
         dialog.resize(680, 540)
         box = column(dialog)
         pages = list(self.product.proof)
-        editable = self.tools.currentData() in TEXT - {"searchable"}
+        editable = self.preview_key is not None
         pick = QComboBox()
         pick.addItems([f"第 {n + 1} 页" for n in range(len(pages))])
         edit = QPlainTextEdit()
@@ -1108,9 +1165,12 @@ class Toolkit(QWidget):
             )
         )
         box.addWidget(edit)
+        hint = "用 Tab 分列，修改后点应用" if editable else "只读预览"
+        if editable and self.corrections and self.preview_key != self.corrected_key:
+            hint = "应用新修改会替换上次校对"
         box.addLayout(
             line(
-                label("用 Tab 分列，修改后点应用" if editable else "只读预览", "small"),
+                label(hint, "small"),
                 None,
                 button("取消", dialog.reject),
                 button("应用" if editable else "完成", dialog.accept, "primary"),
@@ -1118,12 +1178,13 @@ class Toolkit(QWidget):
         )
         if dialog.exec() and editable:
             pages[current] = edit.toPlainText()
-            self.changed()
-            self.corrections = tuple(pages)
+            if tuple(pages) != self.product.proof:
+                self.corrections = tuple(pages)
+                self.corrected_key = self.preview_key
+                self.changed()
 
     def changed(self):
         if self.files and not self.job:
-            self.corrections = ()
             self.draft = None
             self.product = self.saved = None
             self.controls()
@@ -1135,8 +1196,9 @@ class Toolkit(QWidget):
         if self.job or not self.files:
             return
         self.timer.stop()
-        current = self.page if self.regions or self.corrections else 0
+        current = self.page
         self.page = 0
+        self.preview_key = None
         self.product = self.saved = self.draft = None
         tool = self.tools.currentData()
         value = (
@@ -1153,17 +1215,23 @@ class Toolkit(QWidget):
             self.new_value.text() if not self.new_value.isHidden() else "",
             tuple(self.regions),
             not self.force.isHidden() and self.force.isChecked(),
-            self.corrections,
-            self.rotations if not self.arrange.isHidden() else (),
+            rotations=self.rotations if not self.arrange.isHidden() else (),
         )
         files = list(self.files)
         work = self.work
         delivery = self.delivery
+        draft, draft_key = self.corrections, self.corrected_key
 
         def build():
             issue = ""
+            key = proof_key(files, options)
+            use_draft = key is not None and key == draft_key
             try:
-                product = work.build(files, options)
+                product = work.build(
+                    files, replace(options, proof=draft) if use_draft else options
+                )
+                if key is not None and key != proof_key(files, options):
+                    raise ValueError("识别过程中原件发生变化，请重新预览。")
                 if tool in ELIGIBLE:
                     product = finish(product, delivery, work.latest)
             except ValueError as exc:
@@ -1171,8 +1239,16 @@ class Toolkit(QWidget):
                     raise
                 issue = str(exc)
                 product = work.build(files, Options("pdf", options.pages))
-            index = min(current, product.count - 1)
-            return product, product.render(index), issue, index
+            index = (
+                min(current, product.count - 1) if options.regions or use_draft else 0
+            )
+            return (
+                product,
+                product.render(index),
+                issue,
+                index,
+                key if not issue else None,
+            )
 
         self.draw(None, "正在准备预览…")
         self.run("build", build)
@@ -1236,6 +1312,9 @@ class Toolkit(QWidget):
         ):
             control.setEnabled(idle)
         self.undo.setVisible(bool(self.regions))
+        self.copy_previous.setVisible(
+            bool(idle and self.corrections and self.preview_key != self.corrected_key)
+        )
         for control in (self.review, self.card.copy, self.copy):
             control.setVisible(bool(self.product and self.product.proof))
             control.setEnabled(idle)
@@ -1297,7 +1376,7 @@ class Toolkit(QWidget):
                 self.card.preview.draw(None, message="已保存到\n" + str(data.parent))
         else:
             if kind == "build":
-                self.product, image, issue, self.page = data
+                self.product, image, issue, self.page, self.preview_key = data
                 if issue:
                     self.draft, self.product = self.product, None
                     self.draw(image)
@@ -1350,8 +1429,14 @@ class Toolkit(QWidget):
         if self.saved:
             self.reveal_file()
         elif self.product and not self.job and not self.timer.isActive():
-            product, directory = self.product, self.directory
-            self.run("save", lambda: publish(product, directory))
+            product, directory, root = self.product, self.directory, self.work.root
+
+            def save():
+                if directory.resolve().is_relative_to(root.resolve()):
+                    raise ValueError("此临时目录会自动清理，请换一个保存位置。")
+                return publish(product, directory)
+
+            self.run("save", save)
 
     def reveal_file(self):
         if self.saved:
@@ -1389,6 +1474,8 @@ class Toolkit(QWidget):
         self.delivery = Delivery()
         self.draft = None
         self.corrections = ()
+        self.corrected_key = self.preview_key = self.last_tool = None
+        self.copy_previous.hide()
         self.regions.clear()
         self.rotations = ()
         self.value.clear()

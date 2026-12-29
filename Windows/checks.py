@@ -149,9 +149,25 @@ def test(app, root, log, output):
     assert len(list(source.glob("*.pdf"))) == 1
     red, green, blue = page_image(pdf, 0, 600).getpixel((8, 8))
     assert green > red and green > blue, "page order"
-    window.home()
     passed(
         "JPG + PNG drag, preview, reorder, duplicate confirmation and actual PDF pixels"
+    )
+    next_input = target / b.name
+    next_input.write_bytes(b.read_bytes())
+    existing = next_input.with_suffix(".pdf")
+    existing.write_bytes(b"keep this file")
+    drop(window, [next_input], QPoint(320, 120))
+    assert window.files == [next_input] and window.product.count == 1
+    assert window.directory == target and not window.saved
+    expected = target / (b.stem + " (1).pdf")
+    assert not expected.exists()
+    window.confirm_button.click()
+    wait()
+    assert window.saved == expected and len(PdfReader(expected).pages) == 1
+    assert existing.read_bytes() == b"keep this file"
+    window.home()
+    passed(
+        "new drop after export isolates files and destination, confirms once without overwriting"
     )
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QListWidget, QPushButton
@@ -228,6 +244,18 @@ def test(app, root, log, output):
     second = publish(result, target)
     assert first != second and first.read_bytes() == second.read_bytes()
     passed("horizontal join, mixed ranges and safe duplicate names")
+    batch = work.build([pdf], Options("split"))
+    batches = target / "批量导出"
+    batches.mkdir()
+    first = publish(batch, batches)
+    (first / "001.pdf").write_bytes(b"original")
+    second = publish(batch, batches)
+    assert second.name == first.name + " (1)"
+    assert (first / "001.pdf").read_bytes() == b"original"
+    assert len(PdfReader(second / "001.pdf").pages) == 1
+    passed(
+        "duplicate batch folder preserves previous contents and saves separate results"
+    )
     protected = PdfWriter()
     protected.add_blank_page(width=100, height=120)
     protected.encrypt("test-document")
@@ -279,12 +307,30 @@ def test(app, root, log, output):
     window.card.confirm.click()
     wait()
     assert not window.saved and window.product
+    window.directory = window.work.root
+    window.card.confirm.click()
+    wait()
+    assert not window.saved and window.product and "临时目录" in window.status.toolTip()
+    passed(
+        "temporary workspace rejected as export destination without losing preview result"
+    )
     window.card.save.buttons[0].click()
     window.card.confirm.click()
     wait()
     assert window.saved and window.saved.is_file() and not window.isVisible()
-    window.home()
     passed("invalid folder, retry, confirm without opening editor")
+    assert wheel.available()
+    wheel.show()
+    drop(wheel, [next_input], QPoint(162, 52))
+    assert window.quick and not window.saved and window.files == [next_input]
+    assert window.directory == target and not wheel.available()
+    window.card.details.click()
+    drop(window, [a], QPoint(320, 120))
+    assert window.files == [next_input, a] and window.product.count == 2
+    window.home()
+    passed(
+        "wheel reopens after save and unconfirmed tasks still accept additional inputs"
+    )
     from features import GROUPS
     import sys
 
@@ -333,9 +379,38 @@ def test(app, root, log, output):
     window.review.click()
     wait()
     assert window.product.source.read_text(encoding="utf-8-sig") == "校对完成 2026"
-    window.home()
     passed(
         "all tool groups, wheel OCR, tray text, region OCR, undo and edited TXT readback"
+    )
+    from openpyxl import load_workbook
+
+    window.tools.setCurrentIndex(window.tools.findData("xlsx"))
+    wait()
+    assert window.product.proof == ("校对完成 2026",)
+    window.variant.setCurrentIndex(1)
+    wait()
+    assert load_workbook(window.product.source).active["A1"].value == "校对完成 2026"
+    passed("OCR corrections survive editable format and Excel layout changes")
+    window.add_region((0, 0, 1, 0.31))
+    wait()
+    assert "文档" in window.product.proof[0] and window.copy_previous.isVisible()
+    window.undo.click()
+    wait()
+    assert window.product.proof == ("校对完成 2026",)
+    window.force.setChecked(True)
+    wait()
+    assert "文档" in window.product.proof[0]
+    window.force.setChecked(False)
+    wait()
+    assert window.product.proof == ("校对完成 2026",)
+    window.append_files([a])
+    window.pages.setText("2")
+    wait()
+    assert window.product.count == 1 and "校对完成" not in window.product.proof[0]
+    window.home()
+    assert not window.corrections
+    passed(
+        "OCR drafts paused on region, recognition mode or input change and cleared on return"
     )
     window.start([fixture, fixture], "searchable")
     window.home()
@@ -376,10 +451,12 @@ def test(app, root, log, output):
     for path, digest in originals.items():
         assert hashlib.sha256(path.read_bytes()).digest() == digest
     from extended_checks import exercise, office_tests, studio_tests
+    from office_checks import run_office_checks
 
     searchable = exercise(work, root, passed)
     office_tests(work, root, searchable, passed)
     studio_tests(work, root, searchable, passed)
+    run_office_checks(work, root, passed)
     window.home()
     exercise_svg(work, root, passed)
     fixture = svg_fixture(root)

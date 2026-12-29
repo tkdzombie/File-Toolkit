@@ -75,10 +75,22 @@ enum TransferTests {
         desk.receive([z],as:.text)
         try await BatchTests.wait(desk)
         guard let txt = desk.result else { throw DeskError("没有文字文件") }
+        let extracted = try String(contentsOf: txt, encoding: .utf8)
+        let original = board.changeCount
+        desk.copyText(to: board)
+        try expect(desk.busy != nil && board.changeCount == original, "已导出文字的读取不阻塞主线程")
+        board.clearContents()
+        board.setString("其他内容", forType: .string)
+        try await BatchTests.wait(desk)
+        try expect(board.string(forType: .string) == "其他内容", "已导出文字不覆盖其他复制操作")
+        desk.copyText(to: board)
+        try await BatchTests.wait(desk)
+        try expect(board.string(forType: .string) == extracted, "重试得到完整文字")
+        let copied = board.changeCount
         try FileManager.default.removeItem(at:txt)
         desk.copyResult(to:board)
         try await BatchTests.wait(desk)
-        try expect(reference()?.standardizedFileURL == folder.standardizedFileURL && desk.error != nil,
+        try expect(board.changeCount == copied && desk.error != nil,
                    "文件移走后不写入失效地址")
         print("OK  result file/folder drag providers, scoped continuation, private pasteboard and missing output")
     }

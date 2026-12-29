@@ -1070,12 +1070,27 @@ final class Desk: ObservableObject {
         guard busy == nil, !pages.isEmpty else { return }
         let before = board.changeCount
         if let file = result, file.pathExtension == "txt", quickResult || areaOutput == .text {
-            do {
-                try receipt?.validate()
-                let value = try String(contentsOf:file,encoding:.utf8)
-                try receipt?.validate()
-                copy(value, to: board, ifUnchanged: before)
-            } catch { self.error = error.localizedDescription }
+            guard let published, published.target == file else {
+                error = "未能核对导出结果，请在访达中检查。"
+                return
+            }
+            busy = "正在读取文字…"
+            error = nil
+            hint = nil
+            Task {
+                defer { busy = nil }
+                do {
+                    let value = try await background {
+                        try published.validate()
+                        let text = try String(contentsOf: file, encoding: .utf8)
+                        try published.validate()
+                        return text
+                    }
+                    guard self.published?.dragTag == published.dragTag, result == file else { return }
+                    copy(value, to: board, ifUnchanged: before)
+                } catch is CancellationError { toast("已停止") }
+                catch { self.error = error.localizedDescription }
+            }
             return
         }
         guard area == nil else { return }

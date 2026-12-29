@@ -684,6 +684,7 @@ class Card(QWidget):
 
 class Toolkit(QWidget):
     progress = Signal(int, int)
+    rendering = Signal(int, int)
     converting = Signal(int, int, int)
 
     def __init__(self, preferences=None):
@@ -730,6 +731,7 @@ class Toolkit(QWidget):
         self.stack = QStackedWidget(self)
         self.stack.setGeometry(self.rect())
         self.progress.connect(self.recognition_progress, Qt.QueuedConnection)
+        self.rendering.connect(self.page_progress, Qt.QueuedConnection)
         self.converting.connect(self.office_progress, Qt.QueuedConnection)
         self.make_home()
         self.make_editor()
@@ -1346,6 +1348,7 @@ class Toolkit(QWidget):
         self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
         self.work.file_progress = self.converting.emit
+        self.work.page_progress = self.rendering.emit
         self.quick = quick
         self.place = self.page = 0
         self.files = list(files)
@@ -2247,6 +2250,13 @@ class Toolkit(QWidget):
         if self.job == "build" and self.work and not self.work.ocr.cancelled:
             span = str(first) if first == last else f"{first}–{last}"
             message = f"正在转换文档  {span} / {total}"
+            self.draw(None, message)
+            self.set_status(message)
+
+    @Slot(int, int)
+    def page_progress(self, n, count):
+        if self.job == "build" and self.work and not self.work.ocr.cancelled:
+            message = f"正在处理页面  {n} / {count}"
             self.draw(None, message)
             self.set_status(message)
 

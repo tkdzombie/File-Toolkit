@@ -10,7 +10,7 @@ from functools import lru_cache
 from io import BytesIO
 
 import pypdfium2 as pdfium
-from engine import Product, page_image
+from engine import Product, page_image, render_page
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
@@ -410,7 +410,7 @@ def read_pages(pdf, opt, cache):
             if not text and not original_only:
                 token = (key, i, area)
                 if token not in cache:
-                    image = page_image(pdf, i, edge)
+                    image = render_page(doc, i, edge)
                     if area:
                         image = image.crop(
                             tuple(int(v * d) for v, d in zip(area, image.size * 2))

@@ -14,6 +14,7 @@ def check_workflow(window, root, wait, passed):
     check_board_loading(window, root, wait, passed)
     check_original_loading(window, root, wait, passed)
     check_live_edits(window, root, wait, passed)
+    check_page_progress(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
@@ -270,6 +271,37 @@ def check_copy_race(window, root, wait, passed):
     assert window.saved.is_file()
     window.home()
     passed("a newer clipboard update wins during text and result checks")
+
+
+def check_page_progress(window, root, wait, passed):
+    from engine import Options, Workspace
+    from reportlab.pdfgen.canvas import Canvas
+
+    doc = root / "按页转换.pdf"
+    pdf = Canvas(str(doc), pagesize=(36, 48))
+    for color in ("red", "blue", "yellow"):
+        pdf.setFillColor(color)
+        pdf.rect(0, 0, 36, 48, fill=1)
+        pdf.showPage()
+    pdf.save()
+    work = Workspace()
+    steps = []
+    work.page_progress = lambda n, total: steps.append((n, total))
+    try:
+        images = work.build([doc], Options("png", "2,1,2,3"))
+        assert steps == [(n, 4) for n in range(1, 5)], "no selected-page progress"
+        for path, channel in zip(images.views, (2, 0, 2, 1), strict=True):
+            with Image.open(path) as picture:
+                assert picture.getpixel((10, 10))[channel] > 220
+        steps.clear()
+        work.build([doc], Options("gray"))
+        assert steps == [(1, 3), (2, 3), (3, 3)]
+    finally:
+        work.close()
+    doc.rename(root / "转换完毕.pdf")
+    passed(
+        "raster and grayscale progress follows selected page order and releases the source"
+    )
 
 
 def check_live_edits(window, root, wait, passed):

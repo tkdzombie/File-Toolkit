@@ -204,18 +204,22 @@ def selection(text, count):
 def page_image(file, index=0, edge=1200):
     # Calls to PDFium are serialized by the single document worker.
     with pdfium.PdfDocument(file) as doc:
-        page = doc[index]
+        return render_page(doc, index, edge)
+
+
+def render_page(doc, index, edge):
+    page = doc[index]
+    try:
+        longest = max(page.get_size())
+        if longest <= 0:
+            raise ValueError("页面尺寸不正确。")
+        bitmap = page.render(scale=min(8, edge / longest))
         try:
-            longest = max(page.get_size())
-            if longest <= 0:
-                raise ValueError("页面尺寸不正确。")
-            bitmap = page.render(scale=min(8, edge / longest))
-            try:
-                return bitmap.to_pil().convert("RGB")
-            finally:
-                bitmap.close()
+            return bitmap.to_pil().convert("RGB")
         finally:
-            page.close()
+            bitmap.close()
+    finally:
+        page.close()
 
 
 def compose(pages, across, gap=0):
@@ -339,6 +343,7 @@ class Workspace:
         self.ocr = RecognitionCache()
         self.latest = None
         self.file_progress = None
+        self.page_progress = None
 
     def close(self):
         self.temp.cleanup()
@@ -346,6 +351,16 @@ class Workspace:
     def checkpoint(self):
         if self.ocr.cancelled:
             raise InterruptedError("已停止")
+
+    def rendering(self, number, count):
+        self.checkpoint()
+        # Long files shouldn't enqueue thousands of repaints.
+        if (
+            self.page_progress
+            and count > 1
+            and (number == count or (number - 1) % math.ceil(count / 100) == 0)
+        ):
+            self.page_progress(number, count)
 
     def prepare_office(self, files):
         """One private Office process per small group, never two equal output names."""
@@ -455,22 +470,31 @@ class Workspace:
         indices = selection(options.pages, len(sources))
         if options.rotations and len(options.rotations) != len(indices):
             raise ValueError("页数已变化，请重新整理。")
-        for index, n in enumerate(indices, 1):
-            self.checkpoint()
-            source, page = sources[n]
-            if page is None:
-                from vector_svg import svg_image
+        # Consecutive pages of a scan can share a reader. Close the previous
+        # source on a file change and release it on cancellation or failure.
+        current = None
+        with contextlib.ExitStack() as reader:
+            for index, n in enumerate(indices, 1):
+                self.rendering(index, len(indices))
+                source, page = sources[n]
+                if source != current:
+                    reader.close()
+                    current = source
+                    if page is not None:
+                        doc = reader.enter_context(pdfium.PdfDocument(source))
+                if page is None:
+                    from vector_svg import svg_image
 
-                image = svg_image(source, edge)
-                if options.tool == "jpg":
-                    image = rgb(image)
-            else:
-                image = page_image(source, page, edge)
-            if options.rotations:
-                image = image.rotate(-options.rotations[index - 1], expand=True)
-            path = batch / f"{index:03}.{options.tool}"
-            image.save(path, quality=93)
-            items.append(path)
+                    image = svg_image(source, edge)
+                    if options.tool == "jpg":
+                        image = rgb(image)
+                else:
+                    image = render_page(doc, page, edge)
+                if options.rotations:
+                    image = image.rotate(-options.rotations[index - 1], expand=True)
+                path = batch / f"{index:03}.{options.tool}"
+                image.save(path, quality=93)
+                items.append(path)
         if len(items) == 1:
             return Product(items[0], name + items[0].suffix, tuple(items), 1)
         return Product(batch, name, tuple(items), len(items))
@@ -662,9 +686,10 @@ class Workspace:
             if tool in {"compress", "gray"}:
                 quality, edge = [(76, 1660), (58, 1120), (90, 2380)][variant]
                 out = PdfWriter()
+                doc = stack.enter_context(pdfium.PdfDocument(pdf))
                 for i, page in enumerate(writer.pages):
-                    self.checkpoint()
-                    image = page_image(pdf, i, edge)
+                    self.rendering(i + 1, count)
+                    image = render_page(doc, i, edge)
                     if tool == "gray":
                         image = image.convert("L")
                     tmp = folder / "render.pdf"

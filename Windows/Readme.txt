@@ -1,9 +1,11 @@
-File Toolkit 2.1.0   /   Windows x64
+File Toolkit 2.2.0   /   Windows x64
 解压整个文件夹，然后双击 File Toolkit.exe。请保留 _internal 和 Office 文件夹。
 拖入文件，看过预览后改名、选保存位置，再点「确认导出」。同名文件自动编号。
 多份 Word、Excel 或 PPT 默认分别转 PDF。照片默认合成一份，可在预览中切换。
 Ctrl+V 粘贴截图识字，Ctrl+K 搜工具。首页右键工具可固定到常用。
-Ctrl+G 输入页码，Ctrl+滚轮缩放，Ctrl+0 适应整页。Ctrl+Shift+S 编辑输出名。
+整页预览时滚轮翻页，放大后滚轮在页内移动。Ctrl+滚轮缩放，Ctrl+0 适应整页。
+Ctrl+G 输入页码，Ctrl+Shift+S 编辑输出名。预览生成时仍可修改页码范围。
+保存位置旁的时钟可选最近用过的六个文件夹，退出程序后清空。新任务默认保存在原文件夹。
 保存后拖入下一批会新开任务。需要合并到上一批时，点「添加」。
 转 Excel 或 CSV 时点「校对」，可对照原稿改数字、纠正整行错列。结束前请先保存或复制。
 相同原件、页码、区域和识别模式下可沿用校对。换过原件请先刷新预览。
@@ -15,7 +17,7 @@ Ctrl+G 输入页码，Ctrl+滚轮缩放，Ctrl+0 适应整页。Ctrl+Shift+S 编
 裁剪只改变 PDF 可见范围。灰度及有损压缩会使页面变为图片。请保留原件。
 
 Project and corresponding build instructions
-https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.1.0/Windows
+https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.2.0/Windows
 
 Third-party notices and license terms are in Notices, _internal and Office (when included).
 Qt for Python and Qt are dynamically linked under LGPLv3. Recipients may replace the

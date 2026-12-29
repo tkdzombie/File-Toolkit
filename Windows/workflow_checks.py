@@ -116,6 +116,23 @@ def check_workflow(window, root, wait, passed):
     assert window.product.count == 2 and window.product.source.is_file()
     window.directory = out
     window.card.output.field.setText("发给客户 · 定稿")
+    window.card.preview.forward.click()
+    wait()
+    menu = window.card.heading.menu()
+    choices = {item.data(): item for item in menu.actions()}
+    choices["text"].trigger()
+    wait()
+    assert window.quick and not window.isVisible() and window.page == 1
+    assert window.directory == out and window.product.proof[1].strip() == "Beta"
+    assert window.card.copy.isVisible() and window.card.output.suffix.text() == ".txt"
+    choices["pdf"].trigger()
+    wait()
+    assert window.card.output.field.text() == "发给客户 · 定稿"
+    assert window.directory == out and window.page == 1 and not window.saved
+    assert window.product.source.is_file() and window.card.batch.currentIndex() == 0
+    passed(
+        "switch between PDF and OCR in the tray, retaining page, name, merge choice and destination"
+    )
     window.card.preview.plus.click()
     window.card.details.click()
     assert window.preview.step == window.card.preview.step == 1

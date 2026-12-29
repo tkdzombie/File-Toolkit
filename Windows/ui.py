@@ -114,6 +114,11 @@ QComboBox:hover, QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus {border-c
 QPushButton:focus, QPushButton#tile:focus {border:1px solid #8587ea;}
 QPushButton#category {background:transparent; color:#616981; padding:6px 10px; }
 QPushButton#category:checked, QPushButton#category:hover {background:#ebeaff; color:#494ac8;}
+QPushButton#quickTool {padding:3px 22px 3px 6px; background:transparent; text-align:left;
+                       font-size:18px; font-weight:600; color:#20243b;}
+QPushButton#quickTool:hover {background:#f1f3fe; color:#4345be;}
+QPushButton#quickTool:disabled {background:transparent; color:#20243b;}
+QPushButton#quickTool::menu-indicator {subcontrol-position: right center; right: 4px;}
 QListWidget::item {padding:5px; border-radius:5px;}
 QListWidget::item:selected {background:#e6e7ff; color:#37399d;}
 QToolTip, QMenu, QComboBox QAbstractItemView {background:white; color:#242843;}
@@ -547,7 +552,30 @@ class Card(QWidget):
         self.setObjectName("paper")
         self.setFixedSize(390, 492)
         box = column(self, 16, 10)
-        self.heading = label("", "title")
+        self.heading = QPushButton()
+        self.heading.setObjectName("quickTool")
+        self.heading.setCursor(Qt.PointingHandCursor)
+        self.heading.setToolTip("直接更换工具，不用重新拖入")
+        self.choices = QMenu(self.heading)
+        for key in (
+            "pdf",
+            "text",
+            "docx",
+            "xlsx",
+            "pptx",
+            "jpg",
+            "png",
+            "long",
+            "compress",
+            "searchable",
+            "split",
+        ):
+            entry = self.choices.addAction(symbol(key), TOOLS[key])
+            entry.setData(key)
+        self.choices.triggered.connect(
+            lambda action: app.change_quick_tool(action.data())
+        )
+        self.heading.setMenu(self.choices)
         self.name = label("", "small")
         self.batch = batch_mode(app)
         self.preview = Preview(app)
@@ -634,6 +662,7 @@ class Toolkit(QWidget):
         self.make_editor()
         self.card = Card(self)
         self.suggestion = None
+        self.output_names = {}
         self.output.field.textChanged.connect(self.card.output.field.setText)
         self.card.output.field.textChanged.connect(self.output.field.setText)
         for host in (self, self.card):
@@ -1150,6 +1179,7 @@ class Toolkit(QWidget):
         if quick:
             self.hide()
             self.card.heading.setText(TOOLS[tool])
+            self.card.heading.setMenu(self.card.choices)
             self.card.describe(self.input_title())
             self.card.present()
         else:
@@ -1161,6 +1191,16 @@ class Toolkit(QWidget):
         if len(self.files) == 1:
             return self.files[0].name
         return f"{self.files[0].name} 等 {len(self.files)} 份文件"
+
+    def change_quick_tool(self, key):
+        if not self.quick or self.saved or self.job or self.regions or not self.files:
+            return
+        if key == self.tools.currentData() or key not in TOOLS:
+            return
+        self.card.heading.setText(TOOLS[key])
+        self.card.describe(self.input_title())
+        self.tools.setCurrentIndex(self.tools.findData(key))
+        self.prepare()
 
     def configure_delivery(self):
         dialog = QDialog(self)
@@ -1524,6 +1564,7 @@ class Toolkit(QWidget):
         self.work.ocr.cancelled = False
         self.timer.stop()
         current = self.page
+        preserve_page = self.quick or bool(self.regions)
         self.page = 0
         self.preview_key = None
         self.product = self.saved = self.draft = None
@@ -1573,9 +1614,7 @@ class Toolkit(QWidget):
                 product = work.build(files, Options("pdf", options.pages))
             product = replace(product, originals=versions)
             product.validate()
-            index = (
-                min(current, product.count - 1) if options.regions or use_draft else 0
-            )
+            index = min(current, product.count - 1) if preserve_page or use_draft else 0
             return (
                 product,
                 product.render(index),
@@ -1633,6 +1672,7 @@ class Toolkit(QWidget):
 
     def controls(self):
         idle = not self.job
+        self.card.heading.setEnabled(idle and not self.saved and not self.regions)
         for preview in (self.preview, self.card.preview):
             preview.jump.setReadOnly(not idle)
         self.arrange.setEnabled(idle and bool(self.product))
@@ -1754,6 +1794,7 @@ class Toolkit(QWidget):
             self.receipt = data
             self.saved = data = self.receipt.path
             self.set_status("已导出  " + data.name)
+            self.card.heading.setMenu(None)
             self.card.heading.setText("已导出")
             self.card.name.setText(
                 self.card.name.fontMetrics().elidedText(str(data), Qt.ElideMiddle, 350)
@@ -1781,9 +1822,13 @@ class Toolkit(QWidget):
                     self.product.source.is_dir(),
                 )
                 if self.suggestion != suggestion:
+                    if self.suggestion:
+                        self.output_names[self.suggestion] = self.output.field.text()
                     self.suggestion = suggestion
                     self.output.suggest(self.product)
                     self.card.output.suggest(self.product)
+                    if suggestion in self.output_names:
+                        self.output.field.setText(self.output_names[suggestion])
             else:
                 self.page, image = data
             self.draw(image)
@@ -1953,6 +1998,7 @@ class Toolkit(QWidget):
         self.timer.stop()
         self.card.hide()
         self.suggestion = None
+        self.output_names.clear()
         self.receipt = None
         self.output.field.clear()
         self.stack.setCurrentIndex(0)

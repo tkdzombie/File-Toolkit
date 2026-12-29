@@ -191,6 +191,10 @@ def check_workflow(window, root, wait, passed):
 
 
 def check_fast_navigation(window, root, wait, passed):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
     files = []
     for index, color in enumerate(("red", "white", "blue", "yellow", "green")):
         path = root / f"翻页 {index + 1}.png"
@@ -222,11 +226,52 @@ def check_fast_navigation(window, root, wait, passed):
         preview.jump.returnPressed.emit()
         assert window.page == 0 and preview.jump.text() == "1"
         assert preview.pixmap.toImage().pixelColor(10, 10).red() > 230
+
+        def wheel(
+            angle, modifiers=Qt.NoModifier, phase=Qt.NoScrollPhase, dy=0, target=preview
+        ):
+            viewport = target.scroll.viewport()
+            point = viewport.rect().center()
+            event = QWheelEvent(
+                QPointF(point),
+                QPointF(viewport.mapToGlobal(point)),
+                QPoint(0, dy),
+                QPoint(0, angle),
+                Qt.NoButton,
+                modifiers,
+                phase,
+                False,
+            )
+            QApplication.sendEvent(viewport, event)
+
+        wheel(-60)
+        assert window.page == 0
+        wheel(-60)
+        wait()
+        assert window.page == 1, "one wheel notch must turn one page at fit"
+        wheel(120, Qt.ControlModifier)
+        wheel(-120)
+        assert preview.step == 1 and window.page == 1, "zoomed wheel scroll must pan"
+        preview.fit_button.click()
+        for phase in (
+            Qt.ScrollBegin,
+            Qt.ScrollUpdate,
+            Qt.ScrollUpdate,
+            Qt.ScrollMomentum,
+            Qt.ScrollEnd,
+        ):
+            wheel(-120, phase=phase, dy=-46)
+        wait()
+        assert window.page == 2, "touchpad momentum skipped pages"
+        wheel(120)
+        wait()
+        assert window.page == 1, "reverse wheel lost the previous page"
         window.home()
     passed(
         "rapid forward and reverse turns reach the requested pixels in editor and tray"
     )
     passed("instant return to recent pages by button or page number")
+    passed("wheel and precision touchpad page turns at fit, ordinary scrolling at zoom")
 
 
 def check_finder(window, wait, passed):

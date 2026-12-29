@@ -1,4 +1,5 @@
 import sys
+import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -311,12 +312,48 @@ class PageScroll(QScrollArea):
         self.setStyleSheet("QScrollArea {background:transparent; border:0;}")
         self.viewport().setAutoFillBackground(False)
         self.setMinimumHeight(38)
+        self.last_wheel = 0
+        self.fraction = 0
+        self.turned = False
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.ControlModifier and event.angleDelta().y():
             self.preview.zoom(1 if event.angleDelta().y() > 0 else -1)
             event.accept()
+        elif (
+            event.modifiers() == Qt.NoModifier
+            and self.preview.step == 0
+            and self.preview.jump.isEnabled()
+        ):
+            # Accumulate partial notches. Precision trackpads deliver many
+            # updates for one swipe, including momentum after finger lift.
+            phase, now = event.phase(), time.monotonic()
+            if phase == Qt.ScrollBegin or now - self.last_wheel > 0.4:
+                self.fraction = 0
+                self.turned = False
+            self.last_wheel = now
+            if phase in (Qt.ScrollEnd, Qt.ScrollMomentum):
+                self.fraction = 0
+                event.accept()
+                return
+            pixels = event.pixelDelta()
+            delta = pixels if not pixels.isNull() else event.angleDelta()
+            if abs(delta.y()) <= abs(delta.x()):
+                return super().wheelEvent(event)
+            if phase == Qt.NoScrollPhase:
+                self.turned = False
+            if not self.turned:
+                step = -delta.y() / (40 if not pixels.isNull() else 120)
+                if self.fraction * step < 0:
+                    self.fraction = 0
+                self.fraction += step
+                if abs(self.fraction) >= 1:
+                    self.preview.app.turn(1 if self.fraction > 0 else -1)
+                    self.fraction -= int(self.fraction)
+                    self.turned = True
+            event.accept()
         else:
+            self.fraction = 0
             super().wheelEvent(event)
 
     def resizeEvent(self, event):
@@ -414,6 +451,9 @@ class Preview(QFrame):
             self.app.show_page(page)
 
     def draw(self, image, n=0, count=0, message=""):
+        if image is None:
+            self.scroll.fraction = 0
+            self.scroll.turned = False
         reset = n != self.index
         self.index = n if count and image else -1
         self.pixmap = image

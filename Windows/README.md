@@ -1,6 +1,6 @@
-# File Toolkit · Windows 2.2.0
+# File Toolkit · Windows 2.3.0
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/SHA256SUMS)
 
 **完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
@@ -21,7 +21,7 @@
 ## 离线 OCR
 
 - **粘贴截图**　在首页按 Ctrl+V，或右键托盘图标，选「粘贴并识别文字」。只想做成 PDF 时选「粘贴转 PDF」。程序只在执行粘贴时读取剪贴板。
-- **复制文字**　在资源管理器中原地按住文件半秒再拖，指向左上角「OCR」松手。右下角会显示原稿和识别文字，点「复制文字」即可复制全部。点「详细编辑」可框选、校对。
+- **复制文字**　在资源管理器中原地按住文件半秒再拖，指向左上角「OCR」松手。单页点「复制文字」。多页先翻到目标页，选「复制本页」或「复制全文」。点「详细编辑」可框选、校对。
 - **保留校对**　在同一任务中切换可编辑格式时，原件版本、顺序、页码、框选和识别模式都一致才会沿用校对。条件变化时可复制上次校对，或恢复原范围后继续。只保留最近一份校对，结束任务前请先保存。
 - **扫表格**　拖到「转 Excel」或「转 CSV」，框住原稿中的表格，点「校对」逐格修改。缺了空白格时点「补空格」，多了空白格时选中它点「左移」，只影响当前行。可撤销、重做或复制选区。导出前请核对金额和编号。
 - **可搜索 PDF**　默认只识别没有文字的页，给扫描页加隐形文字层。已有文字层错误时选「整页重新识别」，会重绘页面并重建文字层，链接与交互内容可能丢失。校对后导出可编辑文字请使用「提取文字 OCR」等转换工具。
@@ -40,7 +40,11 @@
 
 **多份文档**　多份 Word、Excel 或 PPT 默认各存一份 PDF，照片默认合成一份。可以在预览里切换。遇到网盘还在下载，可等文件同步完成后点重试。原件在预览后被替换时，请重新加载。
 
-**最近位置**　保存成功后，点保存位置旁的时钟，选择最近用过的文件夹。托盘和编辑器共用最近 6 个位置。同名文件夹会显示路径，随时可以清空。退出程序后清空记录，新任务仍默认保存到原文件夹。
+**选位置**　生成预览时就能选目录。预览就绪后，也可以把一个本地文件夹直接拖到「保存到」一栏。这样只会改变保存位置，文件列表和已填的名称保持不变。
+
+**最近位置**　点时钟选择最近使用的文件夹。托盘和编辑器共用最近 6 个位置。同名文件夹会显示路径，可以随时清空。退出程序后清空记录，新任务默认保存到原文件夹。
+
+**复制整页**　点预览右下角的图片按钮，或按 Ctrl+Shift+C，直接粘贴到其他应用。放大时复制的仍是完整页面，不需要先导出图片。
 
 **核对长文档**　整页预览时用滚轮翻页，放大后滚动查看细节。生成预览时可以继续输入页码或文字，等最新预览完成后再确认导出。转 JPG、PNG、灰度或常规压缩时会显示处理进度。
 
@@ -50,6 +54,7 @@
 | 搜索工具，支持「Word → PDF」「表格识别」 | Ctrl+K |
 | 跳到指定页、前后翻页 | Ctrl+G、Page Up / Page Down |
 | 放大核对、恢复整页 | Ctrl+滚轮、Ctrl+0 |
+| 复制当前页为图片 | Ctrl+Shift+C |
 | 编辑输出名、确认导出 | Ctrl+Shift+S、Ctrl+S |
 
 **连续处理**　保存后拖入新文件、按 Ctrl+O 或使用快捷盘，会独立开始下一批。要继续合并，请点「添加」。尚未保存时，向工作区拖入仍会追加到当前任务。无法写入的目录可直接改选，应用的临时工作目录不能作为保存位置。
@@ -103,17 +108,17 @@ python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
 .\Windows\build.ps1 -TestLite
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.2.0-win-x64.zip -Report .build\full-check
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.3.0-win-x64.zip -Report .build\full-check
 ~~~
 
 ## Windows 实测记录
 
-[查看 2.2.0 发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600)
+[查看 2.3.0 发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470)
 
 | GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600/job/162621340818) | 117 项通过 | 119 项通过 |
-| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52559122600/job/162625706056) | 117 项通过 | 119 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470/job/162676033442) | 121 项通过 | 123 项通过 |
+| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470/job/162680539480) | 121 项通过 | 123 项通过 |
 
 两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。两边的检查项目和结果逐项一致，覆盖快速翻页、后台解码、连续输入、未同步文件重试、最近位置、剪贴板保护、OCR、表格校对、批量输出和小屏布局。示例均为合成数据。表格校对截图由同一套 Qt 界面离屏渲染，其余截图来自 Windows Server 2025 测试。
 

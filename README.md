@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v4.1.0/File-Toolkit-4.1.0-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v4.2.0/File-Toolkit-4.2.0-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
 </p>
 
 <p align="center">
-  <a href="Windows/README.md">Windows 2.2.0</a> · <a href="Docs/Guide.md">macOS 4.1.0</a> · <a href="#安装">轻量版与安装说明</a>
+  <a href="Windows/README.md">Windows 2.3.0</a> · <a href="Docs/Guide.md">macOS 4.2.0</a> · <a href="#安装">轻量版与安装说明</a>
 </p>
 
 <p align="center">
@@ -36,11 +36,11 @@
 
 在资源管理器里**原地按住文件半秒再拖**，指向工具后松手。托盘预览可以切换工具、改名和选位置，点「确认导出」才保存。也可改为只在按住 Alt 时触发，或「仅保留托盘」。
 
-**批量转 PDF**　多份 Office 文档默认分别保存，也能合成一份。整页预览时滚轮翻页，Ctrl+滚轮放大。点保存位置旁的时钟，选最近用过的文件夹。
+**批量转 PDF**　多份 Office 文档默认分别保存，也能合成一份。生成预览时就能选位置。预览就绪后可把文件夹直接拖到「保存到」一栏。
 
 **SVG 转 JPG**　直接拖进首页，或在快捷盘向右上拖。向右转透明 PNG，向上转 PDF。Mac 和 Windows 的方向相同。
 
-**[离线 OCR](Windows/README.md#离线-ocr)**　复制截图后按 Ctrl+V，或右键托盘图标，点「粘贴并识别文字」。转 Excel 时可对照原图逐格改数、补空格和撤销错列。
+**[离线 OCR](Windows/README.md#离线-ocr)**　Ctrl+V 粘贴截图识字，多页文档可选「复制本页」或「复制全文」。想连版式一起贴进邮件，按 Ctrl+Shift+C 复制当前页图片。
 
 <p align="center">
   <a href="Windows/README.md"><img src="Docs/Windows/ocr.png" alt="Windows 原图与中英文识别结果" width="63%"></a>&nbsp;
@@ -53,7 +53,9 @@
 
 **[访达快捷盘](Docs/Guide.md#访达快捷盘)**　原地按住文件半秒再拖，松手预览。也能把文件直接拖到菜单栏图标。想让访达拖动完全照旧，选「仅保留菜单栏」。
 
-**菜单栏预览**　点标题换工具，拖动页码滑块直达长文档中的某一页。可复制本页或全文，也可以选保存位置、改名后再导出。
+**菜单栏预览**　读取文件时就能选位置。预览里直接改文件名或批量文件夹名，点「确认导出」才保存。点「详细编辑」会带上刚才填的名称和位置。
+
+**复制一页**　只要文字，选「提取文字」后复制本页或全文。要保留版式，点预览中的「复制当前页为图片」，或在详细编辑按 ⇧⌘C。
 
 <p align="center">
   <a href="https://tkdzombie.github.io/File-Toolkit/#wheel"><img src="Docs/WheelPreview.png" width="40%" alt="Word 转 PDF 的菜单栏预览及保存位置"></a>&nbsp;&nbsp;
@@ -72,7 +74,7 @@
 
 ### Windows x64
 
-[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/File-Toolkit-2.2.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.2.0/SHA256SUMS)
+[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/SHA256SUMS)
 
 完整解压 ZIP，双击 **File Toolkit.exe**。两版都内置中英文 OCR。需要 Word、Excel、PPT 转 PDF 或 Office 格式互转，建议下载完整版。轻量版执行这些操作需安装 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
 
@@ -82,8 +84,8 @@ Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖�
 
 | 版本 | 大小 | 如何选择 |
 | --- | ---: | --- |
-| [完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.1.0/File-Toolkit-4.1.0-arm64.zip) | 325 MB | 内置 LibreOffice，适合将 Word、Excel 和 PPT 离线转成 PDF。 |
-| [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.1.0/File-Toolkit-4.1.0-arm64-lite.zip) | 12 MB | 适合 PDF、图片和表格处理。Office 页面转换与预览需另装 LibreOffice。 |
+| [完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.2.0/File-Toolkit-4.2.0-arm64.zip) | 325 MB | 内置 LibreOffice，适合将 Word、Excel 和 PPT 离线转成 PDF。 |
+| [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.2.0/File-Toolkit-4.2.0-arm64-lite.zip) | 12 MB | 适合 PDF、图片和表格处理。Office 页面转换与预览需另装 LibreOffice。 |
 
 发行包在 macOS 27.3.1 实测，采用本地临时签名，未经 Apple 公证。其他 Mac 可能阻止打开，可选择[在本机编译](Docs/Guide.md#从源码构建)。
 
@@ -93,4 +95,4 @@ Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖�
 
 在 Mac 上安装带 macOS 26 或更新 SDK 的 Xcode 命令行工具后，进入项目目录运行 `./build.sh --portable`。
 
-[构建指南](Docs/Guide.md#从源码构建) · [测试与验证](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md) · [SHA-256 校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.1.0/SHA256SUMS)
+[构建指南](Docs/Guide.md#从源码构建) · [测试与验证](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md) · [SHA-256 校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/v4.2.0/SHA256SUMS)

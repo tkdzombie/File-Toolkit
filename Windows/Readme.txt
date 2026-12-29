@@ -1,13 +1,14 @@
-File Toolkit 2.0.0   /   Windows x64
+File Toolkit 2.0.1   /   Windows x64
 解压整个文件夹，然后双击 File Toolkit.exe。请保留 _internal 和 Office 文件夹。
 将文件拖入主窗口，或拖到指定工具。预览后选择保存位置，点「确认导出」。
-快捷盘启用后，在资源管理器拖起文件停半秒或按住 Alt 拖动，指向工具松手。
+快捷盘启用后，在原处按住文件半秒再拖动，或在首页改成仅按 Alt 触发。
+拖入 SVG 默认转 JPG，快捷盘还可选透明 PNG 或 PDF。
 点右下角托盘图标恢复预览，右击可以退出。处理中的文件请等任务完成后再关闭。
 轻量版的 Office 转 PDF 需要安装 64 位 LibreOffice。完整版已内置。
 裁剪只改变 PDF 可见范围。灰度及有损压缩会使页面变为图片。请保留原件。
 
 Project and corresponding build instructions
-https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.0.0/Windows
+https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.0.1/Windows
 
 Third-party notices and license terms are in Notices, _internal and Office (when included).
 Qt for Python and Qt are dynamically linked under LGPLv3. Recipients may replace the

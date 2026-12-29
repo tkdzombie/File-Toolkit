@@ -8,6 +8,7 @@ from PySide6.QtCore import (
     QRect,
     QSize,
     QStandardPaths,
+    QSettings,
     QThreadPool,
     QRunnable,
     Signal,
@@ -423,8 +424,13 @@ class Card(QWidget):
 class Toolkit(QWidget):
     progress = Signal(int, int)
 
-    def __init__(self):
+    def __init__(self, preferences=None):
         super().__init__()
+        self.preferences = (
+            preferences
+            if preferences is not None
+            else QSettings("File Toolkit", "File Toolkit")
+        )
         self.setObjectName("paper")
         self.setWindowTitle("File Toolkit")
         self.setMinimumSize(830, 598)
@@ -462,10 +468,10 @@ class Toolkit(QWidget):
         self.tray.activated.connect(self.tray_click)
         self.wheel = Wheel(lambda: not self.files and self.job is None)
         self.wheel.chosen.connect(lambda files, tool: self.start(files, tool, True))
-        self.wheel_check.toggled.connect(self.wheel.enable)
-        self.wheel_check.setChecked(
-            sys.platform == "win32" and QSystemTrayIcon.isSystemTrayAvailable()
-        )
+        index = self.wheel_mode.findData(self.preferences.value("wheelMode", "hold"))
+        self.wheel_mode.setCurrentIndex(max(0, index))
+        self.apply_wheel()
+        self.wheel_mode.currentIndexChanged.connect(self.apply_wheel)
         self.tray.show()
         for key, fn in [
             ("Ctrl+K", self.search.setFocus),
@@ -476,18 +482,39 @@ class Toolkit(QWidget):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(fn)
 
+    def apply_wheel(self, index=None):
+        mode = self.wheel_mode.currentData()
+        if index is not None:
+            self.preferences.setValue("wheelMode", mode)
+        self.wheel.set_hold_enabled(mode == "hold")
+        self.wheel.enable(
+            mode != "off"
+            and sys.platform == "win32"
+            and QSystemTrayIcon.isSystemTrayAvailable()
+        )
+
     def make_home(self):
         home = QWidget()
         self.stack.addWidget(home)
         box = column(home, 26, 16)
         logo = label("")
         logo.setPixmap(QApplication.windowIcon().pixmap(36, 36))
-        self.wheel_check = QCheckBox("资源管理器快捷盘")
-        self.wheel_check.setToolTip(
-            "拖起文件停半秒，或按住 Alt 拖动。关闭窗口后仍可使用。"
+        self.wheel_mode = QComboBox()
+        self.wheel_mode.setAccessibleName("资源管理器快捷盘")
+        self.wheel_mode.addItem("原地按住半秒再拖", "hold")
+        self.wheel_mode.addItem("仅按 Alt 拖动", "alt")
+        self.wheel_mode.addItem("关闭快捷盘", "off")
+        self.wheel_mode.setToolTip(
+            "先按住文件再拖起。普通拖动中途停留不会弹出。开启后关闭窗口仍可使用。"
         )
         box.addLayout(
-            line(logo, label("File Toolkit", "title"), None, self.wheel_check)
+            line(
+                logo,
+                label("File Toolkit", "title"),
+                None,
+                label("快捷盘", "small"),
+                self.wheel_mode,
+            )
         )
         self.hero = QFrame()
         self.hero.setObjectName("hero")
@@ -500,7 +527,7 @@ class Toolkit(QWidget):
             line(None, heading, button("选择文件", self.pick, "primary"), None, gap=18)
         )
         self.hint = label(
-            "PDF、图片、Word、Excel、PPT   ·   也可以直接拖到下方工具", "small"
+            "PDF、图片、SVG、Word、Excel、PPT   ·   也可以直接拖到下方工具", "small"
         )
         self.hint.setAlignment(Qt.AlignCenter)
         hero.addWidget(self.hint)
@@ -551,6 +578,8 @@ class Toolkit(QWidget):
                 for k, title in TOOLS.items()
                 if query in (title + k + NOTES.get(k, "")).lower()
             ]
+        if query == "svg":
+            keys = ["jpg", "png", "pdf", "resize"]
         self.matches = keys
         for tile in self.tiles.values():
             self.grid.removeWidget(tile)
@@ -1402,7 +1431,10 @@ class Toolkit(QWidget):
         if self.job:
             self.set_status("任务进行中，请稍候。")
             return
-        if self.wheel_check.isChecked() and QSystemTrayIcon.isSystemTrayAvailable():
+        if (
+            self.wheel_mode.currentData() != "off"
+            and QSystemTrayIcon.isSystemTrayAvailable()
+        ):
             self.home()
             self.hide()
         else:

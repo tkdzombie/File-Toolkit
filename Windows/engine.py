@@ -20,7 +20,7 @@ from pypdf import PdfReader, PdfWriter, PageObject, Transformation
 from pypdf.generic import RectangleObject
 import pypdfium2 as pdfium
 
-IMAGES = set("jpg jpeg png bmp tif tiff webp heic heif gif".split())
+IMAGES = set("jpg jpeg png bmp tif tiff webp heic heif gif svg".split())
 OFFICE = set("doc docx xls xlsx ppt pptx odt ods odp rtf".split())
 PLAIN = {"txt", "md", "csv", "tsv"}
 TYPES = IMAGES | OFFICE | {"pdf"} | PLAIN
@@ -283,6 +283,10 @@ class Workspace:
             from office_tools import text_pdf
 
             result = text_pdf(file.read_text(encoding="utf-8-sig"), dest / "text.pdf")
+        elif ext == "svg":
+            from vector_svg import svg_pdf
+
+            result = svg_pdf(file, dest / "vector.pdf")
         elif ext in OFFICE:
             result = office_pdf(file, dest)
         else:
@@ -309,6 +313,50 @@ class Workspace:
         self.cache[key] = result
         return result
 
+    def _export_images(self, files, options, folder, name):
+        # SVG pages skip the PDF round trip so an icon can be rendered at the
+        # requested resolution and PNG keeps its original transparency.
+        sources = []
+        for file in files:
+            if file.suffix.lower() == ".svg":
+                sources.append((file, None))
+                continue
+            pdf = self.input_pdf(file)
+            with pdf.open("rb") as stream:
+                reader = PdfReader(stream)
+                if reader.is_encrypted:
+                    raise ValueError("暂不支持已加密的 PDF。")
+                if len(sources) + len(reader.pages) > 3000:
+                    raise ValueError("最多处理 3000 页，请分批导出。")
+                sources.extend((pdf, i) for i in range(len(reader.pages)))
+        if not sources or len(sources) > 3000:
+            raise ValueError("请选择 1 至 3000 页。")
+        batch = folder / "batch"
+        batch.mkdir()
+        edge = [2200, 3400, 1400][options.choice]
+        items = []
+        indices = selection(options.pages, len(sources))
+        if options.rotations and len(options.rotations) != len(indices):
+            raise ValueError("页数已变化，请重新整理。")
+        for index, n in enumerate(indices, 1):
+            source, page = sources[n]
+            if page is None:
+                from vector_svg import svg_image
+
+                image = svg_image(source, edge)
+                if options.tool == "jpg":
+                    image = rgb(image)
+            else:
+                image = page_image(source, page, edge)
+            if options.rotations:
+                image = image.rotate(-options.rotations[index - 1], expand=True)
+            path = batch / f"{index:03}.{options.tool}"
+            image.save(path, quality=93)
+            items.append(path)
+        if len(items) == 1:
+            return Product(items[0], name + items[0].suffix, tuple(items), 1)
+        return Product(batch, name, tuple(items), len(items))
+
     def build(self, files, options):
         check_files(files)
         if self.latest:
@@ -317,6 +365,8 @@ class Workspace:
         tool, variant = options.tool, options.choice
         stem = files[0].stem[:90]
         name = stem + "-" + TOOLS[tool]
+        if tool in {"png", "jpg"}:
+            return self._export_images(files, options, folder, name)
         if tool in DIRECT or (
             tool == "images" and any(f.suffix.lower() != ".pdf" for f in files)
         ):
@@ -439,20 +489,6 @@ class Workspace:
                 from studio import process
 
                 return process(pdf, writer, options, folder, name, self.ocr)
-            if tool in {"png", "jpg"}:
-                batch = folder / "batch"
-                batch.mkdir()
-                items = []
-                ext = tool
-                for i in range(count):
-                    path = batch / f"{i + 1:03}.{ext}"
-                    page_image(pdf, i, [2200, 3400, 1400][variant]).save(
-                        path, quality=93
-                    )
-                    items.append(path)
-                if len(items) == 1:
-                    return Product(items[0], name + "." + ext, tuple(items), 1)
-                return Product(batch, name, tuple(items), count)
             if tool in {"compress", "gray"}:
                 quality, edge = [(76, 1660), (58, 1120), (90, 2380)][variant]
                 out = PdfWriter()

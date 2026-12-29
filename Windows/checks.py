@@ -105,7 +105,19 @@ def test(app, root, log, output):
     doc = source / "季度计划.docx"
     word_sample(doc)
     originals = {p: hashlib.sha256(p.read_bytes()).digest() for p in source.iterdir()}
-    window = Toolkit()
+    from PySide6.QtCore import QSettings
+    from wheel_checks import run_wheel_checks
+    from svg_checks import exercise_svg, svg_fixture
+
+    run_wheel_checks(app, passed)
+    prefs = QSettings(str(root / "test.ini"), QSettings.IniFormat)
+    window = Toolkit(prefs)
+    for mode in ("alt", "off", "hold"):
+        window.wheel_mode.setCurrentIndex(window.wheel_mode.findData(mode))
+        assert prefs.value("wheelMode") == mode and window.wheel.hold_enabled == (
+            mode == "hold"
+        )
+    passed("wheel trigger preferences are saved without changing user settings")
     window.show()
     app.processEvents()
     window.wheel.enable(False)
@@ -368,6 +380,30 @@ def test(app, root, log, output):
     searchable = exercise(work, root, passed)
     office_tests(work, root, searchable, passed)
     studio_tests(work, root, searchable, passed)
+    window.home()
+    exercise_svg(work, root, passed)
+    fixture = svg_fixture(root)
+    window.search.setText("svg")
+    assert window.matches[:3] == ["jpg", "png", "pdf"]
+    window.search.clear()
+    drop(window, [fixture], QPoint(310, 110))
+    assert window.tools.currentData() == "jpg" and window.product.name.endswith(".jpg")
+    assert not window.saved
+    window.home()
+    wheel.origin = QPoint(162, 162)
+    wheel.show()
+    drop(wheel, [fixture], QPoint(236, 88))
+    assert window.quick and window.product and window.product.name.endswith(".jpg"), (
+        window.status.toolTip()
+    )
+    assert not window.saved and window.card.isVisible() and not window.isVisible()
+    snap(window.card, "svg")
+    window.directory = target
+    window.card.confirm.click()
+    wait()
+    assert window.saved.parent == target and Image.open(window.saved).format == "JPEG"
+    window.home()
+    passed("SVG drop and actual wheel JPG preview, confirm once and read back")
     work.close()
     assert not work.root.exists()
     window.quit()

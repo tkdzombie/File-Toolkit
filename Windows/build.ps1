@@ -19,15 +19,15 @@ function New-ToolkitZip([string]$Name) {
     [IO.Compression.ZipFile]::CreateFromDirectory($target, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
     Write-Host "Packaged $Name"
 }
-New-ToolkitZip 'File-Toolkit-2.0.0-win-x64-lite.zip'
+New-ToolkitZip 'File-Toolkit-2.0.1-win-x64-lite.zip'
 if ($TestLite) {
-    & "$PSScriptRoot\test-package.ps1" -Archive "$out\File-Toolkit-2.0.0-win-x64-lite.zip" -Report reports/lite
+    & "$PSScriptRoot\test-package.ps1" -Archive "$out\File-Toolkit-2.0.1-win-x64-lite.zip" -Report reports/lite
 }
 $office = Join-Path $target 'Office'
 & "$PSScriptRoot\office.ps1" -Destination $office
 Remove-Item -LiteralPath "$office\LibreOffice_26.8.4_Win_x86-64.msi" -ErrorAction SilentlyContinue
-New-ToolkitZip 'File-Toolkit-2.0.0-win-x64.zip'
-Get-ChildItem "$out\File-Toolkit-2.0.0-win-x64*.zip" | ForEach-Object {
+New-ToolkitZip 'File-Toolkit-2.0.1-win-x64.zip'
+Get-ChildItem "$out\File-Toolkit-2.0.1-win-x64*.zip" | ForEach-Object {
     (Get-FileHash $_.FullName).Hash.ToLowerInvariant() + "  " + $_.Name
 } | Set-Content -Encoding ascii "$out\SHA256SUMS"
 Get-Content "$out\SHA256SUMS"

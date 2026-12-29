@@ -97,6 +97,10 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
     @objc func previousMatch() { desk.nextHit(-1) }
     @objc func runQuick() { desk.quickSave() }
     @objc func printFile() { desk.printDocument() }
+    @objc func copyPageImage() {
+        guard window.attachedSheet == nil else { return }
+        desk.copyPreviewImage()
+    }
     @objc func copyItem() {
         if desk.editPicture != nil { desk.copyIllustration(); return }
         if let text = window.attachedSheet?.firstResponder as? NSTextView ?? window.firstResponder as? NSTextView {
@@ -172,6 +176,9 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
             if item.action == #selector(redoPage) { return editor.undoManager?.canRedo == true }
         }
         guard window.attachedSheet == nil else { return false }
+        if item.action == #selector(copyPageImage) {
+            return desk.offersPageImage && desk.copyingPage == nil && desk.proof == nil
+        }
         if item.action == #selector(undoPage) { return !desk.history.isEmpty }
         if item.action == #selector(redoPage) { return !desk.future.isEmpty }
         if item.action == #selector(openFile) || item.action == #selector(showHelp) || item.action == #selector(showTools)
@@ -242,6 +249,8 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
         edit.addItem(.separator())
         action(edit, "剪切", #selector(NSText.cut(_:)), "x")
         action(edit, "拷贝", #selector(copyItem), "c", own:true)
+        action(edit, "复制当前页为图片", #selector(copyPageImage), "c", own: true)
+        edit.items.last?.keyEquivalentModifierMask = [.command, .shift]
         action(edit, "粘贴", #selector(pasteItem), "v", own: true)
         action(edit, "全选", #selector(selectEverything), "a", own:true)
         action(edit, "框选提取", #selector(toggleArea), "a", own:true)

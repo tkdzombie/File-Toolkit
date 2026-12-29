@@ -53,12 +53,15 @@ extension Desk {
 
 struct CopyPageImageButton: View {
     @ObservedObject var desk: Desk
+    var showShortcut = false
     var body: some View {
         if desk.offersPageImage {
             if desk.copyingPage != nil {
                 ProgressView().controlSize(.small).frame(width: 26, height: 26)
             } else {
-                IconButton("photo.on.rectangle", "复制当前页为图片") { desk.copyPreviewImage() }
+                IconButton("photo.on.rectangle", showShortcut ? "复制当前页为图片 ⇧⌘C" : "复制当前页为图片") {
+                    desk.copyPreviewImage()
+                }
             }
         }
     }

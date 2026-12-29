@@ -51,7 +51,8 @@ enum NavigationTests {
     }
 
     @MainActor static func run() async throws {
-        let desk = Desk()
+        let controller = ToolkitApplication()
+        let desk = controller.desk
         let f = try TestFiles()
         defer { desk.cleanup(); f.clean() }
         do {
@@ -66,6 +67,31 @@ enum NavigationTests {
             desk.turnPreview(by: 1)
             desk.rotate(desk.pages[1].id)
             desk.zoomBy(2)
+            do {
+                let app = NSApplication.shared
+                let original = app.mainMenu, windows = app.windowsMenu
+                let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                controller.window = window
+                defer {
+                    app.mainMenu = original
+                    app.windowsMenu = windows
+                    window.close()
+                    controller.window = nil
+                }
+                controller.menus()
+                let edit = app.mainMenu?.items.compactMap(\.submenu).first { $0.title == "编辑" }
+                guard let copy = edit?.item(withTitle: "复制当前页为图片"),
+                      copy.keyEquivalent == "c", copy.keyEquivalentModifierMask == [.command, .shift],
+                      controller.validateMenuItem(copy) else { throw DeskError("缺少当前预览整页复制快捷键") }
+                desk.overview = true
+                try expect(!controller.validateMenuItem(copy), "页面总览不应复制隐藏的当前页")
+                desk.overview = false
+                let tool = desk.tool
+                desk.tool = .redact
+                try expect(!controller.validateMenuItem(copy), "遮盖时禁用整页复制快捷键")
+                desk.tool = tool
+            }
             desk.copyPreviewImage(to: board)
             await desk.copyingPage?.value
             guard let data = board.data(forType: .png), let png = NSBitmapImageRep(data: data),

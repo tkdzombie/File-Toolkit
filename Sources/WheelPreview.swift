@@ -205,6 +205,52 @@ final class WheelPreview {
     }
 }
 
+private struct WheelPageBar: View {
+    @ObservedObject var work: Desk
+    let page: PagedPreview
+    var source = false
+    @LocalState private var target: Int?
+    @LocalState private var dragging = false
+
+    var body: some View {
+        if page.total > 1 {
+            HStack(spacing: 8) {
+                IconButton("chevron.left", "上一页") { work.turnPreview(by: -1) }
+                    .disabled(page.number == 0)
+                if page.total >= 6 {
+                    // Keep the text view (and any pending OCR) alive until release.
+                    Slider(value: Binding(
+                        get: { Double(target ?? page.number + 1) },
+                        set: { target = Int($0.rounded()) }
+                    ), in: 1...Double(page.total), step: 1) { editing in
+                        dragging = editing
+                        if !editing { jump() }
+                    }
+                    .controlSize(.small).accessibilityLabel("定位页码")
+                    .help("拖到目标页，松开跳转")
+                    .onChange(of: target) { _, _ in if !dragging { jump() } }
+                }
+                let prefix = source ? "原稿  " : ""
+                // Reserve the widest page number so the thumb never shifts at 9 → 10.
+                ZStack(alignment: .trailing) {
+                    Text("\(prefix)\(page.total) / \(page.total)").hidden()
+                    Text("\(prefix)\(target ?? page.number + 1) / \(page.total)")
+                }.monospacedDigit().foregroundStyle(Color.dim).fixedSize()
+                IconButton("chevron.right", "下一页") { work.turnPreview(by: 1) }
+                    .disabled(page.number + 1 == page.total)
+            }
+        } else if source {
+            Text("原稿").font(.caption).foregroundStyle(Color.dim)
+        }
+    }
+
+    private func jump() {
+        guard let target else { return }
+        self.target = nil
+        if target != page.number + 1 { work.jumpTo(String(target)) }
+    }
+}
+
 private struct WheelTextPage: View {
     @ObservedObject var work: Desk
     let preview: WheelPreview
@@ -261,11 +307,7 @@ private struct WheelTextPage: View {
                     ProgressView("正在识别本页…").controlSize(.small)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 10) {
-                IconButton("chevron.left", "上一页") { work.turnPreview(by: -1) }.disabled(page.number == 0)
-                Text("\(page.number + 1) / \(page.total)").monospacedDigit().foregroundStyle(Color.dim)
-                IconButton("chevron.right", "下一页") { work.turnPreview(by: 1) }.disabled(page.number + 1 == page.total)
-            }
+            WheelPageBar(work: work, page: page)
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
         .task {
@@ -381,15 +423,9 @@ struct WheelCard: View {
                                         PreviewScrollArea(desk: work).allowsHitTesting(false)
                                     }
                                 }
-                            HStack(spacing: 10) {
-                                IconButton("chevron.left", "上一页") { work.turnPreview(by: -1) }
-                                    .disabled(page.number == 0)
-                                let source = !preview.tool.pdfOutput || [.compress, .crop].contains(preview.tool)
-                                Text("\(source ? "原稿  " : "")\(page.number + 1) / \(page.total)")
-                                    .monospacedDigit().foregroundStyle(Color.dim)
-                                IconButton("chevron.right", "下一页") { work.turnPreview(by: 1) }
-                                    .disabled(page.number + 1 == page.total)
-                            }.padding(.bottom, 3)
+                            let source = !preview.tool.pdfOutput || [.compress, .crop].contains(preview.tool)
+                            WheelPageBar(work: work, page: page, source: source)
+                                .padding(.horizontal, 10).padding(.bottom, 3)
                         }
                     } else {
                         VStack(spacing: 8) {

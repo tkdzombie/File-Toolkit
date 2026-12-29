@@ -162,6 +162,21 @@ import PDFKit
             print("OK  explicit clipboard preview, screenshot OCR, pasted files and cleanup")
         }
         do {
+            let file = try f.pdf("归档材料.pdf", pages: 24)
+            let original = try listing()
+            try expect(desk.receiveWheel([file], tool: .text), "接收长文档")
+            let card = try await preview()
+            try expect(card.work.jumpTo("17") && card.page?.number == 16 && card.page?.total == 24,
+                       "菜单栏跳到目标页")
+            let value = try await card.readPageText()
+            try expect(value.value.contains("17") && !card.work.jumpTo("25") && card.page?.number == 16,
+                       "识别内容和目标页一致，越界不翻页")
+            try expect(card.canConfirm && desk.home && card.work.result == nil && (try listing()) == original,
+                       "跳转不打开主窗口，不导出文件")
+            desk.discardWheel(card)
+            print("OK  long menu preview jumps keep OCR in sync without a file or editor")
+        }
+        do {
             let source = try f.pdf("Invoice.pdf", pages: 2)
             let original = try listing()
             let board = NSPasteboard.withUniqueName()

@@ -232,7 +232,7 @@ struct Home: View {
                         Label("快捷盘", systemImage: "circle.grid.cross")
                             .foregroundStyle(desk.wheelMode == .off ? Color.dim : Color.linkInk)
                     }.menuStyle(.borderlessButton).fixedSize()
-                        .help("在访达拖起文件，停留半秒或按 ⌥。指向工具松手，在菜单栏预览。回圆心取消。")
+                        .help("在访达按住文件半秒再拖，指向工具松开预览。也可选仅按 ⌥ 拖动或关闭。")
                     IconButton("questionmark.circle", "帮助") { desk.help = true }
                 }.padding(.bottom, compact ? 12 : 17)
                 HStack(spacing: 0) {

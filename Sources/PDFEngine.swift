@@ -7,6 +7,7 @@ struct Sheet: Identifiable {
     private(set) var id = UUID()
     private(set) var source: URL
     let index: Int
+    fileprivate var svgSize: CGSize?
     var revision: FileStamp?
     var convertedFrom: (URL, FileStamp)?
     var sourcePageCount: Int?
@@ -122,6 +123,11 @@ enum PDFEngine {
             var pages = (0..<document.pageCount).map { Sheet(source:url,index:$0) }
             try BookmarkReader.read(document,into:&pages)
             return pages
+        }
+        if url.pathExtension.lowercased() == "svg" {
+            var page = Sheet(source:url)
+            page.svgSize = try SVGImage(url).size
+            return [page]
         }
         let source = try openImage(url)
         try ImageIntegrity.check(url,source:source)
@@ -366,7 +372,23 @@ enum PDFEngine {
     }
 
     private struct Picture {
-        let image: CGImage
+        private enum Artwork {
+            case bitmap(CGImage)
+            case svg(SVGImage)
+            var size: CGSize {
+                switch self {
+                case .bitmap(let image): return CGSize(width:image.width,height:image.height)
+                case .svg(let image): return image.size
+                }
+            }
+            func draw(in context: CGContext) {
+                switch self {
+                case .bitmap(let image): context.draw(image,in:CGRect(origin:.zero,size:size))
+                case .svg(let image): image.draw(in:context)
+                }
+            }
+        }
+        private let artwork: Artwork
         let turns: Int
         let window: CGRect
         var size: CGSize { window.size }
@@ -402,34 +424,39 @@ enum PDFEngine {
         }
 
         init(_ sheet: Sheet, limit: Int? = nil) throws {
-            let source = try openImage(sheet.source)
             let crop = try validCrop(sheet)
-            if limit == nil, sheet.index == 0, let (cg, exif) = Self.compressedJPEG(source) {
-                image = cg
-                turns = (sheet.quarterTurns + exif) % 4
-            } else {
-                let maxPixels: Int
-                if let limit {
-                    maxPixels = Int(ceil(min(12_000,CGFloat(limit)/max(crop.width,crop.height))))
-                } else if let metadata = CGImageSourceCopyPropertiesAtIndex(source,sheet.index,nil) as? [CFString:Any],
-                          let w = metadata[kCGImagePropertyPixelWidth] as? Int,
-                          let h = metadata[kCGImagePropertyPixelHeight] as? Int {
-                    maxPixels = Self.exportEdge(w,h)
-                } else { maxPixels = 12_000 }
-                let options: [CFString: Any] = [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: maxPixels
-                ]
-                guard sheet.index >= 0, sheet.index < CGImageSourceGetCount(source),
-                      let cg = CGImageSourceCreateThumbnailAtIndex(source, sheet.index, options as CFDictionary) else {
-                    throw Failure("无法解码「\(sheet.source.lastPathComponent)」，请检查图片是否损坏。")
-                }
-                image = cg
+            if sheet.isSVG {
+                artwork = .svg(try SVGImage(sheet.source))
                 turns = sheet.quarterTurns
+            } else {
+                let source = try openImage(sheet.source)
+                if limit == nil, sheet.index == 0, let (cg, exif) = Self.compressedJPEG(source) {
+                    artwork = .bitmap(cg)
+                    turns = (sheet.quarterTurns + exif) % 4
+                } else {
+                    let maxPixels: Int
+                    if let limit {
+                        maxPixels = Int(ceil(min(12_000,CGFloat(limit)/max(crop.width,crop.height))))
+                    } else if let metadata = CGImageSourceCopyPropertiesAtIndex(source,sheet.index,nil) as? [CFString:Any],
+                              let w = metadata[kCGImagePropertyPixelWidth] as? Int,
+                              let h = metadata[kCGImagePropertyPixelHeight] as? Int {
+                        maxPixels = Self.exportEdge(w,h)
+                    } else { maxPixels = 12_000 }
+                    let options: [CFString: Any] = [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: maxPixels
+                    ]
+                    guard sheet.index >= 0, sheet.index < CGImageSourceGetCount(source),
+                          let cg = CGImageSourceCreateThumbnailAtIndex(source, sheet.index, options as CFDictionary) else {
+                        throw Failure("无法解码「\(sheet.source.lastPathComponent)」，请检查图片是否损坏。")
+                    }
+                    artwork = .bitmap(cg)
+                    turns = sheet.quarterTurns
+                }
             }
-            let width = CGFloat(turns % 2 == 0 ? image.width : image.height)
-            let height = CGFloat(turns % 2 == 0 ? image.height : image.width)
+            let width = turns % 2 == 0 ? artwork.size.width : artwork.size.height
+            let height = turns % 2 == 0 ? artwork.size.height : artwork.size.width
             window = CGRect(x: crop.minX * width, y: (1 - crop.maxY) * height,
                             width: crop.width * width, height: crop.height * height)
         }
@@ -439,7 +466,7 @@ enum PDFEngine {
             defer { context.restoreGState() }
             context.clip(to: CGRect(origin: .zero, size: size))
             context.translateBy(x: -window.minX, y: -window.minY)
-            let width = CGFloat(image.width), height = CGFloat(image.height)
+            let width = artwork.size.width, height = artwork.size.height
             switch turns {
             case 1: context.translateBy(x: 0, y: width)
             case 2: context.translateBy(x: width, y: height)
@@ -447,7 +474,7 @@ enum PDFEngine {
             default: break
             }
             context.rotate(by: -CGFloat(turns) * .pi / 2)
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            artwork.draw(in:context)
         }
 
         func append(to pdf: CGContext, paper: PaperSize, margin: CGFloat) throws {
@@ -496,6 +523,13 @@ extension PDFEngine {
             let files = Documents()
             defer { withExtendedLifetime(files) {} }
             return try visibleSize(files.page(for: sheet))
+        }
+        if sheet.isSVG {
+            let size = try sheet.svgSize ?? SVGImage(sheet.source).size
+            let swap = sheet.quarterTurns % 2 == 1
+            let crop = try validCrop(sheet)
+            return CGSize(width:(swap ? size.height : size.width)*crop.width,
+                          height:(swap ? size.width : size.height)*crop.height)
         }
         let source = try openImage(sheet.source)
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, sheet.index, nil) as? [CFString: Any],

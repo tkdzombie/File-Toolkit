@@ -8,6 +8,7 @@ struct DeskError: LocalizedError {
 }
 
 extension Sheet {
+    var isSVG: Bool { source.pathExtension.lowercased() == "svg" }
     var isPicture: Bool { Tool.pictures.contains(source.pathExtension.lowercased()) }
     mutating func rotateClockwise() {
         let box = crop
@@ -597,6 +598,14 @@ extension ExportJob {
             if areaPageNumber != nil && batch[0].isPicture {
                 let size = try PDFEngine.dimensions(batch[0])
                 pixels = Int(min(CGFloat(pixels),max(1,max(size.width,size.height).rounded())))
+            }
+            if batch[0].isSVG {
+                let size = try PDFEngine.dimensions(batch[0])
+                let scale = CGFloat(max(1,min(8192,pixels))) / max(size.width,size.height)
+                let grid = CGSize(width:max(1,(size.width*scale).rounded()), height:max(1,(size.height*scale).rounded()))
+                let cg = try PDFEngine.raster(batch[0],size:grid,fill:false,alpha:options.format == .png)
+                try writeImage(cg, to:path)
+                return
             }
             let preview = try PDFEngine.preview(batch[0], maxPixels:pixels)
             guard let cg = preview.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw DeskError("无法绘制页面。") }

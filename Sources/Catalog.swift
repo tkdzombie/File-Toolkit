@@ -25,7 +25,7 @@ extension Tool {
         switch self {
         case .edit: return ["PDF编辑","编辑PDF","改字","编辑文字","修改文字","段落排版","字体","字号","行距","改图片","编辑图片","编辑插图","插图裁剪","图片透明度","翻转图片","替换图片","换图","删除文字","删除图片","移动图片"]
         case .word: return ["office转pdf", "word转pdf", "docx转pdf", "ppt转pdf", "excel转pdf", "文档转pdf", "md转pdf", "txt转pdf", "markdown转pdf"]
-        case .photo: return ["jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
+        case .photo: return ["svg转pdf", "jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
         case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字", "框选取字", "区域识别"]
         case .layout: return Self.sizingNames + LayoutPaper.allCases.map(\.rawValue) + ["小册子","合版","拼版"]
         case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "交错合并", "双面扫描", "空白页", "重复页", "总览"]
@@ -49,7 +49,7 @@ extension Tool {
         case .protect: return ["加密", "pdf加密", "密码", "保护pdf"]
         case .clean: return ["清除作者", "隐私", "metadata", "元数据"]
         case .searchable: return ["双层pdf", "扫描件识别"]
-        case .raster: return ["转jpg", "转png", "pdf转jpg", "pdf转png"]
+        case .raster: return ["转jpg", "转png", "pdf转jpg", "pdf转png", "svg转jpg", "svg转jpeg", "svg转png"]
         case .xlsx: return ["转表格", "图片转excel"]
         case .markdown: return ["md", "pdf转md", "笔记"]
         case .html: return ["HTML", "转HTML", "web"]

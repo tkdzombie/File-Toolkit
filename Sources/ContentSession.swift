@@ -154,7 +154,7 @@ extension Desk {
         }
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Tool.pictures.compactMap { UTType(filenameExtension:$0) }
+        panel.allowedContentTypes = Tool.bitmaps.compactMap { UTType(filenameExtension:$0) }
         panel.prompt = "替换图片"
         panel.beginSheetModal(for:window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url, self.accepts(item,layer:layer) else { return }

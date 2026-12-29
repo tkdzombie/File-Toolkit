@@ -24,18 +24,42 @@ import PDFKit
     static func run() async throws {
         let center = CGPoint(x: 164, y: 164)
         let top = CGPoint(x: 164, y: 274)
-        var pause = WheelGesture(at: center, time: 0)
-        try expect(!pause.trigger(at: center, time: 1, mode: .pause, option: true), "静止按住不接管点击")
-        try expect(pause.trigger(at: top, time: 1.2, mode: .pause, option: false), "长按后拖动")
+        let lift = CGPoint(x: 176, y: 168)
+        func hold() throws -> WheelGesture {
+            var gesture = WheelGesture(at: center, time: 0)
+            for tick in 1...16 {
+                let near = CGPoint(x: 164 + tick % 4, y: 163)
+                try expect(!gesture.trigger(at: near, time: Double(tick)/30, mode: .pause, option: false),
+                           "静止和轻微抖动不接管点击")
+            }
+            return gesture
+        }
+        var pause = try hold()
+        try expect(pause.trigger(at: lift, time: 0.56, mode: .pause, option: false), "长按后拖动")
+        try expect(pause.canPresent(at: lift, mode: .pause) && !pause.canPresent(at: top, mode: .pause),
+                   "等待访达准备文件期间移到远处时不追着弹盘")
         try expect(!pause.trigger(at: top, time: 2, mode: .pause, option: true), "同一次拖动仅触发一次")
         var drag = WheelGesture(at: center, time: 0)
-        try expect(!drag.trigger(at: top, time: 0.1, mode: .pause, option: false), "普通拖动")
-        try expect(!drag.trigger(at: top, time: 0.5, mode: .pause, option: false), "短暂停顿")
-        try expect(drag.trigger(at: top, time: 0.6, mode: .pause, option: false), "拖后停顿")
+        try expect(!drag.trigger(at: lift, time: 0.1, mode: .pause, option: false) && drag.finished,
+                   "普通拖动在起点就停止跟踪")
+        for tick in 4...300 {
+            try expect(!drag.trigger(at: top, time: Double(tick)/30, mode: .pause, option: false),
+                       "悬停在目标文件夹时不触发")
+        }
+        var stalled = try hold()
+        try expect(!stalled.trigger(at: lift, time: 1, mode: .pause, option: false), "主线程延迟时不突然弹出")
+        var leap = try hold()
+        try expect(!leap.trigger(at: top, time: 0.56, mode: .pause, option: false), "已快速拖到远处不接管")
+        for option in [true,false] {
+            var reserved = try hold()
+            try expect(!reserved.trigger(at: lift, time: 0.56, mode: .pause, option: option, otherModifier: !option)
+                       && reserved.finished, "系统拷贝、移动和组合键优先")
+        }
         var key = WheelGesture(at: center, time: 0)
         try expect(!key.trigger(at: top, time: 0.1, mode: .off, option: true), "关闭")
         try expect(!key.trigger(at: top, time: 1, mode: .option, option: false), "仅快捷键")
         try expect(key.trigger(at: top, time: 1.1, mode: .option, option: true), "按键即时触发")
+        try expect(key.canPresent(at: top, mode: .option), "明确要求快捷盘时允许远离起点")
         let screen = CGRect(x: -1600, y: 32, width: 1600, height: 940)
         let frame = CGRect(origin: .zero, size: WheelLayout.size)
         var lifetime = WheelLifetime(pressTime: 0)
@@ -97,6 +121,36 @@ import PDFKit
             try await BatchTests.wait(preview.work)
             return preview
         }
+        let svg = f("透明图标.SVG")
+        try #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><rect width="30" height="30" fill="red"/></svg>"#
+            .write(to: svg, atomically: true, encoding: .utf8)
+        let titles = WheelLayout.actions(for: [svg]).prefix(3).map(\.title)
+        try expect(titles == ["转 PDF","转 JPG","转 PNG"], "SVG 显式格式")
+        for format in PictureFormat.allCases {
+            let drag = WheelTestDrag()
+            defer { drag.draggingPasteboard.releaseGlobally() }
+            let target = WheelDropView(desk: desk, dismiss: {})
+            try expect(drag.draggingPasteboard.writeObjects([svg as NSURL]), "放入 SVG 测试文件")
+            _ = target.draggingEntered(drag)
+            drag.draggingLocation = format == .jpg ? CGPoint(x: 245,y:245) : CGPoint(x:274,y:164)
+            let initial = try listing()
+            try expect(target.performDragOperation(drag), "SVG 拖入")
+            try expect(desk.wheelPreview?.work.options.format == format, "预览加载时立即显示所选格式")
+            let result = try await preview()
+            try expect(result.canConfirm && result.work.options.format == format && (try listing()) == initial,
+                       result.work.error ?? "SVG 需先预览，再确认")
+            desk.confirmWheel(result)
+            try await BatchTests.wait(result.work)
+            guard let output = result.work.result else { throw DeskError(result.work.error ?? "SVG 导出失败") }
+            try expect(output.pathExtension == format.rawValue.lowercased() && NSImage(contentsOf:output) != nil,
+                       "快捷盘输出匹配所选格式")
+            desk.discardWheel(result)
+        }
+        desk.load([svg])
+        try await BatchTests.wait(desk)
+        try expect(desk.tool == .raster && desk.options.format == .jpg, "默认 SVG 转 JPG")
+        desk.reset()
+        desk.folderPath = ""
         let dragInfo = WheelTestDrag()
         defer { dragInfo.draggingPasteboard.releaseGlobally() }
         var presented = 0

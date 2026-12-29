@@ -44,6 +44,7 @@ enum Runner {
             ("damage", { try await DamageTests.run() }),
             ("cancel", { try await CancellationTests.run() }),
             ("drops", { try await DropOrderTests.run() }),
+            ("svg", { try SVGTests.run() }),
             ("wheel", { try await WheelTests.run() }),
             ("worksheet", { try await WorksheetTests.run() }),
             ("tablevision", { try await TableVisionTests.run() }),

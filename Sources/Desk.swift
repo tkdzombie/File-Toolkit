@@ -224,14 +224,18 @@ final class Desk: ObservableObject {
             && !hasPendingEdits && wheelPreview?.work.busy == nil && wheelPreview?.choosingFolder != true
     }
     @discardableResult
-    func receiveWheel(_ files: [URL], tool: Tool) -> Bool {
-        guard wheelReady, WheelLayout.options(for: files).contains(tool) else { return false }
-        wheelPreview?.work.cleanup()
+    func receiveWheel(_ files: [URL], tool: Tool, format: PictureFormat? = nil) -> Bool {
+        let actions = WheelLayout.actions(for: files)
+        guard wheelReady, actions.contains(where: { $0.tool == tool && (format == nil || $0.format == format) }) else { return false }
+        // The old preview owns a separate session. Keep recursive removal
+        // out of Finder's synchronous drop callback.
+        wheelPreview?.work.cleanup(deferRemoval: true)
         let work = Desk(presetStore: presetStore)
         work.wheelFolder = savedFolder
+        if let format { work.options.format = format }
         let preview = WheelPreview(work: work, files: files, tool: tool) { [weak self] in self?.remember($0) }
         wheelPreview = preview
-        work.load(files, as: tool, direct: false)
+        work.load(files, as: tool, direct: false, rasterFormat: format)
         return true
     }
     func discardWheel(_ preview: WheelPreview) {
@@ -394,7 +398,17 @@ final class Desk: ObservableObject {
     private static func newTemp() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
     }
-    func cleanup() { compressed = nil; clearMedia(); assemblyProof=nil; try? FileManager.default.removeItem(at: temp) }
+    func cleanup(deferRemoval: Bool = false) {
+        compressed = nil
+        clearMedia()
+        assemblyProof = nil
+        let directory = temp
+        if deferRemoval {
+            DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: directory) }
+        } else {
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
     var index: Int { pages.firstIndex { $0.id == selected } ?? 0 }
     var current: Sheet? { pages.isEmpty ? nil : pages[index] }
     var hasImages: Bool { pages.contains(where: \.isPicture) }
@@ -554,7 +568,7 @@ final class Desk: ObservableObject {
     }
 
     func load(_ urls: [URL], as mode: Tool? = nil, direct: Bool = false,
-              continuation:ExportReceipt? = nil, pasteRoot: URL? = nil,sizing:LayoutOptions? = nil) {
+              continuation:ExportReceipt? = nil, pasteRoot: URL? = nil,sizing:LayoutOptions? = nil, rasterFormat: PictureFormat? = nil) {
         guard busy == nil, !urls.isEmpty else { return }
         let replacing = quickResult || continuation != nil
         let session = pasteRoot ?? (replacing ? Desk.newTemp() : temp)
@@ -641,6 +655,12 @@ final class Desk: ObservableObject {
                     else if let preset = presets[requested] {
                         preset.apply(to:&options)
                         if preset.paginates && hasImages { try await expandPhotos(automatic:true) }
+                    }
+                    if requested == .raster {
+                        if let rasterFormat { options.format = rasterFormat }
+                        else if target == nil && files.allSatisfy({ $0.pathExtension.lowercased() == "svg" }) {
+                            options.format = .jpg
+                        }
                     }
                 }
                 zoom = 1

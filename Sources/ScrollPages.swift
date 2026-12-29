@@ -57,6 +57,11 @@ extension ScrollPages {
 
     private static func oriented(_ photo:Sheet) throws -> CGImage {
         guard photo.isPicture, photo.notes.isEmpty else { throw DeskError("请先导出已签注的页面，再选择图片分页。") }
+        if photo.isSVG {
+            let size = try PDFEngine.dimensions(photo)
+            let grid = CGSize(width:max(1,size.width.rounded()),height:max(1,size.height.rounded()))
+            return try PDFEngine.raster(photo,size:grid,fill:false,alpha:false)
+        }
         guard let src = CGImageSourceCreateWithURL(photo.source as CFURL,nil),
               photo.index >= 0, photo.index < CGImageSourceGetCount(src),
               let info = CGImageSourceCopyPropertiesAtIndex(src,photo.index,nil) as? [CFString:Any],

@@ -123,7 +123,7 @@ extension Desk {
     func chooseStamp(watermark:((Data?) -> Void)? = nil) {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Tool.pictures.compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes = Tool.bitmaps.compactMap { UTType(filenameExtension: $0) }
         panel.prompt = "选取图片"
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }

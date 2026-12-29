@@ -70,7 +70,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .docx: return Info("转 Word", "doc.text", .blue, "提取可编辑文字和简单表格，扫描件自动识别")
         case .xlsx: return Info("转 Excel", "tablecells", .green, "提取表格，可将跨页清单合到同一张表")
         case .pptx: return Info("转 PPT", "rectangle.on.rectangle.angled", .orange, "每页一张幻灯片，支持还原原貌或提取可编辑文字")
-        case .raster: return Info("转图片", "photo", .teal, "按页导出高清 JPG 或 PNG")
+        case .raster: return Info("转图片", "photo", .teal, "将 PDF 或 SVG 转成 JPG 或 PNG")
         case .longImage: return Info("转长图", "rectangle.portrait.on.rectangle.portrait", .purple, "多页合成一张图片")
         case .text: return Info("提取文字", "text.viewfinder", .indigo, "识别 PDF、扫描件和图片中的文字，保存 TXT")
         case .organize: return Info("合并整理", "square.stack.3d.up", .indigo, "合并、排序、旋转、提取页面")
@@ -138,11 +138,13 @@ enum Tool: String, CaseIterable, Identifiable {
         if self == .extract { return ["pdf"] + OfficeParts.extensions }
         return self == .form || self == .highlights ? ["pdf"] : Self.allExtensions
     }
-    static let pictures = ["jpg","jpeg","png","heic","heif","tiff","tif","bmp","webp"]
+    static let bitmaps = ["jpg","jpeg","png","heic","heif","tiff","tif","bmp","webp"]
+    static let pictures = bitmaps + ["svg"]
     static let office = ["doc","docx","xls","xlsx","ppt","pptx","rtf","odt","ods","odp"]
     static let documents = office + TextInput.types + TextInput.delimited
     static let allExtensions = ["pdf"] + pictures + documents
     static func detect(_ urls: [URL]) -> Tool {
+        if !urls.isEmpty && urls.allSatisfy({ $0.pathExtension.lowercased() == "svg" }) { return .raster }
         if urls.allSatisfy({ documents.contains($0.pathExtension.lowercased()) }) { return .word }
         if urls.allSatisfy({ pictures.contains($0.pathExtension.lowercased()) }) { return .photo }
         return .organize
@@ -152,7 +154,7 @@ enum Tool: String, CaseIterable, Identifiable {
             return .officeSlim
         }
         let detected = detect(files)
-        if request == .word && detected != .word { return detected }
+        if request == .word && detected != .word { return detected == .raster ? .photo : detected }
         return request ?? detected
     }
     static func shouldRun(_ request: Tool?, files: [URL]) -> Bool {

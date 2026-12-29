@@ -78,7 +78,7 @@ struct WheelCard: View {
                     .foregroundStyle(Color.linkInk).frame(width: 38, height: 38)
                     .background(Color.linkInk.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(preview.tool.title).font(.system(size: 15, weight: .semibold))
+                    Text(preview.tool == .raster ? "转 " + work.options.format.rawValue : preview.tool.title).font(.system(size: 15, weight: .semibold))
                     let name = preview.files.first?.lastPathComponent ?? ""
                     Text(preview.files.count > 1 ? "\(name) 等 \(preview.files.count) 个文件" : name)
                         .lineLimit(1).truncationMode(.middle).font(.system(size: 12)).foregroundStyle(Color.dim)
@@ -253,7 +253,7 @@ final class WheelStatus: NSObject {
             item?.button?.action = #selector(toggle)
         } else {
             let menu = NSMenu()
-            menu.addItem(withTitle: "在访达拖起文件，指向工具松开预览", action: nil, keyEquivalent: "")
+            menu.addItem(withTitle: mode == .option ? "按住 ⌥ 拖动，松开预览" : "按住文件半秒再拖，松开预览", action: nil, keyEquivalent: "")
             menu.addItem(.separator())
             menu.addItem(withTitle: "打开 File Toolkit", action: #selector(open), keyEquivalent: "").target = self
             menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")

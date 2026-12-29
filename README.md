@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/File-Toolkit-2.0.1-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.2/File-Toolkit-3.9.2-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
 </p>
 
 <p align="center">
-  <a href="Windows/README.md">Windows 2.0.0</a> · <a href="Docs/Guide.md">macOS 3.9.1</a> · <a href="#安装">轻量版与安装说明</a>
+  <a href="Windows/README.md">Windows 2.0.1</a> · <a href="Docs/Guide.md">macOS 3.9.2</a> · <a href="#安装">轻量版与安装说明</a>
 </p>
 
 <p align="center">
@@ -34,7 +34,9 @@
 
 ## Windows 快速操作
 
-把文件拖入窗口，或在资源管理器中拖起文件停半秒。将文件拖到快捷盘上的工具后松手，在托盘旁翻页、选保存位置，确认后另存。按住 Alt 拖动也可触发。
+在资源管理器中**原地按住文件半秒再拖**。指向工具后松手，在托盘旁翻页、选位置，确认后另存。直接拖走或悬停在文件夹上，快捷盘不会弹出。可改为仅按 Alt 拖动或关闭。
+
+**SVG 转 JPG**　直接拖进首页，或在快捷盘向右上拖。向右转透明 PNG，向上转 PDF。Mac 和 Windows 的方向相同。
 
 **[离线 OCR](Windows/README.md#离线-ocr)**　把图片或扫描件拖向快捷盘左上角的 OCR，松手即可复制识别结果。也可直接拖到「转 Excel」并框选表格，校对后另存 XLSX。
 
@@ -47,7 +49,7 @@
 
 ## Mac 快速操作
 
-**[访达快捷盘](Docs/Guide.md#访达快捷盘)**　拖起文件停半秒，或按住 ⌥ 拖动。指向工具后松手，在菜单栏翻页、选保存位置，点「确认导出」即可。回圆心松手取消。
+**[访达快捷盘](Docs/Guide.md#访达快捷盘)**　原地按住文件半秒再拖。松手后在菜单栏翻页、选位置，点「确认导出」。回圆心松手取消。也可设置为仅按 ⌥ 拖动或关闭。
 
 直接把文件拖到应用图标，结果默认另存到原文件夹。想先看效果，关掉「拖入即导出」。要指定操作，把文件拖到对应工具上。
 
@@ -61,7 +63,7 @@
 
 ### Windows x64
 
-[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/File-Toolkit-2.0.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.0/SHA256SUMS)
+[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/File-Toolkit-2.0.1-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/File-Toolkit-2.0.1-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/SHA256SUMS)
 
 完整解压 ZIP，双击 **File Toolkit.exe**。两版都内置中英文 OCR。需要 Word、Excel、PPT 转 PDF 或 Office 格式互转，建议下载完整版。轻量版执行这些操作需安装 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
 
@@ -71,8 +73,8 @@ Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖�
 
 | 版本 | 大小 | 如何选择 |
 | --- | ---: | --- |
-| [完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64.zip) | 325 MB | 内置 LibreOffice，适合将 Word、Excel 和 PPT 离线转成 PDF。 |
-| [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/File-Toolkit-3.9.1-arm64-lite.zip) | 12 MB | 适合 PDF、图片和表格处理。Office 页面转换与预览需另装 LibreOffice。 |
+| [完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.2/File-Toolkit-3.9.2-arm64.zip) | 325 MB | 内置 LibreOffice，适合将 Word、Excel 和 PPT 离线转成 PDF。 |
+| [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.2/File-Toolkit-3.9.2-arm64-lite.zip) | 12 MB | 适合 PDF、图片和表格处理。Office 页面转换与预览需另装 LibreOffice。 |
 
 发行包在 macOS 27.3.1 实测，采用本地临时签名，未经 Apple 公证。其他 Mac 可能阻止打开，可选择[在本机编译](Docs/Guide.md#从源码构建)。
 
@@ -82,4 +84,4 @@ Apple 芯片 Mac 可下载下列版本，解压后把 **File Toolkit.app** 拖�
 
 在 Mac 上安装带 macOS 26 或更新 SDK 的 Xcode 命令行工具后，进入项目目录运行 `./build.sh --portable`。
 
-[构建指南](Docs/Guide.md#从源码构建) · [测试与验证](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md) · [SHA-256 校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.1/SHA256SUMS)
+[构建指南](Docs/Guide.md#从源码构建) · [测试与验证](Docs/Validation.md) · [第三方组件](Resources/Notices/Components.md) · [SHA-256 校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/v3.9.2/SHA256SUMS)

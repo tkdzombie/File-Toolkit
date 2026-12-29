@@ -1,6 +1,6 @@
-# File Toolkit · Windows 2.0.1
+# File Toolkit · Windows 2.0.2
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/File-Toolkit-2.0.1-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/File-Toolkit-2.0.1-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.1/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/File-Toolkit-2.0.2-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/File-Toolkit-2.0.2-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/SHA256SUMS)
 
 **完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
@@ -21,6 +21,7 @@
 ## 离线 OCR
 
 - **复制文字**　在资源管理器中原地按住文件半秒再拖，指向左上角「OCR」松手。右下角会显示原稿和识别文字，点「复制文字」即可复制全部。点「详细编辑」可框选、校对。
+- **保留校对**　在同一任务中切换可编辑格式时，原件版本、顺序、页码、框选和识别模式都一致才会沿用校对。条件变化时可复制上次校对，或恢复原范围后继续。只保留最近一份校对，结束任务前请先保存。
 - **扫表格**　拖到「转 Excel」，可直接在原图上拖框识别局部。点「校对」，按 Tab 分列，换行分行。选择每页一张表或合并同表头清单。合并单元格和密集小字可能错列，请检查金额和编号。
 - **可搜索 PDF**　默认只识别没有文字的页，给扫描页加隐形文字层。已有文字层错误时选「整页重新识别」，会重绘页面并重建文字层，链接与交互内容可能丢失。校对后导出可编辑文字请使用「提取文字 OCR」等转换工具。
 - **识别照片**　倾斜或有阴影的纸张可以先用「扫描增强」。手写、竖排及低清照片的结果需要人工复核。模型随包提供，首次打开无需下载。
@@ -33,6 +34,8 @@
 ## 拖放和保存
 
 把文件拖入窗口、具体工具或快捷盘。Ctrl K 搜索，Ctrl O 打开，Ctrl S 导出。快捷盘回圆心松手取消。拖放、翻页和校对时只准备临时结果。点「确认导出」才会保存到原文件夹、桌面、下载或自选位置，重名自动编号。
+
+**连续处理**　保存后拖入新文件、按 Ctrl O 或使用快捷盘，会独立开始下一批。要继续合并，请点「添加」。尚未保存时，向工作区拖入仍会追加到当前任务。无法写入的目录可直接改选，应用的临时工作目录不能作为保存位置。
 
 默认在原地按住文件约半秒再拖起。直接拖走、拖到文件夹上停留、按住 Ctrl 复制时都不会弹盘。首页「快捷盘」可改为「仅按 Alt 拖动」或关闭。
 
@@ -83,17 +86,17 @@ python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
 .\Windows\build.ps1 -TestLite
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.0.1-win-x64.zip -Report .build\full-check
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.0.2-win-x64.zip -Report .build\full-check
 ~~~
 
 ## Windows 实测记录
 
-[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52433581048)
+[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820)
 
 | GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52433581048/job/162198942522) | 76 项通过 | 77 项通过 |
-| [Windows 11 Enterprise Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52433581048/job/162201617263) | 76 项通过 | 77 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820/job/162526912580) | 87 项通过 | 88 项通过 |
+| [Windows 11 Enterprise Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820/job/162530617069) | 87 项通过 | 88 项通过 |
 
 两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。样张和文档为合成数据。检查识别结果、可搜索层与原页像素、混合扫描页、表格分列、校对、取消、遮盖、格式转换、重名保护和失败重试。截图来自 Windows 程序。
 

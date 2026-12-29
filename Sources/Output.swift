@@ -163,7 +163,8 @@ struct ExportJob {
         }
     }
     var sizedParts:Bool { tool == .split && options.splitMode == .bytes }
-    var producesFolder: Bool { tool == .extract || splitsOffice || separateRows || sizedParts || groups.count > 1 }
+    private var requiresFolder: Bool { tool == .extract || splitsOffice || separateRows || sizedParts }
+    var producesFolder: Bool { requiresFolder || groups.count > 1 }
     func original(_ page: Sheet) -> URL { originals[page.fileGroup] ?? page.fileGroup }
     private func base(_ page: Sheet) -> String { original(page).deletingPathExtension().lastPathComponent }
     var bySource: [[Sheet]] {
@@ -255,23 +256,29 @@ struct ExportJob {
     /// Write to a fresh staging location before publishing. A batch gets its own new folder.
     func execute(to destination: URL, replace: Bool = false, ordered: ([String]) -> Void = { _ in },
                  progress: (Int, Int) -> Void) throws -> URL {
+        let selection = try ExportSelection(destination, folder: producesFolder, replace: replace)
+        return try execute(to: selection, ordered: ordered, progress: progress)
+    }
+
+    func execute(to selection: ExportSelection, ordered: ([String]) -> Void, progress: (Int, Int) -> Void) throws -> URL {
         let batches = tool == .split ? try splitGroups() : groups
         if tool == .officeSlim { try validateSlim() }
         guard !batches.isEmpty, !pages.isEmpty else { throw DeskError("请先添加要导出的页面。") }
         if let deliveryIssue { throw DeskError(deliveryIssue) }
         if tool == .redact && !pages.contains(where: \.hasVisibleCover) { throw DeskError("未选中要遮盖的信息。") }
         let fm = FileManager.default
-        let folder = producesFolder
+        let folder = requiresFolder || batches.count > 1
+        guard selection.folder == folder else { throw DeskError("导出方式已改变，请重新选择保存位置。") }
         var inputs = Set(originals.values)
         for page in pages {
             inputs.insert(page.source)
             if let source = page.parentSource { inputs.insert(source) }
             if let source = page.convertedFrom?.0 { inputs.insert(source) }
         }
-        let location = try ExportDestination(destination, folder: folder, replace: replace, inputs: inputs)
+        let location = try ExportDestination(selection, inputs: inputs)
         let snapshot = try InputSnapshot(pages)
         try compressed?.validate(self)
-        let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
+        let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: selection.target, create: true)
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("results", isDirectory: true)
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
@@ -385,10 +392,11 @@ struct ExportJob {
         guard let file = last else { throw DeskError("没有可导出的文件。") }
         try compressed?.validate()
         try snapshot.validate()
-        if folder { ordered(names) }
         let folderName = tool == .officeFormat ? tool.title + "-" + options.officeFamily.name :
             (tool.pdfOutput || tool == .officeSlim ? tool.title : tool.title + "-" + suffix.uppercased())
-        return try location.publish(folder ? output : file, folderName: folderName)
+        let published = try location.publish(folder ? output : file, folderName: folderName)
+        if folder { ordered(names) }
+        return published
     }
     private func prepareParts(in space: Scratch) throws -> [UUID:URL] {
         var paths = [UUID:URL]()

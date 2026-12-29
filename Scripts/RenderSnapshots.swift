@@ -70,6 +70,24 @@ import SwiftUI
             try png.write(to: folder.appendingPathComponent(night ? "wheel-dark.png" : "wheel.png"))
             window.close()
         }
+        guard desk.receiveWheel([doc], tool: .text), let preview = desk.wheelPreview else {
+            throw DeskError("无法加载菜单栏识别样本")
+        }
+        let end = Date().addingTimeInterval(30)
+        while preview.work.busy != nil && Date() < end { try await Task.sleep(for: .milliseconds(25)) }
+        guard preview.canConfirm else { throw DeskError(preview.work.error ?? "菜单栏识别样本无法导出") }
+        let card = WheelCard(owner: desk, work: preview.work, preview: preview, close: {}, edit: {}, chooseFolder: {}, saveAs: {})
+        let size = WheelCard.size
+        try await capture(card, "wheel-text", w: size.width, h: size.height)
+        try await capture(card, "wheel-text-dark", dark: true, w: size.width, h: size.height)
+        preview.selectDestination(folder.path)
+        desk.confirmWheel(preview)
+        while preview.work.busy != nil && Date() < end { try await Task.sleep(for: .milliseconds(25)) }
+        guard let result = preview.work.result, result.pathExtension == "txt" else {
+            throw DeskError(preview.work.error ?? "快捷盘识别输出失败")
+        }
+        try await capture(card, "wheel-saved", w: size.width, h: size.height)
+        desk.discardWheel(preview)
         try await capture(Guide(),"guide",w:540,h:528)
         let sections=try await load(.outline,files:[samples.appendingPathComponent("chapters.pdf")])
         guard let first=sections.bookmarks.first,let item=desk.addBookmark("设备与材料",on:0,after:first.id) else {

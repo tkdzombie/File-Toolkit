@@ -39,15 +39,16 @@ struct FileStamp: Equatable {
     var directory: Bool { kind == S_IFDIR }
 }
 
-/// Check before doing expensive work, then verify once more before the atomic rename.
-struct ExportDestination {
-    private let target: URL
+/// Capture the exact file (or its absence) when the user accepts the save panel.
+/// Table recognition and other asynchronous preparation can take minutes.
+struct ExportSelection {
+    let target: URL
+    let folder: Bool
     private let parent: URL
     private let directory: FileStamp
-    private let existing: FileStamp?
-    private let folder: Bool
+    fileprivate let existing: FileStamp?
 
-    init(_ destination: URL, folder: Bool, replace: Bool, inputs: Set<URL>) throws {
+    init(_ destination: URL, folder: Bool, replace: Bool) throws {
         target = destination
         self.folder = folder
         parent = folder ? destination : destination.deletingLastPathComponent()
@@ -56,20 +57,39 @@ struct ExportDestination {
         existing = folder ? nil : try FileStamp(destination)
         if let existing {
             guard existing.regular else { throw DeskError("不能用文件替换文件夹或链接。请另选文件名。") }
-            for file in inputs where existing.matches(try FileStamp(file.resolvingSymlinksInPath())) {
-                throw DeskError("请另取文件名，保留导入的原件。")
-            }
             guard replace else { throw DeskError("同名文件已存在，请另选文件名。") }
         }
     }
 
-    func publish(_ file: URL, folderName: String) throws -> URL {
-        let url = folder ? ExportJob.available(in: target, name: folderName) : target
-        guard try directory.matches(FileStamp(parent)), try FileStamp(url) == existing else {
+    fileprivate func verify(_ file: URL?) throws {
+        guard try directory.matches(FileStamp(parent)), try file.flatMap({ try FileStamp($0) }) == existing else {
             throw DeskError("导出期间保存位置或同名文件发生变化。请重新导出。")
         }
+    }
+}
+
+struct ExportDestination {
+    private let selection: ExportSelection
+
+    init(_ destination: URL, folder: Bool, replace: Bool, inputs: Set<URL>) throws {
+        try self.init(ExportSelection(destination, folder: folder, replace: replace), inputs: inputs)
+    }
+
+    init(_ selection: ExportSelection, inputs: Set<URL>) throws {
+        self.selection = selection
+        try selection.verify(selection.folder ? nil : selection.target)
+        if let existing = selection.existing {
+            for file in inputs where existing.matches(try FileStamp(file.resolvingSymlinksInPath())) {
+                throw DeskError("请另取文件名，保留导入的原件。")
+            }
+        }
+    }
+
+    func publish(_ file: URL, folderName: String) throws -> URL {
+        let url = selection.folder ? ExportJob.available(in: selection.target, name: folderName) : selection.target
+        try selection.verify(url)
         try Task.checkCancellation()
-        if existing != nil {
+        if selection.existing != nil {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: file)
         } else if renamex_np(file.path, url.path, UInt32(RENAME_EXCL)) != 0 {
             let code = errno
@@ -78,7 +98,7 @@ struct ExportDestination {
                 try FileManager.default.moveItem(at: file, to: url)
             } else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
         }
-        return folder ? URL(fileURLWithPath: url.path, isDirectory: true) : url
+        return selection.folder ? URL(fileURLWithPath: url.path, isDirectory: true) : url
     }
 }
 

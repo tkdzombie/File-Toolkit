@@ -121,6 +121,59 @@ import PDFKit
             try await BatchTests.wait(preview.work)
             return preview
         }
+        do {
+            let source = try f.pdf("Invoice.pdf", pages: 2)
+            let original = try listing()
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            try expect(desk.receiveWheel([source], tool: .text), "接收快捷盘文字识别")
+            let card = try await preview()
+            let first = try await card.readPageText()
+            try card.copyPageText(first, to: board)
+            let copied = board.string(forType: .string) ?? ""
+            try expect(copied.contains("1") && !copied.contains("2"), "只复制原稿当前页")
+            card.work.turnPreview(by: 1)
+            let oldPage: Void? = try? card.copyPageText(first, to: board)
+            try expect(oldPage == nil && board.string(forType: .string) == copied, "翻页后不复制前一页的结果")
+            let second = try await card.readPageText()
+            try card.copyPageText(second, to: board)
+            let current = board.string(forType: .string) ?? ""
+            try expect(current.contains("2") && !current.contains("1") && (try listing()) == original,
+                       "未确认时可复制第二页且无落盘文件")
+            _ = try f.pdf("Invoice.pdf", pages: 3)
+            let changed: Void? = try? card.copyPageText(second, to: board)
+            try expect(changed == nil && board.string(forType: .string) == current, "原件变化不覆盖剪贴板")
+            desk.discardWheel(card)
+            print("OK  menu OCR page copy, stale proof rejection, source changes and no implicit output")
+        }
+        do {
+            let out = f("改名交付")
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            let file = out.appendingPathComponent("会议纪要 #2.txt")
+            let defaults = desk.folderPath
+            try expect(desk.receiveWheel([b], tool: .text), "准备快捷盘另存为")
+            let card = try await preview()
+            card.work.turnPreview(by: 1)
+            let first = card.beginSaveAs()
+            try expect(first?.pathExtension == "txt" && !desk.wheelReady && !card.canConfirm,
+                       "另存为自动带上后缀，选择期间暂停新拖放")
+            card.finishSaveAs(nil)
+            try expect(card.canConfirm && card.page?.number == 1 && card.work.result == nil, "取消改名应保留原页")
+            try expect(card.beginSaveAs() == first, "可重新改名")
+            card.finishSaveAs(file)
+            card.finishSaveAs(f("重复提交.txt"))
+            try await BatchTests.wait(card.work)
+            try expect(card.work.result == file && desk.recent.first == file && desk.folderPath == defaults,
+                       "另存为仅影响当前任务")
+            try expect(try String(contentsOf: file, encoding: .utf8).contains("2") &&
+                       !FileManager.default.fileExists(atPath: f("重复提交.txt").path), "改名保存原文且仅提交一次")
+            desk.discardWheel(card)
+            try expect(desk.receiveWheel([b], tool: .raster), "准备多页转图")
+            let images = try await preview()
+            try expect(images.beginSaveAs() == nil && images.canConfirm, "多文件仍使用文件夹，不误写单个文件")
+            desk.discardWheel(images)
+            print("OK  menu Save As, cancel with page retained, named output and multiple-file guard")
+        }
         let svg = f("透明图标.SVG")
         try #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><rect width="30" height="30" fill="red"/></svg>"#
             .write(to: svg, atomically: true, encoding: .utf8)
@@ -251,6 +304,14 @@ import PDFKit
         retry.selectDestination(f("失效的文件夹").path)
         desk.confirmWheel(retry)
         try expect(retry.exportFailed && !retry.canConfirm && retry.work.result == nil, "目录不可写时保留预览")
+        let volatile = retry.work.temp.appendingPathComponent("待清理的子目录", isDirectory: true)
+        try FileManager.default.createDirectory(at: volatile, withIntermediateDirectories: true)
+        retry.selectDestination(volatile.path)
+        desk.confirmWheel(retry)
+        try await BatchTests.wait(retry.work)
+        try expect(retry.exportFailed && retry.work.result == nil &&
+                   (try FileManager.default.contentsOfDirectory(atPath: volatile.path)).isEmpty,
+                   "不要把结果保存到关闭预览就会清理的工作目录")
         retry.selectDestination(destination.path)
         try expect(retry.canConfirm && !retry.exportFailed, "重选目录即可恢复确认")
         desk.confirmWheel(retry)

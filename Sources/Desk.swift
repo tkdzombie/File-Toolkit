@@ -221,7 +221,7 @@ final class Desk: ObservableObject {
     @Published private(set) var wheelPreview: WheelPreview?
     var wheelReady: Bool {
         home && canReceive && busy == nil && pending.isEmpty && window?.attachedSheet == nil
-            && !hasPendingEdits && wheelPreview?.work.busy == nil && wheelPreview?.choosingFolder != true
+            && !hasPendingEdits && wheelPreview?.work.busy == nil && wheelPreview?.choosingDestination != true
     }
     @discardableResult
     func receiveWheel(_ files: [URL], tool: Tool, format: PictureFormat? = nil) -> Bool {
@@ -239,7 +239,7 @@ final class Desk: ObservableObject {
         return true
     }
     func discardWheel(_ preview: WheelPreview) {
-        guard wheelPreview === preview, preview.work.busy == nil, !preview.choosingFolder else { return }
+        guard wheelPreview === preview, preview.work.busy == nil, !preview.choosingDestination else { return }
         wheelPreview = nil
         preview.work.cleanup()
     }
@@ -911,16 +911,34 @@ final class Desk: ObservableObject {
             save(task, to: try task.automaticDestination(in: directory), replace: false)
         } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
     }
+    private func exportSelection(_ job: ExportJob, to url: URL, replace: Bool) throws -> ExportSelection {
+        let folder = job.producesFolder
+        // A session is removed on reset or preview dismissal. Resolve aliases
+        // in the parent path, even when the output file does not exist yet.
+        let parent = (folder ? url : url.deletingLastPathComponent()).resolvingSymlinksInPath()
+        let session = temp.resolvingSymlinksInPath().pathComponents
+        guard !parent.pathComponents.starts(with: session) else {
+            throw DeskError("这个临时文件夹会自动清理。请选择其他保存位置。")
+        }
+        return try ExportSelection(url, folder: folder, replace: replace)
+    }
     func save(_ job: ExportJob, to url: URL, replace: Bool = true) {
         result = nil
+        let selection: ExportSelection
+        do { selection = try exportSelection(job, to: url, replace: replace) }
+        catch { self.error = error.localizedDescription; return }
         busy = "正在生成文件…"
         Task {
             defer { busy = nil }
-            do { try await run(job, to: url, replace: replace) }
+            do { try await run(job, to: selection) }
             catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
         }
     }
     func run(_ job: ExportJob, to url: URL, replace: Bool) async throws {
+        let selection = try exportSelection(job, to: url, replace: replace)
+        try await run(job, to: selection)
+    }
+    private func run(_ job: ExportJob, to selection: ExportSelection) async throws {
         busy = job.tool.title + "…"
         let update: @Sendable (Int, Int) -> Void = { [weak self] i, count in
             Task { @MainActor [weak self] in
@@ -930,7 +948,7 @@ final class Desk: ObservableObject {
         let (file, detail, next) = try await background(publishes:true) {
             var names = [String]()
             let prepared = try await job.preparingTables(progress:update)
-            let target = try prepared.execute(to: url, replace: replace, ordered:{ names = $0 }, progress: update)
+            let target = try prepared.execute(to: selection, ordered:{ names = $0 }, progress: update)
             let count = target.hasDirectoryPath ? names.count : 1
             let bytes = ExportJob.bytes(target)
             let format: (Int64) -> String = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }

@@ -44,6 +44,11 @@ done
 plutil -lint Resources/Info.plist
 cp Resources/Info.plist "$out/Contents/"
 plutil -replace CFBundleIdentifier -string "$identifier" "$out/Contents/Info.plist"
+if [ "${1:-}" = --debug ]; then
+    # Test installations must not appear next to the user's installed app
+    # in Finder's Open With menu. In-app drag and drop still works.
+    plutil -remove CFBundleDocumentTypes "$out/Contents/Info.plist"
+fi
 if [ ! -e Resources/AppIcon.icns ]; then swift Scripts/Icon.swift; fi
 cp Resources/AppIcon.icns "$out/Contents/Resources/"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx15.0" "${flags[@]}" -whole-module-optimization \

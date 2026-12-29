@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class WheelPreview {
@@ -8,7 +9,10 @@ final class WheelPreview {
     let files: [URL]
     let tool: Tool
     private var receipt: AnyCancellable?
-    private(set) var choosingFolder = false
+    private enum Picker { case folder, file(ExportJob) }
+    private var picker: Picker?
+    var choosingDestination: Bool { picker != nil }
+    private var chosenName: String?
     private var attemptedExport = false
 
     init(work: Desk, files: [URL], tool: Tool, remember: @escaping (URL) -> Void) {
@@ -18,37 +22,96 @@ final class WheelPreview {
         receipt = work.$result.compactMap { $0 }.sink(receiveValue: remember)
     }
 
-    var canConfirm: Bool {
-        guard !choosingFolder, work.busy == nil, work.error == nil, work.result == nil, work.tool == tool,
-              !work.pages.isEmpty, work.rowWork?.automatic != false else { return false }
+    fileprivate var readyJob: ExportJob? {
+        guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil, work.tool == tool,
+              !work.pages.isEmpty, work.rowWork?.automatic != false else { return nil }
         let preset = work.presets[tool] != nil && !(tool == .organize && files.count == 1)
-        return (preset || Tool.shouldRun(tool, files: files)) && (try? work.job()) != nil
+        guard preset || Tool.shouldRun(tool, files: files) else { return nil }
+        return try? work.job()
     }
 
+    var canConfirm: Bool { readyJob != nil }
     var exportFailed: Bool { attemptedExport && work.error != nil }
 
     func export() {
-        guard canConfirm else { return }
+        guard let job = readyJob else { return }
         attemptedExport = true
-        work.quickSave()
+        if let chosenName {
+            // A previous Save As approval never authorizes replacing a file on retry.
+            let target = ExportJob.available(in: work.directory, name: chosenName)
+            work.save(job, to: target, replace: false)
+        } else {
+            work.quickSave()
+        }
+    }
+
+    func beginSaveAs() -> URL? {
+        guard let job = readyJob, !job.producesFolder, let batch = job.groups.first else { return nil }
+        picker = .file(job)
+        return ExportJob.available(in: work.directory, name: chosenName ?? job.name(batch, number: 0))
+    }
+
+    func finishSaveAs(_ file: URL?) {
+        guard case .file(let job) = picker else { return }
+        picker = nil
+        guard let file else { return }
+        attemptedExport = true
+        chosenName = file.lastPathComponent
+        work.folderPath = file.deletingLastPathComponent().path
+        work.save(job, to: file)
     }
 
     func selectDestination(_ path: String) {
-        guard !choosingFolder, work.busy == nil, work.result == nil else { return }
+        guard !choosingDestination, work.busy == nil, work.result == nil else { return }
         work.folderPath = path
         if exportFailed { work.error = nil }
     }
 
     func beginChoosingFolder() -> Bool {
-        guard !choosingFolder, work.busy == nil, work.result == nil else { return false }
-        choosingFolder = true
+        guard !choosingDestination, work.busy == nil, work.result == nil else { return false }
+        picker = .folder
         return true
     }
 
     func finishChoosingFolder(_ folder: URL?) {
-        guard choosingFolder else { return }
-        choosingFolder = false
+        guard case .folder = picker else { return }
+        picker = nil
         if let folder { selectDestination(folder.path) }
+    }
+
+    struct PageText {
+        let value: String
+        fileprivate let id: UUID
+        fileprivate let snapshot: InputSnapshot
+    }
+
+    // A large scan should cost one page of work to preview. Never touch the
+    // clipboard until the user chooses Copy on the same page.
+    func readPageText() async throws -> PageText {
+        guard tool == .text, let sheet = work.current, work.busy == nil else { throw CancellationError() }
+        let force = work.options.forceOCR
+        let task = Task.detached(priority: .userInitiated) {
+            let snapshot = try InputSnapshot([sheet])
+            let value = try TextEngine.text([sheet], forceOCR: force)
+            try Task.checkCancellation()
+            try snapshot.validate()
+            return PageText(value: value, id: sheet.id, snapshot: snapshot)
+        }
+        let text = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        try Task.checkCancellation()
+        guard work.current?.id == text.id else { throw CancellationError() }
+        return text
+    }
+
+    func copyPageText(_ text: PageText, to board: NSPasteboard = .general) throws {
+        guard tool == .text, work.current?.id == text.id, work.busy == nil, work.result == nil else {
+            throw DeskError("当前页面已改变。")
+        }
+        try text.snapshot.validate()
+        board.clearContents()
+        guard board.setString(text.value, forType: .string) else { throw DeskError("无法复制文字。") }
     }
 
     var page: PagedPreview? {
@@ -62,6 +125,71 @@ final class WheelPreview {
     }
 }
 
+private struct WheelTextPage: View {
+    @ObservedObject var work: Desk
+    let preview: WheelPreview
+    let page: PagedPreview
+    @LocalState private var text: WheelPreview.PageText?
+    @LocalState private var issue: String?
+    @LocalState private var original = false
+    @LocalState private var copied = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Button(original ? "查看文字" : "查看原稿") { original.toggle() }
+                    .buttonStyle(.plain).foregroundStyle(Color.linkInk)
+                Spacer()
+                Button {
+                    guard let text else { return }
+                    do {
+                        try preview.copyPageText(text)
+                        copied = true
+                    } catch {
+                        self.text = nil
+                        copied = false
+                        original = false
+                        issue = error.localizedDescription
+                    }
+                } label: {
+                    Label(copied ? "已复制" : page.total > 1 ? "复制本页" : "复制文字",
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }.disabled(text == nil)
+            }
+            Group {
+                if original {
+                    PreviewImage(request: page.request) { image in
+                        Image(nsImage: image).resizable().scaledToFit()
+                    }
+                } else if let text {
+                    ScrollView {
+                        Text(String(text.value.prefix(6000))).textSelection(.enabled)
+                            .lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+                        if text.value.utf8.count > 6000 && text.value.count > 6000 {
+                            Text("显示前 6000 字，复制时包含本页全文").font(.caption).foregroundStyle(Color.dim)
+                        }
+                    }
+                } else if let issue {
+                    Text(issue).multilineTextAlignment(.center).foregroundStyle(Color.dim)
+                } else {
+                    ProgressView("正在识别本页…").controlSize(.small)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 10) {
+                IconButton("chevron.left", "上一页") { work.turnPreview(by: -1) }.disabled(page.number == 0)
+                Text("\(page.number + 1) / \(page.total)").monospacedDigit().foregroundStyle(Color.dim)
+                IconButton("chevron.right", "下一页") { work.turnPreview(by: 1) }.disabled(page.number + 1 == page.total)
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
+        .task {
+            do { text = try await preview.readPageText() }
+            catch is CancellationError { return }
+            catch { issue = error.localizedDescription }
+        }
+    }
+}
+
 struct WheelCard: View {
     static let size = CGSize(width: 352, height: 438)
     @ObservedObject var owner: Desk
@@ -70,6 +198,7 @@ struct WheelCard: View {
     let close: () -> Void
     let edit: () -> Void
     let chooseFolder: () -> Void
+    let saveAs: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -96,11 +225,18 @@ struct WheelCard: View {
                 Spacer()
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 42)).foregroundStyle(.green)
                 Text("已导出").font(.headline)
-                Text(result.lastPathComponent).lineLimit(2).truncationMode(.middle)
-                Text(work.resultDetail).foregroundStyle(Color.dim)
+                Label(result.lastPathComponent, systemImage: result.hasDirectoryPath ? "folder" : "doc")
+                    .lineLimit(2).truncationMode(.middle).help(result.path)
+                    .onDrag { work.resultProvider(result) }
+                Text(work.error ?? work.hint ?? work.resultDetail).foregroundStyle(Color.dim)
+                    .multilineTextAlignment(.center).lineLimit(3)
                 Spacer()
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
                     Button("完成", action: close).buttonStyle(.plain)
+                    Button(result.hasDirectoryPath ? "拷贝文件夹" : "拷贝文件") {
+                        work.error = nil
+                        work.copyResult()
+                    }.buttonStyle(.plain).foregroundStyle(Color.linkInk)
                     Button("在访达中显示") {
                         NSWorkspace.shared.activateFileViewerSelecting([result])
                         close()
@@ -112,6 +248,8 @@ struct WheelCard: View {
                         message("exclamationmark.triangle", error)
                     } else if work.pages.isEmpty {
                         message("stop.circle", "已停止")
+                    } else if preview.tool == .text, let sheet = work.current, let page = preview.page {
+                        WheelTextPage(work: work, preview: preview, page: page).id(sheet.id)
                     } else if let page = preview.page {
                         VStack(spacing: 2) {
                             PreviewImage(request: page.request) { image in
@@ -142,7 +280,8 @@ struct WheelCard: View {
                 if work.pages.isEmpty {
                     Button("关闭", action: close).buttonStyle(FilledButton(height: 36))
                 } else {
-                    let ready = preview.canConfirm
+                    let job = preview.readyJob
+                    let ready = job != nil
                     if ready || preview.exportFailed {
                         destinations
                     } else {
@@ -155,6 +294,11 @@ struct WheelCard: View {
                                 Text("详细编辑").frame(maxWidth: .infinity, minHeight: 36)
                                     .background(Color.pale, in: RoundedRectangle(cornerRadius: 10))
                             }.buttonStyle(.plain).disabled(!owner.wheelReady)
+                            if let job, !job.producesFolder {
+                                Button("另存为…", action: saveAs).buttonStyle(.plain)
+                                    .foregroundStyle(Color.linkInk)
+                                    .help("选择文件名和保存位置")
+                            }
                             Button {
                                 if preview.exportFailed { work.error = nil }
                                 owner.confirmWheel(preview)
@@ -225,7 +369,7 @@ final class WheelStatus: NSObject {
     private let openEditor: () -> Void
     private var item: NSStatusItem?
     private var panel: NSPanel?
-    private var picker: NSOpenPanel?
+    private var picker: NSSavePanel?
     private var outside: Any?
     private var local: Any?
 
@@ -286,19 +430,32 @@ final class WheelStatus: NSObject {
     }
     private func chooseFolder(_ preview: WheelPreview) {
         guard desk.wheelPreview === preview, preview.beginChoosingFolder() else { return }
-        // A native chooser lives in another window. Suspend outside-click dismissal until it returns.
-        hide()
         let dialog = NSOpenPanel()
-        picker = dialog
         dialog.canChooseFiles = false
         dialog.canChooseDirectories = true
-        dialog.canCreateDirectories = true
         dialog.allowsMultipleSelection = false
         dialog.directoryURL = preview.work.directory
         dialog.prompt = "保存到这里"
+        present(dialog, preview: preview, finish: preview.finishChoosingFolder)
+    }
+    private func saveAs(_ preview: WheelPreview) {
+        guard desk.wheelPreview === preview, let suggestion = preview.beginSaveAs() else { return }
+        let dialog = NSSavePanel()
+        dialog.isExtensionHidden = false
+        if let type = UTType(filenameExtension: suggestion.pathExtension) { dialog.allowedContentTypes = [type] }
+        dialog.directoryURL = suggestion.deletingLastPathComponent()
+        dialog.nameFieldStringValue = suggestion.lastPathComponent
+        dialog.prompt = "确认导出"
+        present(dialog, preview: preview, finish: preview.finishSaveAs)
+    }
+    private func present(_ dialog: NSSavePanel, preview: WheelPreview, finish: @escaping (URL?) -> Void) {
+        // The native chooser lives in another window. Suspend outside-click dismissal until it returns.
+        hide()
+        picker = dialog
+        dialog.canCreateDirectories = true
         dialog.level = .floating
         dialog.begin { [weak self, weak dialog] response in
-            preview.finishChoosingFolder(response == .OK ? dialog?.url : nil)
+            finish(response == .OK ? dialog?.url : nil)
             self?.picker = nil
             if self?.desk.wheelPreview === preview { self?.show() }
         }
@@ -331,7 +488,8 @@ final class WheelStatus: NSObject {
         popup.contentView = WheelHostingView(rootView: WheelCard(owner: desk, work: preview.work, preview: preview,
             close: { [weak self] in self?.finish(preview, edit: false) },
             edit: { [weak self] in self?.finish(preview, edit: true) },
-            chooseFolder: { [weak self] in self?.chooseFolder(preview) }))
+            chooseFolder: { [weak self] in self?.chooseFolder(preview) },
+            saveAs: { [weak self] in self?.saveAs(preview) }))
         panel = popup
         popup.orderFrontRegardless()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]

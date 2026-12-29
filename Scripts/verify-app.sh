@@ -1,8 +1,17 @@
 #!/bin/bash
 # Run against a built, extracted or installed bundle. No user input files.
 set -euo pipefail
-root="$(cd "$1" && pwd)"
+root="$(cd "$1" && pwd -P)"
 variant=$2
+# Launch Services can add the test copy to Open With when it runs --self-check.
+# Only clean this project's build outputs, never an installed app or a symlink to one.
+build="$(cd "$(dirname "$0")/.." && pwd -P)/.build"
+unregister_test_copy() {
+    local registrar=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -x "$registrar" ]; then
+        "$registrar" -u "$root" >/dev/null 2>&1 || true
+    fi
+}
 arch="$(uname -m)"
 contents="$root/Contents"
 bin="$contents/MacOS/FileToolkit"
@@ -10,6 +19,10 @@ office="$contents/Helpers/LibreOffice.app"
 plutil -lint "$contents/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = local.filetoolkit.mac
 test "$(plutil -extract CFBundleName raw "$contents/Info.plist")" = 'File Toolkit'
+case "$root" in
+    "$build/File Toolkit.app"|"$build/portable/File Toolkit.app"|"$build"/release.??????/lite/"File Toolkit.app"|"$build"/release.??????/full/"File Toolkit.app")
+        trap unregister_test_copy EXIT ;;
+esac
 codesign --verify --strict --deep "$root"
 for item in "$bin" "$contents/Helpers/qpdf" "$contents/Helpers/PageComposer" "$contents/Helpers/ContentEditor" \
             "$contents/Frameworks/libqpdf.30.dylib" "$contents/Frameworks/libpdfium.dylib"; do

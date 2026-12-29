@@ -5,6 +5,7 @@ from functools import partial
 
 from PySide6.QtCore import (
     QObject,
+    QMimeData,
     Qt,
     QRect,
     QSize,
@@ -52,14 +53,18 @@ from PySide6.QtWidgets import (
 from PySide6.QtWidgets import QDialog, QPlainTextEdit, QRubberBand
 from features import GROUPS, BOX, TEXT, DIRECT, FIELDS, VARIANTS, NOTES
 from engine import (
+    OFFICE,
+    PLAIN,
     ROOT,
     TOOLS,
     TYPES,
     Options,
+    Receipt,
     Revision,
     SourceChanged,
     Workspace,
     check_files,
+    output_name,
     publish,
 )
 from board import arrange
@@ -377,6 +382,37 @@ class Preview(QFrame):
         QTimer.singleShot(0, self.fit)
 
 
+class OutputName(QWidget):
+    """Inline rename with a fixed format, shared by the card and editor."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.title = label("名称", "small")
+        self.field = QLineEdit()
+        self.field.setMinimumWidth(60)
+        self.field.setStyleSheet("padding:5px 8px; font-size:13px;")
+        self.field.setToolTip("可直接改名，重名自动编号  ·  Ctrl+Shift+S")
+        self.field.returnPressed.connect(app.confirm)
+        self.suffix = label("", "small")
+        row = line(self.title, self.field, self.suffix, gap=6)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(row)
+        self.hide()
+
+    def suggest(self, product):
+        folder = product.source.is_dir()
+        self.title.setText("文件夹" if folder else "文件名")
+        self.field.setAccessibleName(self.title.text())
+        self.suffix.setText("" if folder else Path(product.name).suffix)
+        self.field.setText(product.name.removesuffix(self.suffix.text()))
+        self.field.setCursorPosition(0)
+
+    def edit(self):
+        if self.isVisible() and self.isEnabled():
+            self.field.setFocus()
+            self.field.selectAll()
+
+
 class SaveRow(QWidget):
     def __init__(self, app):
         super().__init__()
@@ -406,6 +442,15 @@ class SaveRow(QWidget):
         self.setToolTip(str(app.directory))
 
 
+def batch_mode(app):
+    selector = QComboBox()
+    selector.setAccessibleName("PDF 输出方式")
+    selector.addItems(["合并为一份 PDF", "每个文件单独转 PDF"])
+    selector.activated.connect(app.choose_batch)
+    selector.hide()
+    return selector
+
+
 class Card(QWidget):
     def __init__(self, app):
         super().__init__(
@@ -418,21 +463,26 @@ class Card(QWidget):
         box = column(self, 16, 10)
         self.heading = label("", "title")
         self.name = label("", "small")
+        self.batch = batch_mode(app)
         self.preview = Preview(app)
+        self.output = OutputName(app)
         self.refresh = button("刷新预览", app.prepare)
         self.refresh.hide()
         self.save = SaveRow(app)
         self.confirm = button("确认导出", app.confirm, "primary")
         self.copy = button("复制文字", app.copy_text)
+        self.share = button("复制文件", app.copy_result)
         self.details = button("详细编辑", app.detail)
         self.close_button = button("×", app.home)
         self.close_button.setToolTip("取消预览")
         box.addLayout(line(self.heading, None, self.close_button))
         box.addWidget(self.name)
+        box.addWidget(self.batch)
         box.addWidget(self.preview, 1)
         box.addWidget(self.refresh)
+        box.addWidget(self.output)
         box.addWidget(self.save)
-        box.addLayout(line(self.details, self.copy, self.confirm))
+        box.addLayout(line(self.details, self.copy, self.share, self.confirm))
 
     def present(self):
         screen = (
@@ -465,6 +515,7 @@ class Toolkit(QWidget):
         self.resize(936, 657)
         self.setAcceptDrops(True)
         self.files = []
+        self.batch_choice = None
         self.place = 0
         self.regions = []
         self.rotations = ()
@@ -475,6 +526,7 @@ class Toolkit(QWidget):
         self.job = None
         self.work = None
         self.product = self.saved = None
+        self.receipt = None
         self.quick = False
         self.page = 0
         self.pool = QThreadPool(self)
@@ -488,6 +540,12 @@ class Toolkit(QWidget):
         self.make_home()
         self.make_editor()
         self.card = Card(self)
+        self.suggestion = None
+        self.output.field.textChanged.connect(self.card.output.field.setText)
+        self.card.output.field.textChanged.connect(self.output.field.setText)
+        for host in (self, self.card):
+            shortcut = QShortcut(QKeySequence("Ctrl+Shift+S"), host)
+            shortcut.activated.connect(host.output.edit)
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
         self.tray.setToolTip("File Toolkit")
         menu = QMenu(self)
@@ -629,20 +687,23 @@ class Toolkit(QWidget):
         self.status = label("", "info")
         self.status.setMinimumWidth(0)
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.reveal = button("打开文件夹", self.reveal_file)
+        self.share = button("复制文件", self.copy_result)
         self.cancel = button("取消识别", self.home)
         self.cancel.hide()
         self.refresh = button("刷新预览", self.prepare)
         self.refresh.hide()
+        self.output = OutputName(self)
+        self.output.setMaximumWidth(355)
         back = button("‹  返回", self.home)
         back.setFixedWidth(88)
         top = line(
             back,
             label("File Toolkit", "title"),
             self.status,
+            self.output,
             self.cancel,
             self.refresh,
-            self.reveal,
+            self.share,
         )
         top.setStretch(2, 1)
         self.status.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
@@ -672,6 +733,7 @@ class Toolkit(QWidget):
         actions.setContentsMargins(0, 0, 0, 0)
         self.actions.setLayout(actions)
         settings.addWidget(self.actions)
+        self.batch = batch_mode(self)
         self.pages = QLineEdit()
         self.pages.setPlaceholderText("全部页面，或输入 1,3-5")
         self.page_title = label("页码范围", "small")
@@ -820,6 +882,7 @@ class Toolkit(QWidget):
         self.inputs.setCurrentRow(index)
         if self.place == 0:
             self.destination(0)
+        self.update_fields()
 
     def shift(self, delta):
         i = self.inputs.currentRow()
@@ -866,6 +929,7 @@ class Toolkit(QWidget):
         if self.saved is not None:
             self.home()
         self.work = Workspace()
+        self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
         self.quick = quick
         self.place = self.page = 0
@@ -1027,21 +1091,42 @@ class Toolkit(QWidget):
         self.force.setChecked(bool(keep_scope and force))
         self.update_fields()
 
+    def choose_batch(self, index):
+        if self.job:
+            return
+        self.batch_choice = bool(index)
+        self.update_fields()
+
     def update_fields(self):
         tool = self.tools.currentData()
         v = self.variant.currentIndex()
+        can_separate = tool == "pdf" and len(self.files) > 1
+        individual = self.batch_choice
+        if individual is None:
+            individual = all(f.suffix[1:].lower() in OFFICE | PLAIN for f in self.files)
+        for control in (self.batch, self.card.batch):
+            control.setVisible(can_separate)
+            control.setCurrentIndex(int(can_separate and individual))
+        separate = can_separate and individual
         self.arrange.setVisible(
-            tool in {"pdf", "extract"} or (tool == "merge" and v == 0)
+            not separate
+            and (tool in {"pdf", "extract"} or (tool == "merge" and v == 0))
         )
         self.delivery_button.setVisible(tool in ELIGIBLE)
         self.pen.setVisible(tool == "sign" and v == 3)
         self.crop.setVisible(tool == "crop" and v != 1)
-        has_pages = tool not in DIRECT | {
-            "compare",
-            "visual",
-            "form",
-            "outline",
-        } and not (tool == "merge" and v in (1, 2))
+        has_pages = (
+            tool
+            not in DIRECT
+            | {
+                "compare",
+                "visual",
+                "form",
+                "outline",
+            }
+            and not (tool == "merge" and v in (1, 2))
+            and not separate
+        )
         self.pages.setVisible(has_pages)
         self.page_title.setVisible(has_pages)
         multi = tool in {"outline", "form"}
@@ -1244,6 +1329,7 @@ class Toolkit(QWidget):
         files = list(self.files)
         work = self.work
         delivery = self.delivery
+        separate = self.batch.currentIndex() == 1
         draft, draft_key = self.corrections, self.corrected_key
 
         def build():
@@ -1252,11 +1338,14 @@ class Toolkit(QWidget):
             key = proof_key(versions, options)
             use_draft = key is not None and key == draft_key
             try:
-                product = work.build(
-                    files, replace(options, proof=draft) if use_draft else options
-                )
-                if tool in ELIGIBLE:
-                    product = finish(product, delivery, work.latest)
+                if separate:
+                    product = work.individual_pdfs(files, delivery)
+                else:
+                    product = work.build(
+                        files, replace(options, proof=draft) if use_draft else options
+                    )
+                    if tool in ELIGIBLE:
+                        product = finish(product, delivery, work.latest)
             except SourceChanged:
                 raise
             except ValueError as exc:
@@ -1349,11 +1438,23 @@ class Toolkit(QWidget):
             "校对" if self.tools.currentData() in TEXT - {"searchable"} else "查看文字"
         )
         self.actions.setEnabled(idle)
+        self.batch.setEnabled(idle)
+        self.card.batch.setEnabled(idle and not self.saved)
         self.tools.setEnabled(idle)
         self.variant.setEnabled(idle)
         self.pages.setEnabled(idle)
         self.crop.setEnabled(idle)
-        self.reveal.setVisible(bool(self.saved))
+        self.card.copy.setVisible(
+            bool(self.product and self.product.proof and not self.saved)
+        )
+        for share in (self.share, self.card.share):
+            share.setVisible(bool(self.saved and self.receipt))
+            share.setEnabled(idle)
+            share.setText(
+                "复制文件夹"
+                if self.saved and self.product.source.is_dir()
+                else "复制文件"
+            )
         reading = self.job == "build" and self.tools.currentData() in TEXT
         self.card.close_button.setEnabled(idle or reading)
         self.cancel.setVisible(reading)
@@ -1361,6 +1462,9 @@ class Toolkit(QWidget):
         self.card.details.setText("完成" if self.saved else "详细编辑")
         for save in (self.save, self.card.save):
             save.setEnabled(idle and not self.saved)
+        for output in (self.output, self.card.output):
+            output.setVisible(bool(self.product and not self.saved))
+            output.setEnabled(idle)
         for b in (self.confirm_button, self.card.confirm):
             b.setEnabled(idle and bool(self.product))
             b.setText(
@@ -1373,7 +1477,12 @@ class Toolkit(QWidget):
         self.job = kind
         self.controls()
         self.set_status(
-            {"build": "正在准备预览…", "turn": "正在翻页…", "save": "正在导出…"}[kind]
+            {
+                "build": "正在准备预览…",
+                "turn": "正在翻页…",
+                "save": "正在导出…",
+                "copy": "正在核对文件…",
+            }[kind]
         )
         self.worker = Job(function)
         self.worker.signals.done.connect(self.finished, Qt.QueuedConnection)
@@ -1399,10 +1508,22 @@ class Toolkit(QWidget):
             self.set_status(message)
             if kind == "build":
                 self.product = None
-            if kind != "turn":
+            if kind in {"save", "copy"}:
+                self.card.name.setText(
+                    self.card.name.fontMetrics().elidedText(message, Qt.ElideRight, 350)
+                )
+                self.card.name.setToolTip(message)
+            elif kind != "turn":
                 self.draw(None, message)
+        elif kind == "copy":
+            mime = QMimeData()
+            mime.setUrls([QUrl.fromLocalFile(str(data))])
+            QApplication.clipboard().setMimeData(mime)
+            self.set_status("已复制  " + data.name)
+            self.card.name.setText("已复制，可直接粘贴")
         elif kind == "save":
-            self.saved = data
+            self.receipt = data
+            self.saved = data = self.receipt.path
             self.set_status("已导出  " + data.name)
             self.card.heading.setText("已导出")
             self.card.name.setText(
@@ -1425,12 +1546,37 @@ class Toolkit(QWidget):
                     return
                 self.note.setText(NOTES.get(self.tools.currentData(), ""))
                 self.note.setVisible(bool(self.note.text()))
+                suggestion = (
+                    self.tools.currentData(),
+                    self.product.name,
+                    self.product.source.is_dir(),
+                )
+                if self.suggestion != suggestion:
+                    self.suggestion = suggestion
+                    self.output.suggest(self.product)
+                    self.card.output.suggest(self.product)
             else:
                 self.page, image = data
             self.draw(image)
             if self.product:
+                title = self.product.name
+                if self.product.documents:
+                    n, name, page, count = self.product.document(self.page)
+                    title = f"{n + 1}/{len(self.product.documents)}  {name}  ·  第 {page + 1}/{count} 页"
+                    self.note.setText("分别保存到新文件夹，遇重名自动编号。")
+                if self.quick:
+                    self.card.name.setText(
+                        self.card.name.fontMetrics().elidedText(
+                            title, Qt.ElideMiddle, 350
+                        )
+                    )
+                    self.card.name.setToolTip(title)
                 self.set_status(
-                    ("已导出  " + self.saved.name) if self.saved else self.product.name
+                    ("已导出  " + self.saved.name)
+                    if self.saved
+                    else title
+                    if self.product.documents
+                    else ""
                 )
         self.controls()
 
@@ -1467,13 +1613,21 @@ class Toolkit(QWidget):
             self.reveal_file()
         elif self.product and not self.job and not self.timer.isActive():
             product, directory, root = self.product, self.directory, self.work.root
+            text, suffix = self.output.field.text(), self.output.suffix.text()
 
             def save():
                 if directory.resolve().is_relative_to(root.resolve()):
                     raise ValueError("此临时目录会自动清理，请换一个保存位置。")
-                return publish(product, directory)
+                path = publish(
+                    replace(product, name=output_name(text, suffix)), directory
+                )
+                return Receipt.record(path, product.source)
 
             self.run("save", save)
+
+    def copy_result(self):
+        if self.saved and self.receipt and not self.job:
+            self.run("copy", self.receipt.reference)
 
     def reveal_file(self):
         if self.saved:
@@ -1505,6 +1659,9 @@ class Toolkit(QWidget):
             return
         self.timer.stop()
         self.card.hide()
+        self.suggestion = None
+        self.receipt = None
+        self.output.field.clear()
         self.stack.setCurrentIndex(0)
         self.draw(None)
         self.files = []

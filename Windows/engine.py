@@ -1,7 +1,7 @@
 """Local document processing. All output stays in a private workspace until publish()."""
 
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import contextlib
 from features import MORE, TEXT, DIRECT
 import math
@@ -268,14 +268,25 @@ class Product:
     count: int
     proof: tuple = ()
     originals: tuple = ()
+    documents: tuple = ()
 
     def validate(self):
         for original in self.originals:
             original.validate()
 
+    def document(self, index):
+        for n, (name, count) in enumerate(self.documents):
+            if index < count:
+                return n, name, index, count
+            index -= count
+        raise ValueError("页码超出范围。")
+
     def render(self, index):
         if not 0 <= index < self.count:
             raise ValueError("页码超出范围。")
+        if self.documents:
+            n, _, page, _ = self.document(index)
+            return page_image(self.views[n], page)
         file = self.views[min(index, len(self.views) - 1)]
         if file.suffix.lower() != ".pdf":
             with Image.open(file) as im:
@@ -389,11 +400,58 @@ class Workspace:
             return Product(items[0], name + items[0].suffix, tuple(items), 1)
         return Product(batch, name, tuple(items), len(items))
 
-    def build(self, files, options):
-        check_files(files)
+    def _new_folder(self):
         if self.latest:
             shutil.rmtree(self.latest, ignore_errors=True)
-        folder = self.latest = Path(tempfile.mkdtemp(dir=self.root))
+        self.latest = Path(tempfile.mkdtemp(dir=self.root))
+        return self.latest
+
+    def individual_pdfs(self, files, delivery):
+        """Keep each file independent, including page numbering and bookmarks."""
+        from delivery import finish
+
+        check_files(files)
+        folder = self._new_folder()
+        batch = folder / "batch"
+        batch.mkdir()
+        names = set()
+        views, documents = [], []
+        total = 0
+        for n, source in enumerate(files):
+            pdf = self.input_pdf(source)
+            with pdf.open("rb") as stream:
+                reader = PdfReader(stream)
+                if reader.is_encrypted:
+                    raise ValueError(f"请先提供未加密的「{source.name}」。")
+                count = len(reader.pages)
+            if not count:
+                raise ValueError(f"「{source.name}」没有页面。")
+            total += count
+            if total > 3000:
+                raise ValueError("最多处理 3000 页，请分批导出。")
+            stem = source.stem[:110]
+            name = stem + ".pdf"
+            counter = 1
+            while name.casefold() in names or (batch / name).exists():
+                name = f"{stem} ({counter}).pdf"
+                counter += 1
+            names.add(name.casefold())
+            part = folder / str(n)
+            part.mkdir()
+            product = finish(Product(pdf, name, (pdf,), count), delivery, part)
+            target = batch / name
+            shutil.copyfile(product.source, target)
+            views.append(
+                target if product.views[0] == product.source else product.views[0]
+            )
+            documents.append((name, count))
+        return Product(
+            batch, "批量转 PDF", tuple(views), total, documents=tuple(documents)
+        )
+
+    def build(self, files, options):
+        check_files(files)
+        folder = self._new_folder()
         tool, variant = options.tool, options.choice
         stem = files[0].stem[:90]
         name = stem + "-" + TOOLS[tool]
@@ -545,12 +603,67 @@ class Workspace:
             return Product(pdf, name + ".pdf", (pdf,), count)
 
 
+def output_name(text, suffix):
+    """The editable part is a single leaf. Never let it select a new parent."""
+    stem = text.strip()
+    if suffix and stem.casefold().endswith(suffix.casefold()):
+        stem = stem[: -len(suffix)].rstrip()
+    name = stem + suffix
+    if (
+        not stem
+        or stem.endswith(".")
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+        or PureWindowsPath(name).is_reserved()
+    ):
+        raise ValueError("请填写有效的名称，不能包含路径或特殊符号。")
+    if len(name.encode("utf-16-le")) > 480:
+        raise ValueError("名称过长，请缩短后再导出。")
+    return name
+
+
+@dataclass(frozen=True)
+class Receipt:
+    """Only hand out the result that was published, including the exact batch."""
+
+    path: Path
+    items: tuple
+
+    @classmethod
+    def record(cls, path, source):
+        try:
+            items = [path]
+            if source.is_dir():
+                items.extend(path / item.name for item in source.iterdir())
+            return cls(path, tuple(Revision.read(p) for p in items))
+        except (OSError, SourceChanged):
+            # Publication is already complete. A sync client may have moved it.
+            return cls(path, ())
+
+    def reference(self):
+        try:
+            if self.items and not self.path.is_symlink():
+                for item in self.items:
+                    item.validate()
+                if self.path.is_file() or set(self.path.iterdir()) == {
+                    item.path for item in self.items[1:]
+                }:
+                    return self.path
+        except (OSError, SourceChanged):
+            pass
+        raise ValueError("导出内容已变化，请打开文件夹核对后再复制。")
+
+
 def publish(product, directory):
     """Stage the complete result on the destination volume, then commit without replacing files."""
     product.validate()
     if not directory.is_dir():
         raise ValueError("目录已失效，请换一个保存位置。")
     folder = product.source.is_dir()
+    if (
+        product.name in ("", ".", "..")
+        or PureWindowsPath(product.name).name != product.name
+    ):
+        raise ValueError("无效的导出名称。")
     target = directory / product.name
     with tempfile.TemporaryDirectory(
         prefix=".ft-", dir=directory, ignore_cleanup_errors=True

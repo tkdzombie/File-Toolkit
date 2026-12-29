@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from engine import IMAGES, OFFICE, TYPES
+from engine import IMAGES, OFFICE, PLAIN, TYPES
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QWidget
@@ -47,9 +47,7 @@ def auto_tool(files):
     if svg_only(files):
         return "jpg"
     types = {f.suffix[1:].lower() for f in files}
-    return (
-        "pdf" if types <= IMAGES or (len(files) == 1 and types <= OFFICE) else "merge"
-    )
+    return "pdf" if types <= IMAGES or types <= OFFICE | PLAIN else "merge"
 
 
 def sector(x, y):

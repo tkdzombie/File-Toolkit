@@ -24,11 +24,12 @@ extension Tool {
     fileprivate var aliases: [String] {
         switch self {
         case .edit: return ["PDF编辑","编辑PDF","改字","编辑文字","修改文字","段落排版","字体","字号","行距","改图片","编辑图片","编辑插图","插图裁剪","图片透明度","翻转图片","替换图片","换图","删除文字","删除图片","移动图片"]
-        case .word: return ["office转pdf", "word转pdf", "docx转pdf", "ppt转pdf", "excel转pdf", "文档转pdf", "md转pdf", "txt转pdf", "markdown转pdf"]
+        case .word: return ["office转pdf", "word转pdf", "docx转pdf", "ppt转pdf", "pptx转pdf", "excel转pdf", "xlsx转pdf", "文档转pdf", "md转pdf", "txt转pdf", "markdown转pdf"]
         case .photo: return ["svg转pdf", "jpg转pdf", "png转pdf", "heic转pdf", "照片转pdf", "扫描件转pdf", "长图分页", "长截图", "分页打印"]
-        case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "pdf转txt", "复制文字", "框选取字", "区域识别"]
+        case .text: return ["OCR", "截图转文字", "图片转文字", "识别文字", "文字识别", "扫描件转文字", "pdf转文字", "pdf转txt", "复制文字", "框选取字", "区域识别"]
         case .layout: return Self.sizingNames + LayoutPaper.allCases.map(\.rawValue) + ["小册子","合版","拼版"]
-        case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "交错合并", "双面扫描", "空白页", "重复页", "总览"]
+        case .organize: return ["合并", "排序", "旋转", "删除页", "提取页面", "页面管理", "pdf合并", "合并pdf", "交错合并", "双面扫描", "空白页", "删除空白页", "去掉空白页", "重复页", "总览"]
+        case .compress: return ["压缩pdf", "pdf压缩", "压缩到指定大小", "目标大小", "缩小pdf", "文件太大"]
         case .split: return ["分割", "分拆", "分页","按书签拆分","分章","按范围拆分","奇偶页","指定大小","按大小拆分","按体积拆分","KB","MB"]
         case .outline: return ["目录","书签","添加书签","章节","outline","bookmark"]
         case .crop: return ["剪裁", "去白边", "裁边", "切边"]
@@ -43,17 +44,18 @@ extension Tool {
         case .form: return ["填写表格","PDF填表","交互表单","勾选","表单固化","AcroForm"]
         case .redact: return ["涂黑", "脱敏", "打码", "马赛克", "隐私遮盖"]
         case .find: return ["查找", "搜索文字", "替换文字", "批量遮盖", "高亮全部", "编辑文字", "搜索"]
-        case .compare: return ["对比","比较","差异","版本","合同","文字对比","PDF比对","diff"]
+        case .compare: return ["对比","比较","差异","版本","合同","合同对比","合同比对","版本差异","文字对比","PDF比对","diff"]
         case .visual: return ["版面对比","图像比对","图片对比","找不同","版面比较","像素"]
         case .codes: return ["扫码","二维码","条形码","识别二维码","QR","barcode","code128"]
         case .protect: return ["加密", "pdf加密", "密码", "保护pdf"]
         case .clean: return ["清除作者", "隐私", "metadata", "元数据"]
         case .searchable: return ["双层pdf", "扫描件识别"]
         case .raster: return ["转jpg", "转png", "pdf转jpg", "pdf转png", "svg转jpg", "svg转jpeg", "svg转png"]
-        case .xlsx: return ["转表格", "图片转excel"]
+        case .xlsx: return ["转表格", "图片转excel", "图片转表格", "pdf转表格", "pdf转xlsx", "表格识别", "识别表格", "表格提取"]
         case .markdown: return ["md", "pdf转md", "笔记"]
         case .html: return ["HTML", "转HTML", "web"]
-        case .docx: return ["识别文档", "图片转word"]
+        case .docx: return ["识别文档", "图片转word", "扫描件转word", "pdf转docx"]
+        case .pptx: return ["pdf转pptx", "图片转ppt"]
         case .officeFormat: return ["doc转docx","xls转xlsx","ppt转pptx","docx转doc","xlsx转xls","pptx转ppt","odt","ods","odp","Office","批量改格式"]
         case .officeSlim: return ["Word压缩","压缩Word","Excel压缩","压缩Excel","PPT压缩","压缩PPT","Office压缩","压缩文档","文件瘦身","图片压缩","压缩插图","docx压缩","xlsx压缩","pptx压缩"]
         case .sheetRows: return ["Excel汇总","汇总Excel","工作表汇总","按列拆分","按行拆分","表格分类","分类分发","按部门拆分",
@@ -84,7 +86,16 @@ extension Tool {
     private static func key(_ string: String) -> String {
         let folded = string.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
                                     locale: Locale(identifier: "zh_Hans"))
-        return folded.lowercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "→" }
+        return folded.lowercased()
+            .replacingOccurrences(of: #"\s+to\s+|->|→|转换?[为成]"#, with: "转", options: .regularExpression)
+            .replacingOccurrences(of: "jpeg", with: "jpg")
+            .filter { !$0.isWhitespace && $0 != "-" }
+    }
+    static func rasterFormat(_ query: String) -> PictureFormat? {
+        let term = key(query)
+        if term == "png" || term.hasSuffix("转png") { return .png }
+        if term == "jpg" || term.hasSuffix("转jpg") { return .jpg }
+        return nil
     }
     private struct Entry {
         let tool: Tool
@@ -116,6 +127,22 @@ extension Tool {
     }
 }
 
+extension Desk {
+    func chooseSearchResult(_ tool: Tool, query: String) {
+        searchPresented = false
+        let sizing = tool == .layout ? Tool.sizing(query) : nil
+        let format = tool == .raster ? Tool.rasterFormat(query) : nil
+        if home {
+            chosenTool = (tool, sizing, format)
+        } else if let sizing {
+            sizePages(sizing)
+        } else {
+            changeTool(tool)
+            if let format { options.format = format }
+        }
+    }
+}
+
 struct ToolSearch: View {
     @EnvironmentObject var desk: Desk
     @LocalState private var query = ""
@@ -129,11 +156,12 @@ struct ToolSearch: View {
         return Tool.search(query)
     }
     func choose(_ tool: Tool) {
-        desk.searchPresented = false
-        let sizing = tool == .layout ? Tool.sizing(query):nil
-        if desk.home { desk.chosenTool = (tool,sizing) }
-        else if let sizing { desk.sizePages(sizing) }
-        else { desk.changeTool(tool) }
+        desk.chooseSearchResult(tool, query: query)
+    }
+    func resultTitle(_ tool: Tool) -> String {
+        if tool == .layout, Tool.sizing(query) != nil { return "调整纸张" }
+        if tool == .raster, let format = Tool.rasterFormat(query) { return "转 \(format.rawValue)" }
+        return tool.title
     }
     var body: some View {
         VStack(spacing: 0) {
@@ -155,7 +183,7 @@ struct ToolSearch: View {
                                 Button { choose(option) } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: option.symbol).foregroundStyle(option.color).frame(width: 28)
-                                        Text(option == .layout && Tool.sizing(query) != nil ? "调整纸张":option.title)
+                                        Text(resultTitle(option))
                                             .fontWeight(.medium).fixedSize()
                                         Text(option.detail).font(.callout).foregroundStyle(Color.dim).lineLimit(1)
                                         Spacer(minLength: 4)

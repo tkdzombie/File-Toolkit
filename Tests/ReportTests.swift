@@ -56,10 +56,15 @@ enum ReportTests {
         guard let saved=desk.result, let merged=PDFDocument(url:saved) else { throw DeskError(desk.error ?? "无法另存整份 PDF") }
         try expect(merged.pageCount==2 && merged.page(at:1)?.annotations.first?.contents==marker.comment &&
                    !desk.hasPendingEdits && desk.options.range=="1","保存整份 PDF 后才释放草稿保护")
+        desk.dismissResult()
+        try expect(desk.visibleResult == nil && desk.result == saved && !desk.hasPendingEdits,
+                   "收起完整交付提示不重新标记为未保存")
         desk.changeTool(.organize)
         desk.quickSave()
         try await BatchTests.wait(desk)
-        try expect(desk.hasPendingEdits && desk.result != nil,"只导出部分页面仍需提醒")
+        try expect(desk.hasPendingEdits && desk.visibleResult != nil,"新结果重新显示，只导出部分页面仍需提醒")
+        desk.dismissResult()
+        try expect(desk.visibleResult == nil && desk.hasPendingEdits, "收起部分交付后仍保护整份文档")
         print("OK  save complete annotated PDF independent of report range, protect partial PDF exports")
     }
     static func run() throws {

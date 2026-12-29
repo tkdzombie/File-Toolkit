@@ -56,6 +56,12 @@ import PDFKit
                        && reserved.finished, "系统拷贝、移动和组合键优先")
         }
         var key = WheelGesture(at: center, time: 0)
+        var quiet = try hold()
+        try expect(!quiet.trigger(at: lift, time: 0.56, mode: .menuOnly, option: false) &&
+                   !quiet.trigger(at: top, time: 0.8, mode: .menuOnly, option: true) &&
+                   !WheelMode.menuOnly.monitorsFinder && WheelMode.pause.monitorsFinder &&
+                   WheelMode.option.monitorsFinder && !WheelMode.off.monitorsFinder,
+                   "仅菜单栏模式不监听访达，长按和组合键均保留系统行为")
         try expect(!key.trigger(at: top, time: 0.1, mode: .off, option: true), "关闭")
         try expect(!key.trigger(at: top, time: 1, mode: .option, option: false), "仅快捷键")
         try expect(key.trigger(at: top, time: 1.1, mode: .option, option: true), "按键即时触发")
@@ -122,6 +128,40 @@ import PDFKit
             return preview
         }
         do {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let screenshot = f("表格截图.png")
+            try TableVisionTests.sample(screenshot)
+            board.setData(try Data(contentsOf: screenshot), forType: .png)
+            let before = board.changeCount
+            try desk.pastePreview(from: board, tool: .text)
+            let card = try await preview()
+            let image = card.files[0]
+            try expect(card.work.result == nil && card.work.directory == .downloadsDirectory,
+                       "截图预览不能自动写入结果，默认下载目录")
+            let recognition = try await card.readPageText()
+            try expect(recognition.value.contains("Inventory") && board.changeCount == before,
+                       "菜单栏可读取截图，未点复制前不改剪贴板")
+            board.clearContents()
+            board.setString("纯文字", forType: .string)
+            do {
+                try desk.pastePreview(from: board, tool: .text)
+                throw DeskError("不应接受纯文字作为截图")
+            } catch {
+                try expect(desk.wheelPreview === card, "无效粘贴保留上次预览")
+            }
+            desk.discardWheel(card)
+            try expect(!FileManager.default.fileExists(atPath: image.path), "收起任务后删除临时截图")
+            board.clearContents()
+            board.writeObjects([a as NSURL, b as NSURL])
+            try desk.pastePreview(from: board, tool: .word)
+            let files = try await preview()
+            try expect(files.work.pages.count == 3 && files.tool == .organize && files.canConfirm,
+                       "粘贴文件预览合并，等待确认")
+            desk.discardWheel(files)
+            print("OK  explicit clipboard preview, screenshot OCR, pasted files and cleanup")
+        }
+        do {
             let source = try f.pdf("Invoice.pdf", pages: 2)
             let original = try listing()
             let board = NSPasteboard.withUniqueName()
@@ -140,11 +180,26 @@ import PDFKit
             let current = board.string(forType: .string) ?? ""
             try expect(current.contains("2") && !current.contains("1") && (try listing()) == original,
                        "未确认时可复制第二页且无落盘文件")
+            card.copyAllText(to: board)
+            try await BatchTests.wait(card.work)
+            try expect(board.string(forType: .string) == copied + "\n\n" + current &&
+                       card.work.current?.id == card.work.pages.last?.id && card.work.result == nil &&
+                       (try listing()) == original, "菜单栏按页复制全文，不移动预览，不生成文件")
+            card.copyAllText(to: board)
+            board.clearContents()
+            board.setString("其他应用中刚复制的内容", forType: .string)
+            try await BatchTests.wait(card.work)
+            try expect(board.string(forType: .string) == "其他应用中刚复制的内容" &&
+                       card.work.hint?.contains("剪贴板") == true && card.canConfirm,
+                       "长文识别期间在别处复制时保留新内容，卡片仍可导出")
             _ = try f.pdf("Invoice.pdf", pages: 3)
             let changed: Void? = try? card.copyPageText(second, to: board)
-            try expect(changed == nil && board.string(forType: .string) == current, "原件变化不覆盖剪贴板")
+            card.copyAllText(to: board)
+            try await BatchTests.wait(card.work)
+            try expect(changed == nil && board.string(forType: .string) == "其他应用中刚复制的内容",
+                       "原件变化不复制本页或全文")
             desk.discardWheel(card)
-            print("OK  menu OCR page copy, stale proof rejection, source changes and no implicit output")
+            print("OK  menu OCR page and full copy, busy clipboard, source changes and no implicit output")
         }
         do {
             let out = f("改名交付")
@@ -171,7 +226,27 @@ import PDFKit
             try expect(desk.receiveWheel([b], tool: .raster), "准备多页转图")
             let images = try await preview()
             try expect(images.beginSaveAs() == nil && images.canConfirm, "多文件仍使用文件夹，不误写单个文件")
+            try expect(desk.recentFolders.first?.path == out.path, "记住刚导出的文件夹")
+            images.selectDestination(desk.recentFolders[0].path)
+            try expect(images.work.directory.path == out.path && desk.folderPath == defaults && images.work.result == nil,
+                       "复用上次目录不改变默认位置，不立即导出")
             desk.discardWheel(images)
+            let other = f("其他项目").appendingPathComponent(out.lastPathComponent)
+            try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+            for target in [file.deletingLastPathComponent().appendingPathComponent("另一份.txt"),
+                           other.appendingPathComponent(file.lastPathComponent)] {
+                try expect(desk.receiveWheel([a], tool: .text), "准备同名任务")
+                let next = try await preview()
+                try expect(next.beginSaveAs() != nil, "允许另存为")
+                next.finishSaveAs(target)
+                try await BatchTests.wait(next.work)
+                desk.discardWheel(next)
+            }
+            try expect(desk.recentFolders.map(\.path) == [other.path, out.path], "最近位置按完整路径去重、最近的在前")
+            try expect(desk.recentTitle(file) != desk.recentTitle(desk.recent[0]) &&
+                       desk.recentTitle(desk.recent[1]) == "另一份.txt", "同名显示上级目录，唯一文件名保持简洁")
+            desk.clearRecent()
+            try expect(desk.recentFolders.isEmpty && desk.recent.isEmpty, "清空导出也清空位置")
             print("OK  menu Save As, cancel with page retained, named output and multiple-file guard")
         }
         let svg = f("透明图标.SVG")
@@ -179,6 +254,38 @@ import PDFKit
             .write(to: svg, atomically: true, encoding: .utf8)
         let titles = WheelLayout.actions(for: [svg]).prefix(3).map(\.title)
         try expect(titles == ["转 PDF","转 JPG","转 PNG"], "SVG 显式格式")
+        do {
+            let drag = WheelTestDrag()
+            defer { drag.draggingPasteboard.releaseGlobally() }
+            var accepted = 0
+            let target = StatusDropView(desk: desk) { accepted += 1 }
+            drag.draggingPasteboard.writeObjects([svg as NSURL])
+            drag.draggingSourceOperationMask = .move
+            try expect(target.draggingEntered(drag).isEmpty, "菜单栏不接受移动原件")
+            drag.draggingSourceOperationMask = .copy
+            try expect(target.draggingEntered(drag) == .copy, "将 SVG 拖到应用图标")
+            for _ in 0..<300 {
+                try expect(target.draggingUpdated(drag) == .copy, "停留时保留拖放")
+            }
+            try expect(desk.wheelPreview == nil && accepted == 0, "仅悬停不导入")
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.writeObjects([a as NSURL])
+            try expect(!target.performDragOperation(drag) && accepted == 0, "内容变更取消本次拖放")
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.writeObjects([svg as NSURL])
+            _ = target.draggingEntered(drag)
+            let before = try listing()
+            try expect(target.performDragOperation(drag) && !target.performDragOperation(drag) && accepted == 1,
+                       "松开只接收一次")
+            let card = try await preview()
+            try expect(card.tool == .raster && card.work.options.format == .jpg && desk.home &&
+                       card.canConfirm && (try listing()) == before, "直接拖放优先 JPG，保持编辑器隐藏，不立即写入")
+            try expect(card.beginChoosingFolder() && target.draggingEntered(drag).isEmpty,
+                       "选择保存位置时不覆盖当前任务")
+            card.finishChoosingFolder(nil)
+            desk.discardWheel(card)
+            print("OK  menu bar file drop, stationary hover, copy-only, changed input and duplicate callbacks")
+        }
         for format in PictureFormat.allCases {
             let drag = WheelTestDrag()
             defer { drag.draggingPasteboard.releaseGlobally() }
@@ -192,6 +299,12 @@ import PDFKit
             let result = try await preview()
             try expect(result.canConfirm && result.work.options.format == format && (try listing()) == initial,
                        result.work.error ?? "SVG 需先预览，再确认")
+            let other: PictureFormat = format == .jpg ? .png : .jpg
+            try expect(result.selectAction(WheelAction(tool: .raster, format: other)) &&
+                       result.work.options.format == other && result.canConfirm,
+                       "SVG 可在菜单栏更改图片格式")
+            try expect(result.selectAction(WheelAction(tool: .raster, format: format)) &&
+                       (try listing()) == initial, "切回原格式也不落盘")
             desk.confirmWheel(result)
             try await BatchTests.wait(result.work)
             guard let output = result.work.result else { throw DeskError(result.work.error ?? "SVG 导出失败") }
@@ -202,7 +315,18 @@ import PDFKit
         desk.load([svg])
         try await BatchTests.wait(desk)
         try expect(desk.tool == .raster && desk.options.format == .jpg, "默认 SVG 转 JPG")
+        desk.chooseSearchResult(.raster, query: "SVG → PNG")
+        try expect(desk.options.format == .png && desk.result == nil,
+                   "编辑器搜索 PNG 时应直接切到所选格式并保留预览")
+        desk.chooseSearchResult(.raster, query: "转图片")
+        try expect(desk.options.format == .png, "没有明确格式时保留当前选择")
+        desk.chooseSearchResult(.raster, query: "PDF to JPEG")
+        try expect(desk.options.format == .jpg, "搜索 JPEG 应选择 JPG")
         desk.reset()
+        desk.chooseSearchResult(.raster, query: "SVG 转为 PNG")
+        try expect(desk.chosenTool?.format == .png && desk.home,
+                   "首页搜索在选择文件前保留格式")
+        desk.chosenTool = nil
         desk.folderPath = ""
         let dragInfo = WheelTestDrag()
         defer { dragInfo.draggingPasteboard.releaseGlobally() }
@@ -251,6 +375,18 @@ import PDFKit
         let merge = try await preview()
         try expect(try listing() == originalFiles && desk.home && desk.pages.isEmpty && merge.canConfirm, "首页自动导出不能影响快捷盘")
         try expect(merge.work.pages.first?.source == b && merge.work.pages.last?.source == a, "按拖入次序合并")
+        merge.work.turnPreview(by: 1)
+        let active = merge.work.selected
+        try expect(merge.groupings == [.together, .perSource, .perPage] &&
+                   merge.selectGrouping(.perSource) && merge.beginSaveAs() == nil &&
+                   (try merge.work.job()).groups.map(\.count) == [2,1], "按原文件分成两份")
+        try expect(merge.selectAction(WheelAction(tool: .text)) && merge.selectAction(WheelAction(tool: .organize)) &&
+                   merge.work.options.grouping == .perSource, "切回原工具应保留按文件的选择")
+        try expect(merge.selectGrouping(.perPage) && (try merge.work.job()).groups.count == 3 &&
+                   merge.selectGrouping(.together) && merge.work.selected == active &&
+                   (try listing()) == originalFiles, "调整份数保留当前页，确认前不写文件")
+        try expect(merge.beginSaveAs() != nil && !merge.selectGrouping(.perPage), "另存为期间锁定份数")
+        merge.finishSaveAs(nil)
         desk.confirmWheel(merge)
         desk.confirmWheel(merge)
         try expect(!desk.receiveWheel([a], tool: .crop), "导出中不可替换任务")
@@ -286,12 +422,31 @@ import PDFKit
         let destination = f("导出 记录 #1")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
         try expect(manual.beginChoosingFolder() && !manual.beginChoosingFolder(), "文件夹选择器不重复打开")
+        try expect(!manual.selectAction(WheelAction(tool: .text)), "选择位置时不切换任务")
         desk.confirmWheel(manual)
         try expect(manual.work.busy == nil && !desk.wheelReady && !desk.editWheel(manual), "选择期间暂停导出与移交")
         manual.finishChoosingFolder(destination)
         try expect(manual.beginChoosingFolder(), "支持重选")
         manual.finishChoosingFolder(nil)
         try expect(manual.work.directory.path == destination.path && manual.page?.number == 1, "取消选择保留路径和页码")
+        let session = manual.work.temp, pageIDs = manual.work.pages.map(\.id)
+        try expect(manual.selectAction(WheelAction(tool: .text)) && manual.canConfirm &&
+                   manual.work.tool == .text && manual.page?.number == 1,
+                   "预览即切换到文字识别")
+        let proof = try await manual.readPageText()
+        manual.work.turnPreview(by: 1)
+        try expect(manual.sourceTitle.contains(a.lastPathComponent), "多文件翻页时标题指向当前原件")
+        manual.work.turnPreview(by: -1)
+        try expect(manual.selectAction(WheelAction(tool: .organize)) && manual.canConfirm,
+                   "切回合并后可直接确认")
+        try expect(manual.work.directory.path == destination.path && manual.page?.number == 1,
+                   "切回合并保留原目录与页码")
+        try expect(manual.work.temp == session && manual.work.pages.map(\.id) == pageIDs &&
+                   manual.work.result == nil, "切回合并沿用同一转换结果")
+        let privateBoard = NSPasteboard.withUniqueName()
+        defer { privateBoard.releaseGlobally() }
+        let stale: Void? = try? manual.copyPageText(proof, to: privateBoard)
+        try expect(stale == nil, "切换后不可复制旧识别结果")
         try expect(desk.editWheel(manual) && desk.index == 1 && desk.pages.count == 3 && desk.result == nil, "详细编辑接续当前页")
         try expect(desk.directory.path == destination.path, "详细编辑接续保存位置")
         desk.quickSave()
@@ -324,7 +479,13 @@ import PDFKit
         try expect(desk.receiveWheel([f("不存在.pdf")], tool: .compress), "接收失效文件")
         let broken = try await preview()
         try expect(broken.work.error != nil && !broken.canConfirm && desk.error == nil, "错误留在菜单栏")
+        try before.write(to: broken.files[0])
+        try expect(desk.retryWheel(broken) && !desk.retryWheel(broken), "恢复云盘文件后原地重试，不重复加载")
+        try await BatchTests.wait(broken.work)
+        try expect(broken.canConfirm && broken.work.result == nil && broken.work.pages.count == 1 &&
+                   !desk.retryWheel(broken), "恢复文件只加载预览并等待确认")
         desk.discardWheel(broken)
+        try expect(!desk.retryWheel(broken), "不重试已经关闭的卡片")
         if WordConverter.hasOffice {
             desk.automatic = true
             let (doc, _) = try AssemblyTests.sample(f.root)

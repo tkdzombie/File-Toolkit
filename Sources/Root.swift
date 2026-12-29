@@ -49,12 +49,18 @@ struct Root: View {
             }
         }.frame(minWidth: 885, minHeight: 575)
             .background(Color.paperBG.ignoresSafeArea()).foregroundStyle(Color.ink).tint(Color.linkInk)
-            .alert("未能完成操作", isPresented: Binding(get: { desk.error != nil }, set: { if !$0 { desk.error = nil; desk.resumeQueue() } })) {
+            .sheet(item: $desk.failedImport, onDismiss: desk.resumeQueue) { issue in
+                ImportRecoveryPanel(request: issue).environmentObject(desk)
+            }
+            .alert("未能完成操作", isPresented: Binding(get: { desk.error != nil && desk.failedImport == nil }, set: { if !$0 && desk.failedImport == nil { desk.error = nil; desk.resumeQueue() } })) {
                 Button("好", role: .cancel) {}
             } message: { Text(desk.error ?? "") }
             .alert("结束当前编辑？", isPresented: $desk.confirmReset) {
                 Button("继续编辑", role: .cancel) {}
-                Button("返回首页", role: .destructive) { desk.reset(); desk.resumeQueue() }
+                Button(desk.pending.isEmpty ? "返回首页" : "放弃修改并处理下一项", role: .destructive) {
+                    desk.reset()
+                    desk.resumeQueue()
+                }
             } message: { Text("未导出的页面调整会丢失，原文件不受影响。") }
             .sheet(isPresented: $desk.help) { Guide() }
             .sheet(item: $desk.proof, onDismiss:desk.openPendingProof) { proof in
@@ -79,9 +85,9 @@ struct Root: View {
             }
             .sheet(isPresented:$desk.codeMaker) { CodeMaker().environmentObject(desk) }
             .sheet(isPresented: $desk.searchPresented, onDismiss: {
-                if let (tool,sizing) = desk.chosenTool {
+                if let choice = desk.chosenTool {
                     desk.chosenTool = nil
-                    desk.chooseFiles(for:tool,sizing:sizing)
+                    desk.chooseFiles(for: choice.tool, sizing: choice.sizing, rasterFormat: choice.format)
                 }
             }) { ToolSearch().environmentObject(desk) }
     }
@@ -99,7 +105,8 @@ struct Guide: View {
             }
             Divider()
             row("拖入", "Office 或图片转 PDF，多份 PDF 合并，单份 PDF 打开编辑。")
-            row("快捷盘", "在访达按住文件半秒再拖，松开预览。首页可改为仅按 ⌥ 触发或关闭。")
+            row("快捷盘", "访达按住半秒再拖，松开预览。首页可改为按 ⌥ 触发或只留菜单栏。")
+            row("菜单栏", "拖到图标预览，点标题换工具。点击图标还可粘贴截图取字。")
             row("选工具", "⌘K 搜索。拖到图标直接用，点击图标先预览。")
             row("文档拆合", "拖入同格式原件合并。单份按章节、工作表或幻灯片拆分。")
             row("整理", "⌘2 总览，勾选多页一起拖动。⌘1 回到单页，⌘Z 撤销。")

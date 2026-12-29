@@ -24,8 +24,19 @@ struct Editor: View {
             HStack(spacing: 10) {
                 IconButton("chevron.left", "返回首页") { desk.requestHome() }
                 if !desk.pending.isEmpty {
-                    Button("排队 \(desk.pending.count)") { desk.requestHome() }
-                        .help("返回首页继续处理等待的文件")
+                    Menu("等待 \(desk.pending.count) 项") {
+                        Button("处理下一项") { desk.requestHome() }
+                        Divider()
+                        ForEach(desk.pending) { task in
+                            Menu(task.summary) {
+                                Button("优先处理") { desk.prioritize(task.id) }
+                                    .disabled(desk.pending.first?.id == task.id)
+                                Button("移出队列") { desk.removePending(task.id) }
+                            }
+                        }
+                        Divider()
+                        Button("清空等待队列") { desk.cancelAll() }
+                    }.fixedSize().help("继续、调整顺序或移除等待中的文件")
                 }
                 Menu {
                     Button("搜索工具…") { desk.searchPresented = true }
@@ -83,7 +94,7 @@ struct Editor: View {
                     else { Inspector(tool: tool, page: page) }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let file = desk.result {
+            if let file = desk.visibleResult {
                 Divider()
                 ResultBar(file: file)
             }

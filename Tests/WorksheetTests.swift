@@ -50,6 +50,15 @@ enum WorksheetTests {
         try expect(cells.text == "物料\t数量\t单价\nA\t\t9.80\nB\t2\nC\t3\t","编辑只影响目标单元格")
         cells.edit("A\tB\nC",row:1,column:0)
         try expect(cells.value(1,0) == "A B C" && cells.rows.count == 4 && cells.width == 3, "单元格粘贴不应覆盖其他格")
+        var shifted = GridDraft("编号\t数量\t单价\n0004\t90.00\n0005\t2\t34.00")
+        try expect(shifted.shift(.insert, row: 1, column: 1) &&
+                   shifted.text == "编号\t数量\t单价\n0004\t\t90.00\n0005\t2\t34.00", "给漏识别的数量补空格，金额右移")
+        try expect(!shifted.shift(.remove, row: 1, column: 2) &&
+                   shifted.value(1, 2) == "90.00", "左移不能吞掉已有数字")
+        try expect(shifted.shift(.remove, row: 1, column: 1) &&
+                   shifted.value(1, 1) == "90.00" && shifted.value(2, 2) == "34.00", "只移除本行空单元格")
+        var wide = GridDraft(Array(repeating:"内容",count:50).joined(separator:"\t"))
+        try expect(!wide.shift(.insert,row:0,column:0) && wide.editable, "不能误退出网格编辑")
         try expect(OfficeWriter.column(0) == "A" && OfficeWriter.column(26) == "AA" && OfficeWriter.column(16383) == "XFD","Excel 列名")
         print("OK  editable grid, ragged rows, safe cell paste and column letters")
     }

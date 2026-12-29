@@ -38,11 +38,49 @@ enum BatchTests {
         desk.load([b,bad])
         try await wait(desk)
         try expect(desk.error != nil && desk.pages.count == 1 && desk.pages.first?.id == before, "追加损坏文件时编辑现场不变")
-        desk.error = nil
-        desk.load([b])
+        guard let recovery = desk.failedImport else { throw DeskError("未保留出错清单") }
+        try expect(recovery.files == [b,bad] && !desk.retryImport(recovery, excluding: [0,1]),
+                   "清单保持顺序，不能提交空选择")
+        try expect(desk.retryImport(recovery, excluding: [1]) && !desk.retryImport(recovery),
+                   "只重试勾选的文件，防止重复追加")
         try await wait(desk)
-        try expect(desk.pages.count == 2, "出错后仍可继续")
+        try expect(desk.pages.count == 2 && desk.pages.first?.id == before && desk.pages.last?.source == b &&
+                   desk.failedImport == nil && desk.error == nil, "出错后仍可继续，不丢原先的编辑")
         print("OK  import rollback and retry")
+        desk.reset()
+        let inbox = f("报销清单")
+        try fm.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let receipt = try f.pdf("报销清单/1.pdf")
+        let offline = f("报销清单/2.pdf")
+        try Data([1,2,3]).write(to: offline)
+        let last = try f.pdf("报销清单/10.pdf")
+        desk.receive([inbox], as: .organize)
+        desk.receive([a], as: .crop)
+        try await wait(desk)
+        guard let damaged = desk.failedImport else { throw DeskError("未保留文件夹清单") }
+        try expect(damaged.files.map(\.lastPathComponent) == ["1.pdf","2.pdf","10.pdf"] &&
+                   desk.pending.count == 1 && desk.result == nil, "整批回滚并守住等待队列")
+        try expect(desk.retryImport(damaged, excluding: [1]), "允许仅重读选中的两份")
+        try await wait(desk)
+        try expect(desk.pages.map { $0.source.resolvingSymlinksInPath() } == [receipt,last].map { $0.resolvingSymlinksInPath() },
+                   desk.error ?? "仅保留其余两份，次序不变")
+        try expect(!desk.home && desk.pending.count == 1 && desk.result == nil &&
+                   (try fm.contentsOfDirectory(atPath: inbox.path).count == 3),
+                   "清单有变时必须先预览，不能自动交付不完整文件")
+        desk.reset()
+        desk.resumeQueue()
+        try await wait(desk)
+        try expect(desk.tool == .crop && desk.current?.source == a && desk.pending.isEmpty, "后续任务只执行一次")
+        desk.reset()
+        desk.receive([offline], as: .text)
+        try await wait(desk)
+        guard let pending = desk.failedImport else { throw DeskError("单个失效文件也应支持重试") }
+        try Data(contentsOf: receipt).write(to: offline)
+        try expect(desk.retryImport(pending), "文件恢复后可直接重试")
+        try await wait(desk)
+        try expect(desk.result?.lastPathComponent == "2.txt" && desk.quickResult && desk.failedImport == nil,
+                   "原样重试保留自动导出偏好与工具")
+        print("OK  failed folder selection, preview after omissions, paused queue and restored files")
         desk.reset()
         desk.receive([b], as: .text)
         desk.receive([a], as: .raster)
@@ -63,6 +101,28 @@ enum BatchTests {
         try await wait(desk)
         try expect(desk.result != nil && desk.recent != previous, "停止后允许重新投递")
         print("OK  stop queue and reuse")
+        desk.reset()
+        let queued = try f.pdf("第三项.pdf")
+        let skipped = try f.pdf("误拖.pdf")
+        desk.receive([a], as: .crop)
+        desk.receive([b], as: .text)
+        desk.receive([skipped], as: .text)
+        desk.receive([queued], as: .raster)
+        try await wait(desk)
+        try expect(desk.pending.count == 3 && desk.tool == .crop && !desk.home,
+                   "手动裁剪前不抢跑队列")
+        let held = desk.pending
+        try expect(held[1].summary.contains("误拖.pdf"), "可根据原件名称确认等待项")
+        desk.removePending(held[1].id)
+        desk.prioritize(held[2].id)
+        desk.removePending(held[1].id)
+        try expect(desk.pending.map(\.id) == [held[2].id, held[0].id] && desk.current?.source == a,
+                   "排队项可移除、优先，重复回调不会误删下一项")
+        desk.requestHome()
+        try await wait(desk)
+        try expect(desk.pending.isEmpty && desk.recent[1].lastPathComponent.hasPrefix("第三项") &&
+                   !fm.fileExists(atPath: f("误拖.txt").path), "按调整后的顺序完成剩余任务")
+        print("OK  pause behind manual edits, remove one queued file and prioritize another")
         try await changedAfterConfirmation(f)
         try interruptedBatch(f)
     }
@@ -92,13 +152,17 @@ enum BatchTests {
             desk.error = nil
         }
         let retry = try job.automaticDestination(in: f.root)
+        let extra = f("重复确认.csv")
         desk.save(job, to: retry, replace: false)
+        desk.save(job, to: extra, replace: false)
         try await wait(desk)
+        try expect(!FileManager.default.fileExists(atPath: extra.path) && desk.recent.count == 1,
+                   "同一次保存重复提交不得产生额外文件或打乱忙碌状态")
         try expect(desk.result == retry && retry.lastPathComponent == "订单明细 (2).csv" && desk.recent == [retry],
                    desk.error ?? "冲突后重试应另存一份")
         try expect(try String(contentsOf: retry, encoding: .utf8).contains("227") &&
                    Data(contentsOf: target) == synced && Data(contentsOf: source) == original, "保留原件和同步结果")
-        print("OK  save confirmation protects changed and newly created CSVs, retry uses a free name")
+        print("OK  save confirmation protects synced CSVs, single-flight retry uses a free name")
     }
 
     private static func interruptedBatch(_ f: TestFiles) throws {

@@ -44,6 +44,19 @@ enum TransferTests {
         let received = try await FinderDrop.urls([batch])
         try expect(received.first?.standardizedFileURL == folder.standardizedFileURL && desk.isResultDrop([batch]),
                    "结果文件夹可作为标准网址或应用内批次")
+        let extra = folder.appendingPathComponent("另一个项目的附件.txt")
+        try Data("private".utf8).write(to: extra)
+        let before = board.changeCount
+        desk.copyResult(to: board)
+        try expect(desk.error != nil && board.changeCount == before,
+                   "交付目录混入其他文件后，不能把整个目录放上剪贴板")
+        desk.error = nil
+        try expect(!desk.resultProvider(folder).hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+                   "交付目录混入其他文件后，不能拖出整个目录")
+        desk.error = nil
+        try FileManager.default.removeItem(at: extra)
+        desk.copyResult(to: board)
+        try expect(board.changeCount != before && desk.error == nil, "移走额外文件后可以重试")
         desk.reset()
         try expect(!desk.isResultDrop([batch]),"重置后旧结果不可复用")
         desk.receive([z],as:.text)

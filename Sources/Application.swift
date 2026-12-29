@@ -71,13 +71,17 @@ final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegat
             NSSound.beep()
             return false
         }
-        guard desk.hasPendingEdits else { return true }
+        guard desk.hasPendingEdits || !desk.pending.isEmpty else { return true }
         let alert = NSAlert()
-        alert.messageText = "结束当前编辑？"
-        alert.informativeText = "未导出的页面调整会丢失，原文件不受影响。"
+        let queued = !desk.pending.isEmpty
+        alert.messageText = queued ? "还有 \(desk.pending.count) 项等待处理" : "结束当前编辑？"
+        let edits = desk.hasPendingEdits ? "未导出的页面调整会丢失，原文件不受影响。" : ""
+        alert.informativeText = queued ? "关闭会取消等待中的任务。\(edits)" : edits
         alert.addButton(withTitle: "继续编辑")
-        alert.addButton(withTitle: "结束编辑")
-        return alert.runModal() == .alertSecondButtonReturn
+        alert.addButton(withTitle: queued ? "取消排队并关闭" : "结束编辑")
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        if queued { desk.cancelAll() }
+        return true
     }
     func applicationWillTerminate(_ notification: Notification) {
         wheel.apply(.off)

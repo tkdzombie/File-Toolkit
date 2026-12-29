@@ -2,12 +2,14 @@ import AppKit
 import SwiftUI
 
 enum WheelMode: String, CaseIterable, Identifiable {
-    case pause, option, off
+    case pause, option, menuOnly, off
     var id: Self { self }
+    var monitorsFinder: Bool { self == .pause || self == .option }
     var title: String {
         switch self {
         case .pause: return "原地按住半秒再拖"
         case .option: return "仅按 ⌥ 拖动"
+        case .menuOnly: return "仅保留菜单栏"
         case .off: return "关闭快捷盘"
         }
     }
@@ -94,7 +96,7 @@ struct WheelGesture {
     }
     mutating func trigger(at point: CGPoint, time: TimeInterval, mode: WheelMode,
                           option: Bool, otherModifier: Bool = false) -> Bool {
-        guard !finished, mode != .off else { return false }
+        guard !finished, mode.monitorsFinder else { return false }
         guard !otherModifier, mode != .pause || !option else {
             finished = true
             return false
@@ -306,7 +308,7 @@ final class FinderWheel {
         self.mode = mode
         stop()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        guard mode != .off else { return }
+        guard mode.monitorsFinder else { return }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             self?.begin(event)
         }

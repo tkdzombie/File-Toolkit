@@ -7,13 +7,14 @@ import UniformTypeIdentifiers
 final class WheelPreview {
     let work: Desk
     let files: [URL]
-    let tool: Tool
+    private(set) var tool: Tool
     private var receipt: AnyCancellable?
     private enum Picker { case folder, file(ExportJob) }
     private var picker: Picker?
     var choosingDestination: Bool { picker != nil }
     private var chosenName: String?
     private var attemptedExport = false
+    private var groupingChoices: [Tool: Grouping] = [:]
 
     init(work: Desk, files: [URL], tool: Tool, remember: @escaping (URL) -> Void) {
         self.work = work
@@ -32,6 +33,77 @@ final class WheelPreview {
 
     var canConfirm: Bool { readyJob != nil }
     var exportFailed: Bool { attemptedExport && work.error != nil }
+
+    var sourceTitle: String {
+        let current = work.current.map(work.original) ?? files.first
+        let name = current?.lastPathComponent ?? ""
+        guard files.count > 1, let current, let position = files.firstIndex(of: current) else { return name }
+        return "\(position + 1)/\(files.count)  \(name)"
+    }
+
+    var action: WheelAction {
+        WheelAction(tool: tool, format: tool == .raster ? work.options.format : nil)
+    }
+
+    var groupings: [Grouping] {
+        guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil,
+              !tool.perPageOnly, !tool.readsOfficeDirectly, !tool.comparison,
+              ![.split, .form, .codes, .outline, .officeFormat, .officeSlim, .highlights].contains(tool),
+              work.sourceCount > 1, canConfirm else { return [] }
+        return tool.composite || (work.pages.count == work.sourceCount && work.options.grouping != .perPage)
+            ? [.together, .perSource] : [.together, .perSource, .perPage]
+    }
+
+    func groupingTitle(_ value: Grouping) -> String {
+        switch value {
+        case .together: return "合成一份"
+        case .perSource: return "按文件 · \(work.sourceCount) 份"
+        case .perPage: return "按页 · \(work.pages.count) 份"
+        }
+    }
+
+    @discardableResult
+    func selectGrouping(_ value: Grouping) -> Bool {
+        guard groupings.contains(value) else { return false }
+        chosenName = nil
+        groupingChoices[tool] = value
+        work.options.grouping = value
+        return true
+    }
+
+    // Only offer actions that can reuse the pages on screen. Office-only
+    // sessions and long-image pagination have their own import process.
+    var alternatives: [WheelAction] {
+        guard !choosingDestination, work.busy == nil, work.error == nil, work.result == nil,
+              work.tool == tool, !work.pages.isEmpty, !work.pages.contains(where: \.isOfficePlaceholder),
+              !tool.readsOfficeDirectly, ![.officeFormat, .officeSlim].contains(tool),
+              work.presets[tool]?.paginates != true else { return [] }
+        let primary = Tool.resolved(.word, files: files)
+        var items = [WheelAction(tool: primary), WheelAction(tool: .text),
+                     WheelAction(tool: .raster, format: .jpg), WheelAction(tool: .raster, format: .png)]
+        items += [Tool.docx, .xlsx, .pptx, .searchable, .compress, .split, .longImage].map { WheelAction(tool: $0) }
+        return items.filter {
+            $0 != action && $0.tool == Tool.resolved($0.tool, files: files) &&
+                Tool.shouldRun($0.tool, files: files) && work.presets[$0.tool]?.paginates != true
+        }
+    }
+
+    @discardableResult
+    func selectAction(_ choice: WheelAction) -> Bool {
+        guard alternatives.contains(choice) else { return false }
+        chosenName = nil
+        attemptedExport = false
+        work.hint = nil
+        if choice.tool != tool {
+            tool = choice.tool
+            work.options = ExportOptions()
+            work.changeTool(tool)
+            work.presets[tool]?.apply(to: &work.options)
+            if let grouping = groupingChoices[tool] { work.options.grouping = grouping }
+        }
+        if let format = choice.format { work.options.format = format }
+        return true
+    }
 
     func export() {
         guard let job = readyJob else { return }
@@ -101,7 +173,9 @@ final class WheelPreview {
             try await task.value
         } onCancel: { task.cancel() }
         try Task.checkCancellation()
-        guard work.current?.id == text.id else { throw CancellationError() }
+        guard tool == .text, work.current?.id == text.id, work.options.forceOCR == force else {
+            throw CancellationError()
+        }
         return text
     }
 
@@ -112,6 +186,12 @@ final class WheelPreview {
         try text.snapshot.validate()
         board.clearContents()
         guard board.setString(text.value, forType: .string) else { throw DeskError("无法复制文字。") }
+    }
+
+    func copyAllText(to board: NSPasteboard = .general) {
+        guard tool == .text, work.tool == tool, work.busy == nil, !choosingDestination,
+              work.result == nil, work.error == nil else { return }
+        work.copyText(to: board, allPages: true)
     }
 
     var page: PagedPreview? {
@@ -155,6 +235,12 @@ private struct WheelTextPage: View {
                     Label(copied ? "已复制" : page.total > 1 ? "复制本页" : "复制文字",
                           systemImage: copied ? "checkmark" : "doc.on.doc")
                 }.disabled(text == nil)
+                if page.total > 1 {
+                    Button("复制全文") { preview.copyAllText() }
+                }
+            }
+            if let hint = work.hint {
+                Text(hint).font(.caption).foregroundStyle(Color.linkInk).lineLimit(1)
             }
             Group {
                 if original {
@@ -207,12 +293,46 @@ struct WheelCard: View {
                     .foregroundStyle(Color.linkInk).frame(width: 38, height: 38)
                     .background(Color.linkInk.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(preview.tool == .raster ? "转 " + work.options.format.rawValue : preview.tool.title).font(.system(size: 15, weight: .semibold))
-                    let name = preview.files.first?.lastPathComponent ?? ""
-                    Text(preview.files.count > 1 ? "\(name) 等 \(preview.files.count) 个文件" : name)
-                        .lineLimit(1).truncationMode(.middle).font(.system(size: 12)).foregroundStyle(Color.dim)
+                    let items = preview.alternatives
+                    if items.isEmpty {
+                        Text(preview.action.title).font(.system(size: 15, weight: .semibold))
+                    } else {
+                        Menu {
+                            ForEach(items.indices, id: \.self) { index in
+                                let choice = items[index]
+                                Button { preview.selectAction(choice) } label: {
+                                    Label(choice.title, systemImage: choice.symbol)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(preview.action.title).font(.system(size: 15, weight: .semibold))
+                                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Color.linkInk)
+                            }
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("直接更换工具，不用重新拖入")
+                    }
+                    Text(preview.sourceTitle).lineLimit(1).truncationMode(.middle)
+                        .font(.system(size: 12)).foregroundStyle(Color.dim).help(preview.sourceTitle)
                 }
                 Spacer(minLength: 0)
+                let modes = preview.groupings
+                if !modes.isEmpty {
+                    Menu {
+                        ForEach(modes, id: \.self) { mode in
+                            Button { preview.selectGrouping(mode) } label: {
+                                if mode == work.options.grouping {
+                                    Label(preview.groupingTitle(mode), systemImage: "checkmark")
+                                } else { Text(preview.groupingTitle(mode)) }
+                            }
+                        }
+                    } label: {
+                        Text(preview.groupingTitle(work.options.grouping)).font(.system(size: 12))
+                    }.menuStyle(.borderlessButton).fixedSize().help("选择合并或分别保存")
+                } else if preview.tool.perPageOnly, work.pages.count > 1, work.busy == nil, work.result == nil {
+                    Text("\(work.pages.count) 份").font(.caption).foregroundStyle(Color.dim)
+                }
                 IconButton("xmark", work.busy != nil ? "收起" : work.result == nil ? "取消预览" : "关闭", action: close)
             }
             if let busy = work.busy {
@@ -278,7 +398,12 @@ struct WheelCard: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.deskBG, in: RoundedRectangle(cornerRadius: 12))
                 if work.pages.isEmpty {
-                    Button("关闭", action: close).buttonStyle(FilledButton(height: 36))
+                    HStack(spacing: 16) {
+                        Button("关闭", action: close).buttonStyle(.plain)
+                        Button { owner.retryWheel(preview) } label: {
+                            Text("重新加载").frame(maxWidth: .infinity)
+                        }.buttonStyle(FilledButton(height: 36))
+                    }
                 } else {
                     let job = preview.readyJob
                     let ready = job != nil
@@ -324,12 +449,23 @@ struct WheelCard: View {
         let downloads = URL.downloadsDirectory.path
         let path = work.folderPath
         let custom = !path.isEmpty && path != desktop && path != downloads
+        let recent = owner.recentFolders.filter { ![desktop, downloads, work.directory.path].contains($0.path) }
         return HStack(spacing: 3) {
             Text("保存到").font(.system(size: 12)).foregroundStyle(Color.dim).padding(.trailing, 4)
-            choice("原文件夹", selected: path.isEmpty) { preview.selectDestination("") }
+            if !preview.files.contains(where: { $0.path.hasPrefix(work.temp.path + "/") }) {
+                choice("原文件夹", selected: path.isEmpty) { preview.selectDestination("") }
+            }
             choice("桌面", selected: path == desktop) { preview.selectDestination(desktop) }
             choice("下载", selected: path == downloads) { preview.selectDestination(downloads) }
             choice(custom ? work.directoryTitle : "其他…", selected: custom, flexible: true, action: chooseFolder)
+            if !recent.isEmpty {
+                Menu {
+                    RecentFolderChoices(desk: owner, folders: recent, select: preview.selectDestination)
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath").frame(width: 22, height: 29)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("最近使用的保存位置").help("最近使用的保存位置")
+            }
         }.help(work.directory.path)
     }
 
@@ -370,6 +506,7 @@ final class WheelStatus: NSObject {
     private var item: NSStatusItem?
     private var panel: NSPanel?
     private var picker: NSSavePanel?
+    private var notice: NSPopover?
     private var outside: Any?
     private var local: Any?
 
@@ -385,29 +522,100 @@ final class WheelStatus: NSObject {
             item = nil
             return
         }
-        if item == nil { item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
+        if item == nil {
+            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            if let button = item?.button {
+                let receiver = StatusDropView(desk: desk) { [weak self] in
+                    DispatchQueue.main.async { self?.show() }
+                }
+                receiver.frame = button.bounds
+                button.addSubview(receiver)
+            }
+        }
         let icon = NSImage(systemSymbolName: pending ? "doc.text.magnifyingglass" : "circle.grid.cross",
                            accessibilityDescription: "File Toolkit")
         icon?.isTemplate = true
         item?.button?.image = icon
-        item?.button?.toolTip = pending ? "File Toolkit · 查看预览" : "File Toolkit · 快捷盘"
+        item?.button?.toolTip = pending ? "File Toolkit · 查看预览，右键打开菜单" : "File Toolkit · 拖入文件预览"
+        item?.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         if pending {
             item?.menu = nil
             item?.button?.target = self
             item?.button?.action = #selector(toggle)
         } else {
-            let menu = NSMenu()
-            menu.addItem(withTitle: mode == .option ? "按住 ⌥ 拖动，松开预览" : "按住文件半秒再拖，松开预览", action: nil, keyEquivalent: "")
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "打开 File Toolkit", action: #selector(open), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-            item?.menu = menu
+            item?.button?.target = nil
+            item?.button?.action = nil
+            item?.menu = menu()
         }
     }
 
+    private func menu() -> NSMenu {
+        let menu = NSMenu()
+        if desk.wheelPreview != nil {
+            menu.addItem(withTitle: "查看当前预览", action: #selector(current), keyEquivalent: "").target = self
+        } else {
+            menu.addItem(withTitle: "将文件拖到此图标即可预览", action: nil, keyEquivalent: "")
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "选择文件…", action: #selector(chooseInput), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "粘贴并识别文字", action: #selector(pasteText), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "粘贴转 PDF", action: #selector(pastePDF), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "打开 File Toolkit", action: #selector(open), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        return menu
+    }
+    @objc private func current() { show() }
+    @objc private func chooseInput() {
+        guard picker == nil, desk.wheelReady else { alert("请先完成当前任务。"); return }
+        let previous = desk.wheelPreview
+        let restore = panel != nil
+        hide()
+        let dialog = NSOpenPanel()
+        picker = dialog
+        dialog.title = "选择要预览的文件"
+        dialog.prompt = "预览"
+        dialog.canChooseDirectories = false
+        dialog.allowsMultipleSelection = true
+        dialog.allowedContentTypes = Tool.allExtensions.compactMap { UTType(filenameExtension: $0) }
+        dialog.level = .floating
+        dialog.begin { [weak self, weak dialog] response in
+            guard let self else { return }
+            self.picker = nil
+            guard self.desk.wheelPreview === previous else { return }
+            if response == .OK, let files = dialog?.urls {
+                if self.desk.receiveStatusFiles(files) { self.show() }
+                else { self.alert("无法预览，请选择 1 到 200 个本地文档或图片。") }
+            } else if restore { self.show() }
+        }
+        dialog.orderFrontRegardless()
+    }
     @objc private func open() { openEditor() }
+    @objc private func pasteText() { paste(.text) }
+    @objc private func pastePDF() { paste(.word) }
+    private func paste(_ tool: Tool) {
+        do {
+            try desk.pastePreview(from: .general, tool: tool)
+            show()
+        } catch { alert(error.localizedDescription) }
+    }
+    private func alert(_ text: String) {
+        guard let button = item?.button else { return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: Text(text).padding(12))
+        notice?.close()
+        notice = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak popover] in popover?.close() }
+    }
     @objc private func toggle() {
         if let picker { picker.orderFrontRegardless(); return }
+        if let button = item?.button, let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            menu().popUp(positioning: nil, at: button.bounds.origin, in: button)
+            return
+        }
         if panel != nil { hide() } else { show() }
     }
     func hide() {

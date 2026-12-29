@@ -206,8 +206,7 @@ struct Home: View {
                     if !desk.recent.isEmpty {
                         Menu {
                             ForEach(desk.recent, id: \.self) { url in
-                                Button(url.lastPathComponent) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                                    .disabled(!FileManager.default.fileExists(atPath: url.path))
+                                Button(desk.recentTitle(url)) { desk.revealRecent(url) }.help(url.path)
                             }
                             Divider()
                             Button("清空列表") { desk.clearRecent() }
@@ -226,7 +225,7 @@ struct Home: View {
                             ForEach(WheelMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }.pickerStyle(.inline)
                         Divider()
-                        Text("松手在菜单栏预览，确认后导出")
+                        Text("直接拖到菜单栏图标，确认后导出")
                         Text("关闭窗口后仍可用 · ⌘Q 退出")
                     } label: {
                         Label("快捷盘", systemImage: "circle.grid.cross")

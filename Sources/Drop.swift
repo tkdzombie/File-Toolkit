@@ -59,6 +59,54 @@ struct FileDropTarget: ViewModifier {
     }
 }
 
+extension Desk {
+    // Derive these from this session's receipts. Listing a menu should never
+    // touch every disk, network mount or cloud folder used earlier in the day.
+    var recentFolders: [URL] {
+        var seen = Set<String>()
+        return recent.compactMap {
+            let parent = $0.deletingLastPathComponent().standardizedFileURL
+            return seen.insert(parent.path).inserted ? parent : nil
+        }
+    }
+
+    func recentTitle(_ file: URL, among items: [URL]? = nil) -> String {
+        let name = file.lastPathComponent
+        let others = (items ?? recent).filter { $0.lastPathComponent == name && $0.path != file.path }
+        guard !others.isEmpty else { return name }
+        let parents = file.deletingLastPathComponent().pathComponents
+        for count in 1...max(1, parents.count) {
+            let suffix = parents.suffix(count)
+            if !others.contains(where: { $0.deletingLastPathComponent().pathComponents.suffix(count) == suffix }) {
+                return name + "  ·  " + NSString.path(withComponents: Array(suffix))
+            }
+        }
+        return name + "  ·  " + file.deletingLastPathComponent().path
+    }
+
+    func revealRecent(_ file: URL) {
+        Task {
+            let available = await Task.detached(priority: .userInitiated) {
+                FileManager.default.fileExists(atPath: file.path)
+            }.value
+            guard recent.contains(file) else { return }
+            if available { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            else { toast("文件已移动或位置暂不可用") }
+        }
+    }
+}
+
+struct RecentFolderChoices: View {
+    let desk: Desk
+    let folders: [URL]
+    let select: (String) -> Void
+    var body: some View {
+        ForEach(folders, id: \.self) { folder in
+            Button(desk.recentTitle(folder, among: folders)) { select(folder.path) }.help(folder.path)
+        }
+    }
+}
+
 struct DestinationPicker: View {
     @EnvironmentObject var desk: Desk
     var body: some View {
@@ -68,6 +116,14 @@ struct DestinationPicker: View {
             }
             Button("下载") { desk.folderPath = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path }
             Button("桌面") { desk.folderPath = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0].path }
+            let folders = desk.recentFolders.filter {
+                ![URL.downloadsDirectory.path, URL.desktopDirectory.path, desk.folderPath].contains($0.path)
+            }
+            if !folders.isEmpty {
+                Section("最近使用") {
+                    RecentFolderChoices(desk: desk, folders: folders) { desk.folderPath = $0 }
+                }
+            }
             Divider()
             Button("其他位置…") { desk.selectFolder() }
         } label: {
@@ -108,7 +164,7 @@ struct ResultBar: View {
                     }.zIndex(1)
                     .gesture(DragGesture(minimumDistance:5,coordinateSpace:.named("dashboard"))
                         .onChanged { value in
-                            if source.handoffIfNeeded(file) {
+                            if source.handoffIfNeeded(file, validate: { desk.canShareResult(file) }) {
                                 offset = .zero
                                 receiver.highlighted = nil
                                 return
@@ -144,7 +200,7 @@ struct ResultBar: View {
             }
             Button("打开") { NSWorkspace.shared.open(file) }
             Button("访达") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-            IconButton("xmark", "收起") { if desk.quickResult { desk.reset() } else { desk.result = nil } }
+            IconButton("xmark", "收起") { desk.dismissResult() }
         }.padding(.horizontal, 16).frame(height: 50)
     }
 }

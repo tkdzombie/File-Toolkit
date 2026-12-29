@@ -13,6 +13,12 @@ enum CatalogTests {
             try expect(Tool.search(query).first == expected, "搜索“\(query)”")
         }
         let picks = ToolGroup.common.items(pinned: [.protect, .clean, .protect])
+        for (query, expected) in [("Word→PDF", Tool.word), ("PDF to Excel", .xlsx), ("PDF -> Word", .docx),
+                                  ("SVG 转换为 JPEG", .raster), ("ＰＤＦ 转成 文字", .text), ("合同对比", .compare),
+                                  ("压缩到指定大小", .compress), ("文件太大", .compress), ("扫描件转Word", .docx),
+                                  ("去掉空白页", .organize), ("图片转表格", .xlsx), ("PPTX转PDF", .word)] {
+            try expect(Tool.search(query).first == expected, "按表达习惯搜索“\(query)”")
+        }
         try expect(Array(picks.prefix(2)) == [.protect, .clean] && picks.count == 14 && Set(picks).count == 14, "常用置顶去重")
         try expect(!Tool.protect.canRunDirectly && !Tool.mark.canRunDirectly, "需要参数应预览")
         print("OK  complete tool catalog, native symbols, aliases, Pinyin and pinned tools")

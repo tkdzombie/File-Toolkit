@@ -343,17 +343,24 @@ enum TextEngine {
         }
     }
 
-    static func grids(_ pages: [Sheet], forceOCR: Bool = false) throws -> [[[String]]] {
+    static func grids(_ pages: [Sheet], forceOCR: Bool = false,
+                      progress: (@Sendable (Int, Int) -> Void)? = nil) throws -> [[[String]]] {
         let files = PDFEngine.Documents()
-        let results = try pages.map { try rows($0, forceOCR: forceOCR,files:files) }
+        let results = try pages.enumerated().map { i, sheet in
+            if i % max(1, pages.count / 100) == 0 || i + 1 == pages.count {
+                progress?(i + 1, pages.count)
+            }
+            return try rows(sheet, forceOCR: forceOCR, files: files)
+        }
         guard results.contains(where: { table in table.contains { row in
             row.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         } }) else { throw empty }
         return results
     }
 
-    static func text(_ pages: [Sheet], forceOCR: Bool = false) throws -> String {
-        try grids(pages, forceOCR: forceOCR).map { rows in
+    static func text(_ pages: [Sheet], forceOCR: Bool = false,
+                     progress: (@Sendable (Int, Int) -> Void)? = nil) throws -> String {
+        try grids(pages, forceOCR: forceOCR, progress: progress).map { rows in
             rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }

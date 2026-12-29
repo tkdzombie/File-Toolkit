@@ -1,25 +1,29 @@
 import AppKit
 
-/// Only the current successful export can be chained. Record its order at
-/// publication, even when the public result is a folder with mixed filenames.
+/// A transfer includes the entire directory, whereas "Continue" opens only the
+/// ordered files we wrote. Extra files must prevent the former, not the latter.
 struct ExportReceipt {
     let dragTag = "local.filetoolkit.output." + UUID().uuidString.lowercased()
     let target: URL
     let files: [URL]
     private let stamps: [FileStamp]
+    private let directory: FileStamp?
     let suggestions: [Tool]
 
-    init?(output: URL, names:[String], tool:Tool) {
-        guard tool != .protect else { return nil }
+    init?(output: URL, names:[String], tool:Tool, transferOnly: Bool = false) {
         let files = output.hasDirectoryPath ? names.map { output.appendingPathComponent($0) } : [output]
         guard let first = files.first else { return nil }
         let ext = first.pathExtension.lowercased()
-        guard Tool.allExtensions.contains(ext) else { return nil }
         let stamps = files.compactMap { try? FileStamp($0) }
         guard stamps.count == files.count, stamps.allSatisfy(\.regular) else { return nil }
         self.target = output
         self.files = files
         self.stamps = stamps
+        directory = output.hasDirectoryPath ? try? FileStamp(output) : nil
+        if transferOnly || tool == .protect || !Tool.allExtensions.contains(ext) {
+            suggestions = []
+            return
+        }
         let next: [Tool]
         if ext == "pdf" {
             let review:[Tool] = tool == .annotate || tool == .find ? [.highlights] : []
@@ -48,10 +52,35 @@ struct ExportReceipt {
             }
         }
     }
+
+    func validateTransfer() throws {
+        if target.hasDirectoryPath {
+            guard let directory, directory.directory, directory.matches(try FileStamp(target)),
+                  try Set(FileManager.default.contentsOfDirectory(atPath: target.path)) == Set(files.map(\.lastPathComponent)) else {
+                throw DeskError("文件夹内容已变化，请在访达中核对后再发送。")
+            }
+        }
+        try validate()
+    }
 }
 
 extension Desk {
+    func canShareResult(_ file: URL) -> Bool {
+        guard busy == nil, result == file else { return false }
+        do {
+            guard let published, published.target == file else {
+                throw DeskError("未能核对导出结果，请在访达中检查。")
+            }
+            try published.validateTransfer()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
     func resultProvider(_ file:URL) -> NSItemProvider {
+        guard canShareResult(file) else { return NSItemProvider() }
         let item = NSItemProvider(object:file as NSURL)
         if let receipt, result == file, receipt.target == file {
             // The public representation remains a normal file reference. This
@@ -68,12 +97,8 @@ extension Desk {
         return providers[0].registeredTypeIdentifiers.contains(receipt.dragTag)
     }
     func copyResult(to board:NSPasteboard = .general) {
-        guard busy == nil, let file = result else {return}
+        guard let file = result, canShareResult(file) else { return }
         do {
-            guard let stamp = try FileStamp(file),file.hasDirectoryPath ? stamp.directory : stamp.regular else {
-                throw DeskError("结果已移动，请在访达中检查。")
-            }
-            try receipt?.validate()
             board.clearContents()
             guard board.writeObjects([file as NSURL]) else {throw DeskError("无法拷贝文件，请直接拖出结果。")}
             toast(file.hasDirectoryPath ? "已拷贝文件夹" : "已拷贝文件")

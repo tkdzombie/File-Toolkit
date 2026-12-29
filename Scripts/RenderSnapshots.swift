@@ -88,6 +88,36 @@ import SwiftUI
         }
         try await capture(card, "wheel-saved", w: size.width, h: size.height)
         desk.discardWheel(preview)
+        guard desk.receiveWheel([doc], tool: .raster), let next = desk.wheelPreview else {
+            throw DeskError("无法加载菜单栏转图样本")
+        }
+        let ready = Date().addingTimeInterval(30)
+        while next.work.busy != nil && Date() < ready { try await Task.sleep(for: .milliseconds(25)) }
+        if next.work.options.format != .png { next.selectAction(WheelAction(tool: .raster, format: .png)) }
+        next.work.turnPreview(by: 1)
+        next.selectDestination(URL.downloadsDirectory.path)
+        guard next.canConfirm, next.page?.number == 1, desk.recentFolders.first?.path == folder.path else {
+            throw DeskError("未保留上次导出位置或转图页码")
+        }
+        let raster = WheelCard(owner: desk, work: next.work, preview: next, close: {}, edit: {}, chooseFolder: {}, saveAs: {})
+        try await capture(raster, "wheel-raster", w: size.width, h: size.height)
+        try await capture(raster, "wheel-raster-dark", dark: true, w: size.width, h: size.height)
+        desk.discardWheel(next)
+        let files = [doc, samples.appendingPathComponent("chapters.pdf")]
+        guard desk.receiveWheel(files, tool: .organize), let batch = desk.wheelPreview else {
+            throw DeskError("无法加载批量预览")
+        }
+        let batchReady = Date().addingTimeInterval(30)
+        while batch.work.busy != nil && Date() < batchReady { try await Task.sleep(for: .milliseconds(25)) }
+        guard batch.selectGrouping(.perSource) else { throw DeskError("无法切换为按文件导出") }
+        let group = WheelCard(owner: desk, work: batch.work, preview: batch, close: {}, edit: {}, chooseFolder: {}, saveAs: {})
+        try await capture(group, "wheel-group", w: size.width, h: size.height)
+        desk.discardWheel(batch)
+        desk.clearRecent()
+        let issue = ImportRecovery(files: ["立项申请.pdf", "采购清单.pdf", "报价单.pdf"].map { samples.appendingPathComponent($0) },
+                                   mode: .organize, direct: true, sizing: nil, format: nil,
+                                   message: "无法读取「采购清单.pdf」，请确认 PDF 完整且可访问。")
+        try await capture(ImportRecoveryPanel(request: issue), "retry", w: 488, h: 302)
         try await capture(Guide(),"guide",w:540,h:528)
         let sections=try await load(.outline,files:[samples.appendingPathComponent("chapters.pdf")])
         guard let first=sections.bookmarks.first,let item=desk.addBookmark("设备与材料",on:0,after:first.id) else {

@@ -172,7 +172,7 @@ final class Desk: ObservableObject {
     @Published var formProblem: String?
     @Published var codeMaker = false
     var formFilled: Bool { pages.first?.parentSource == nil && pages.first?.convertedFrom?.0.pathExtension.lowercased() == "pdf" }
-    var chosenTool: (Tool,LayoutOptions?)?
+    var chosenTool: (tool: Tool, sizing: LayoutOptions?, format: PictureFormat?)?
     @Published var group: ToolGroup = .common
     @Published var brush = NoteBrush()
     @Published var activeNote: UUID?
@@ -211,10 +211,17 @@ final class Desk: ObservableObject {
         }
     }
     @Published var quickResult = false
-    struct Request {
+    struct Request: Identifiable {
         enum Input { case files([URL]), providers(Task<[URL],Error>) }
-        let input:Input
+        let id = UUID()
+        var input: Input
         let mode: Tool?
+        var summary: String {
+            let action = mode?.title ?? "自动识别"
+            guard case .files(let files) = input, let first = files.first else { return action + " · 正在接收…" }
+            let count = files.count > 1 ? " 等 \(files.count) 份" : ""
+            return "\(action) · \(first.lastPathComponent)\(count)"
+        }
     }
     @Published private(set) var pending: [Request] = []
     @Published private(set) var recent: [URL] = []
@@ -227,16 +234,36 @@ final class Desk: ObservableObject {
     func receiveWheel(_ files: [URL], tool: Tool, format: PictureFormat? = nil) -> Bool {
         let actions = WheelLayout.actions(for: files)
         guard wheelReady, actions.contains(where: { $0.tool == tool && (format == nil || $0.format == format) }) else { return false }
+        let work = Desk(presetStore: presetStore)
+        work.wheelFolder = savedFolder
+        beginPreview(work, files: files, tool: tool, format: format)
+        return true
+    }
+    func pastePreview(from board: NSPasteboard, tool: Tool) throws {
+        guard wheelReady else { throw DeskError("请先完成当前任务，再粘贴。") }
+        let input = try ClipboardInput(board)
+        let work = Desk(presetStore: presetStore)
+        do {
+            let files = try input.materialize(in: work.temp)
+            guard [.word, .text].contains(tool), !WheelLayout.actions(for: files).isEmpty else {
+                throw DeskError("请复制文档、图片或 PDF。")
+            }
+            work.wheelFolder = savedFolder
+            if case .image = input, savedFolder.isEmpty { work.wheelFolder = URL.downloadsDirectory.path }
+            beginPreview(work, files: files, tool: tool)
+        } catch {
+            work.cleanup(deferRemoval: true)
+            throw error
+        }
+    }
+    private func beginPreview(_ work: Desk, files: [URL], tool: Tool, format: PictureFormat? = nil) {
         // The old preview owns a separate session. Keep recursive removal
         // out of Finder's synchronous drop callback.
         wheelPreview?.work.cleanup(deferRemoval: true)
-        let work = Desk(presetStore: presetStore)
-        work.wheelFolder = savedFolder
         if let format { work.options.format = format }
         let preview = WheelPreview(work: work, files: files, tool: tool) { [weak self] in self?.remember($0) }
         wheelPreview = preview
         work.load(files, as: tool, direct: false, rasterFormat: format)
-        return true
     }
     func discardWheel(_ preview: WheelPreview) {
         guard wheelPreview === preview, preview.work.busy == nil, !preview.choosingDestination else { return }
@@ -246,6 +273,16 @@ final class Desk: ObservableObject {
     func confirmWheel(_ preview: WheelPreview) {
         guard wheelPreview === preview, preview.canConfirm else { return }
         preview.export()
+    }
+    @discardableResult
+    func retryWheel(_ preview: WheelPreview) -> Bool {
+        let work = preview.work
+        guard wheelPreview === preview, work.pages.isEmpty, work.busy == nil,
+              !preview.choosingDestination, work.result == nil else { return false }
+        work.error = nil
+        work.hint = nil
+        work.load(preview.files, as: preview.tool, direct: false, rasterFormat: preview.action.format)
+        return true
     }
     func editWheel(_ preview: WheelPreview) -> Bool {
         let work = preview.work
@@ -272,6 +309,16 @@ final class Desk: ObservableObject {
     }
     private var stopGeneration = 0
     func clearRecent() { recent = [] }
+    func removePending(_ id: UUID) {
+        guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
+        let removed = pending.remove(at: index)
+        if case .providers(let task) = removed.input { task.cancel() }
+    }
+    func prioritize(_ id: UUID) {
+        guard let index = pending.firstIndex(where: { $0.id == id }), index != 0 else { return }
+        let next = pending.remove(at: index)
+        pending.insert(next, at: 0)
+    }
     func cancelAll() {
         for request in pending {
             if case let .providers(task) = request.input { task.cancel() }
@@ -369,11 +416,28 @@ final class Desk: ObservableObject {
         }
     }
     @Published var busy: String?
-    @Published var error: String?
-    private(set) var receipt: ExportReceipt?
+    @Published var failedImport: ImportRecovery?
+    @Published var error: String? {
+        didSet { if error == nil, failedImport != nil { failedImport = nil } }
+    }
+    private(set) var published: ExportReceipt?
+    var receipt: ExportReceipt? {
+        guard let published, !published.suggestions.isEmpty else { return nil }
+        return published
+    }
     private var chainParent: URL?
+    @Published private var resultHidden = false
     @Published var result: URL? {
-        didSet { if result == nil { receipt = nil; areaOutput = nil; partialResult=false } }
+        didSet {
+            if resultHidden { resultHidden = false }
+            if result == nil { published = nil; areaOutput = nil; partialResult=false }
+        }
+    }
+    var visibleResult: URL? { resultHidden ? nil : result }
+    func dismissResult() {
+        guard busy == nil, result != nil else { return }
+        if quickResult { reset(); resumeQueue() }
+        else { resultHidden = true }
     }
     @Published var help = false
     @Published var confirmReset = false
@@ -426,6 +490,7 @@ final class Desk: ObservableObject {
     }
     func reset() {
         overview = false
+        if failedImport != nil { error = nil }
         wheelFolder = nil
         cleanup()
         temp = Desk.newTemp()
@@ -519,17 +584,17 @@ final class Desk: ObservableObject {
             if hintID == id { hint = nil }
         }
     }
-    func chooseFiles(for mode: Tool? = nil,sizing:LayoutOptions? = nil) {
+    func chooseFiles(for mode: Tool? = nil, sizing: LayoutOptions? = nil, rasterFormat: PictureFormat? = nil) {
         guard busy == nil, let window else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.title = sizing != nil ? "调整纸张" : (mode?.title ?? "添加文档或图片")
+        panel.title = sizing != nil ? "调整纸张" : (rasterFormat.map { "转 \($0.rawValue)" } ?? mode?.title ?? "添加文档或图片")
         panel.prompt = home ? "打开" : "添加"
         let types = (mode ?? (home ? nil : tool))?.inputTypes ?? Tool.allExtensions
         panel.allowedContentTypes = [.folder] + types.compactMap { UTType(filenameExtension: $0) }
         panel.beginSheetModal(for: window) { [weak self] response in
-            if response == .OK { self?.load(panel.urls, as: mode,sizing:sizing) }
+            if response == .OK { self?.load(panel.urls, as: mode, sizing: sizing, rasterFormat: rasterFormat) }
         }
     }
     func receive(_ files: [URL], as mode: Tool? = nil) {
@@ -541,7 +606,18 @@ final class Desk: ObservableObject {
         accept(Request(input:.providers(FinderDrop.start(providers)),mode:mode))
     }
     private func accept(_ request:Request) {
-        if busy != nil { pending.append(request); return }
+        if busy != nil {
+            pending.append(request)
+            if case .providers(let loader) = request.input {
+                let id = request.id
+                Task { [weak self] in
+                    guard let files = try? await loader.value, let self,
+                          let index = self.pending.firstIndex(where: { $0.id == id }) else { return }
+                    self.pending[index].input = .files(files)
+                }
+            }
+            return
+        }
         let run = automatic && home
         switch request.input {
         case .files(let files):
@@ -607,10 +683,12 @@ final class Desk: ObservableObject {
             do {
                 guard generation == stopGeneration else { throw CancellationError() }
                 let (imported, files, preparedRows) = try await background { () throws -> (Imported,[URL],RowWorkspace?) in
+                    var attempted = urls
                     do {
                         try continuation?.validate()
                         let files = try Imported.expand(urls, as: target).filter { !knownFiles.contains($0) }
                         guard !files.isEmpty else { throw DeskError("这些文件已经在列表里。") }
+                        attempted = files
                         if target == .sheetRows {
                             update("正在读取表格…")
                             let imported=try Imported.rowOriginals(files)
@@ -630,6 +708,10 @@ final class Desk: ObservableObject {
                         return (imported, files,nil)
                     } catch {
                         try? FileManager.default.removeItem(at:stage)
+                        if !(error is CancellationError), continuation == nil, pasteRoot == nil {
+                            throw ImportRecovery(files: attempted, mode: target, direct: direct && starting,
+                                                 sizing: sizing, format: rasterFormat, message: error.localizedDescription)
+                        }
                         throw error
                     }
                 }
@@ -682,6 +764,7 @@ final class Desk: ObservableObject {
                 toast("已停止")
             } catch {
                 if canUseOriginals && adopted && tool == .officeSlim && pages.first?.isPDF==false { reset() }
+                if !adopted { failedImport = error as? ImportRecovery }
                 self.error = error.localizedDescription
             }
         }
@@ -923,6 +1006,7 @@ final class Desk: ObservableObject {
         return try ExportSelection(url, folder: folder, replace: replace)
     }
     func save(_ job: ExportJob, to url: URL, replace: Bool = true) {
+        guard busy == nil else { return }
         result = nil
         let selection: ExportSelection
         do { selection = try exportSelection(job, to: url, replace: replace) }
@@ -964,7 +1048,7 @@ final class Desk: ObservableObject {
                 let sizes=old == new ? "已是较小版本" : "\(format(old)) → \(format(new))"
                 info=count>1 ? "\(count) 份 · "+sizes : sizes
             }
-            let next = job.protectsOutput ? nil : ExportReceipt(output:target,names:names,tool:job.tool)
+            let next = ExportReceipt(output:target,names:names,tool:job.tool,transferOnly:job.protectsOutput)
             return (target, info, next)
         }
         if job.protectsOutput { options.password = ""; options.confirmation = "" }
@@ -973,63 +1057,69 @@ final class Desk: ObservableObject {
         areaOutput = job.areaPageNumber == nil ? nil : job.tool
         partialResult = job.tool == .highlights || job.tool == .extract ||
             (!history.isEmpty && Set(job.pages.map(\.id)) != Set(pages.map(\.id)))
-        receipt = next
+        published = next
         result = file
         remember(file)
     }
     private func remember(_ file: URL) {
         recent = [file] + recent.filter { $0 != file }.prefix(11)
     }
-    func copyText() {
+    func copyText(to board: NSPasteboard = .general, allPages: Bool = false) {
         guard busy == nil, !pages.isEmpty else { return }
+        let before = board.changeCount
         if let file = result, file.pathExtension == "txt", quickResult || areaOutput == .text {
             do {
                 try receipt?.validate()
                 let value = try String(contentsOf:file,encoding:.utf8)
                 try receipt?.validate()
-                copy(value)
+                copy(value, to: board, ifUnchanged: before)
             } catch { self.error = error.localizedDescription }
             return
         }
         guard area == nil else { return }
         busy = "识别文字…"
+        hint = nil
+        let update: @Sendable (Int, Int) -> Void = { [weak self] number, count in
+            Task { @MainActor [weak self] in
+                if count > 1, self?.busy?.hasPrefix("识别文字") == true, self?.canCancel == true {
+                    self?.busy = "识别文字  \(number) / \(count)"
+                }
+            }
+        }
         Task {
             defer { busy = nil }
             do {
-                let task = try job()
+                let sheets = try allPages ? pages : job().pages
+                let force = options.forceOCR
                 let value = try await background {
-                    let snapshot = try InputSnapshot(task.pages)
-                    let text = try TextEngine.text(task.pages, forceOCR: task.options.forceOCR)
+                    let snapshot = try InputSnapshot(sheets)
+                    let text = try TextEngine.text(sheets, forceOCR: force, progress: update)
                     try snapshot.validate()
                     return text
                 }
-                copy(value)
+                copy(value, to: board, ifUnchanged: before)
             } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
         }
     }
-    private func copy(_ value: String) {
+    private func copy(_ value: String, to board: NSPasteboard, ifUnchanged before: Int) {
         guard !value.isEmpty else { error = "未识别到文字。"; return }
-        let board = NSPasteboard.general
+        guard board.changeCount == before else { toast("剪贴板已更新，未覆盖新内容"); return }
         board.clearContents()
-        board.setString(value, forType: .string)
+        guard board.setString(value, forType: .string) else { error = "无法复制文字。"; return }
         toast("已复制 \(value.count) 个字符")
     }
     func pasteFiles() {
-        guard busy == nil else { return }
-        let board = NSPasteboard.general
-        if let items = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !items.isEmpty { receive(items); return }
-        guard let img = NSImage(pasteboard: board), let tiff = img.tiffRepresentation,
-              let bmp = NSBitmapImageRep(data: tiff), let png = bmp.representation(using: .png, properties: [:]) else {
-            toast("请先复制图片或文件"); return
-        }
+        guard busy == nil, canReceive else { return }
         let pasteRoot = quickResult ? Desk.newTemp() : temp
         do {
-            try FileManager.default.createDirectory(at: pasteRoot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let target = ExportJob.available(in: pasteRoot, name: "剪贴板.png")
-            try png.write(to: target, options: .atomic)
-            load([target],direct:automatic && home,pasteRoot:pasteRoot)
-        } catch is CancellationError { toast("已停止") } catch { self.error = error.localizedDescription }
+            let input = try ClipboardInput(.general)
+            if case .files(let files) = input { receive(files); return }
+            let items = try input.materialize(in: pasteRoot)
+            load(items, direct:automatic && home, pasteRoot:pasteRoot)
+        } catch {
+            if quickResult { try? FileManager.default.removeItem(at: pasteRoot) }
+            toast(error.localizedDescription)
+        }
     }
 }
 

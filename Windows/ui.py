@@ -1564,7 +1564,7 @@ class Toolkit(QWidget):
         self.work.ocr.cancelled = False
         self.timer.stop()
         current = self.page
-        preserve_page = self.quick or bool(self.regions)
+        preserve_page = self.quick or bool(self.regions or self.rotations)
         self.page = 0
         self.preview_key = None
         self.product = self.saved = self.draft = None

@@ -49,6 +49,7 @@ def check_workflow(window, root, wait, passed):
     for folder, text in ((left, "Alpha"), (right, "Beta")):
         (folder / "合同.txt").write_text(text, encoding="utf-8")
     files = [left / "合同.txt", right / "合同.txt"]
+    check_board(window, files, wait, passed)
     check_table_review(window, files, out, wait, passed)
     window.start(files, "pdf")
     assert window.cancel.isVisible(), "no way to interrupt batch conversions"
@@ -163,6 +164,66 @@ def check_workflow(window, root, wait, passed):
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
     )
     check_zoom_crop(window, duplicate, wait, passed)
+
+
+def check_board(window, files, wait, passed):
+    from PySide6.QtCore import QEvent, QPointF, QTimer, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QListWidget, QPushButton
+
+    window.start(files, "merge")
+    wait()
+    observed = []
+
+    def drag():
+        dialog = QApplication.activeModalWidget()
+        if not dialog:
+            return
+        try:
+            view = dialog.findChild(QListWidget)
+            buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+            start = view.visualItemRect(view.item(1)).center()
+            end = view.visualItemRect(view.item(0)).center()
+            end.setX(end.x() - 22)
+
+            def order():
+                return [view.item(i).data(Qt.UserRole)[1] for i in range(view.count())]
+
+            for action, pos in (
+                (QEvent.MouseButtonPress, start),
+                (QEvent.MouseMove, end),
+                (QEvent.MouseButtonRelease, end),
+            ):
+                event = QMouseEvent(
+                    action,
+                    QPointF(pos),
+                    QPointF(view.viewport().mapToGlobal(pos)),
+                    Qt.NoButton if action == QEvent.MouseMove else Qt.LeftButton,
+                    Qt.NoButton
+                    if action == QEvent.MouseButtonRelease
+                    else Qt.LeftButton,
+                    Qt.NoModifier,
+                )
+                QApplication.sendEvent(view.viewport(), event)
+            observed.append(order())
+            for key in ("撤销", "重做", "后移", "前移"):
+                if key in buttons:
+                    buttons[key].click()
+                    observed.append(order())
+        finally:
+            dialog.accept()
+
+    QTimer.singleShot(180, drag)
+    window.arrange.click()
+    wait()
+    assert observed == [[1, 0], [0, 1], [1, 0], [0, 1], [1, 0]], observed
+    assert [
+        p.extract_text().strip() for p in PdfReader(window.product.source).pages
+    ] == ["Beta", "Alpha"]
+    window.home()
+    passed(
+        "thumbnail drag, undo, redo and keyboard alternatives reorder the real PDF contents"
+    )
 
 
 def check_catalogue(window, passed):

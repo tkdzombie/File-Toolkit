@@ -1,25 +1,273 @@
-"""A temporary thumbnail board; apply changes only when the dialog is accepted."""
+"""Apply a page plan to a document only when its thumbnail board is accepted."""
 
-from PySide6.QtCore import Qt, QSize, QTimer
-from PySide6.QtGui import QIcon, QPixmap, QImage, QTransform
+from collections import deque
+
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut, QTransform
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QDialog,
+    QFrame,
+    QListView,
     QListWidget,
     QListWidgetItem,
-    QAbstractItemView,
-    QListView,
 )
+
 from engine import page_image, selection
+
+LIMIT = 500
+
+
+class PageBoard(QListWidget):
+    """Keep visual order and export order identical, including duplicate pages."""
+
+    state_changed = Signal()
+
+    def __init__(self, app, ids):
+        super().__init__()
+        self.original = app.product.views[0]
+        self.angles = app.rotations or (0,) * len(ids)
+        self.steps, self.undone = deque(maxlen=50), []
+        self.thumbnails = {}
+        self.setViewMode(QListView.IconMode)
+        # Snap moves icons around a canvas without necessarily moving model rows.
+        self.setMovement(QListView.Static)
+        self.setResizeMode(QListView.Adjust)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setIconSize(QSize(126, 150))
+        self.setGridSize(QSize(151, 190))
+        self.setWrapping(True)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setAccessibleName("整理 PDF 页面")
+        self.marker = QFrame(self.viewport())
+        self.marker.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.marker.setStyleSheet("background:#5356d7; border-radius:2px;")
+        self.marked = self.anchor = None
+        self.marker.hide()
+        self.scroller = QTimer(self)
+        self.scroller.timeout.connect(self.auto_scroll)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.thumbnail)
+        self.verticalScrollBar().valueChanged.connect(self.schedule)
+        self.itemSelectionChanged.connect(self.state_changed.emit)
+        self.restore(
+            [(i, index, self.angles[i]) for i, index in enumerate(ids)], [app.page]
+        )
+
+    def selected(self):
+        return sorted(self.row(item) for item in self.selectedItems())
+
+    def data_rows(self):
+        return [self.item(i).data(Qt.UserRole) for i in range(self.count())]
+
+    def restore(self, rows, selected):
+        self.blockSignals(True)
+        self.clear()
+        for source, index, angle in rows:
+            item = QListWidgetItem(f"原页 {index + 1}")
+            item.setData(Qt.UserRole, (source, index, angle))
+            item.setTextAlignment(Qt.AlignCenter)
+            item.setSizeHint(self.gridSize())
+            if source in self.thumbnails:
+                self.decorate(item)
+            self.addItem(item)
+        if selected:
+            self.setCurrentRow(selected[0])
+            for i in selected:
+                self.item(i).setSelected(True)
+        self.blockSignals(False)
+        self.state_changed.emit()
+        self.schedule()
+
+    def apply_edit(self, rows, selected):
+        before = self.data_rows()
+        if not rows or rows == before or len(rows) > LIMIT:
+            return
+        self.steps.append((before, self.selected()))
+        self.undone.clear()
+        self.restore(rows, selected)
+
+    def undo(self, redo=False):
+        source, target = (
+            (self.undone, self.steps) if redo else (self.steps, self.undone)
+        )
+        if source:
+            target.append((self.data_rows(), self.selected()))
+            self.restore(*source.pop())
+
+    def remove(self):
+        selected = set(self.selected())
+        if selected and len(selected) < self.count():
+            rows = [row for i, row in enumerate(self.data_rows()) if i not in selected]
+            self.apply_edit(rows, [min(min(selected), len(rows) - 1)])
+
+    def duplicate(self):
+        selected = set(self.selected())
+        rows, copies = [], []
+        for i, row in enumerate(self.data_rows()):
+            rows.append(row)
+            if i in selected:
+                copies.append(len(rows))
+                rows.append(row)
+        self.apply_edit(rows, copies)
+
+    def rotate(self):
+        rows = self.data_rows()
+        selected = self.selected()
+        for i in selected:
+            source, index, angle = rows[i]
+            rows[i] = (source, index, (angle + 90) % 360)
+        self.apply_edit(rows, selected)
+
+    def shift(self, delta):
+        selected = self.selected()
+        if (
+            not selected
+            or min(selected) + delta < 0
+            or max(selected) + delta >= self.count()
+        ):
+            return
+        rows = self.data_rows()
+        for i in selected if delta < 0 else reversed(selected):
+            rows[i], rows[i + delta] = rows[i + delta], rows[i]
+        self.apply_edit(rows, [i + delta for i in selected])
+
+    def insert_selection(self, slot):
+        selected = set(self.selected())
+        rows = self.data_rows()
+        moving = [row for i, row in enumerate(rows) if i in selected]
+        rest = [row for i, row in enumerate(rows) if i not in selected]
+        start = slot - sum(i < slot for i in selected)
+        rest[start:start] = moving
+        self.apply_edit(rest, list(range(start, start + len(moving))))
+
+    def mousePressEvent(self, event):
+        self.end_drag()
+        item = self.itemAt(event.position().toPoint())
+        if item and event.button() == Qt.LeftButton and not event.modifiers():
+            self.anchor = event.position().toPoint()
+            if item.isSelected() and len(self.selectedItems()) > 1:
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.anchor is None or not event.buttons() & Qt.LeftButton:
+            return super().mouseMoveEvent(event)
+        self.pointer = event.position().toPoint()
+        if (
+            self.pointer - self.anchor
+        ).manhattanLength() >= QApplication.startDragDistance():
+            self.viewport().setCursor(Qt.ClosedHandCursor)
+            self.mark()
+            if not self.scroller.isActive():
+                self.scroller.start(35)
+        event.accept()
+
+    def mark(self):
+        # Use the nearest cell in the wrapped grid, including the empty last row.
+        target = min(
+            range(self.count()),
+            key=lambda i: (
+                self.visualItemRect(self.item(i)).center() - self.pointer
+            ).manhattanLength(),
+        )
+        rect = self.visualItemRect(self.item(target))
+        after = self.pointer.x() >= rect.center().x()
+        self.marked = target + int(after)
+        x = rect.right() - 2 if after else rect.left() + 1
+        self.marker.setGeometry(x, rect.top() + 4, 3, rect.height() - 8)
+        self.marker.show()
+        self.marker.raise_()
+
+    def auto_scroll(self):
+        y = self.pointer.y()
+        delta = -18 if y < 26 else 18 if y > self.viewport().height() - 26 else 0
+        if delta:
+            bar = self.verticalScrollBar()
+            bar.setValue(bar.value() + delta)
+            self.mark()
+
+    def end_drag(self):
+        self.scroller.stop()
+        self.anchor = self.marked = None
+        self.marker.hide()
+        self.viewport().unsetCursor()
+
+    def mouseReleaseEvent(self, event):
+        slot = self.marked
+        self.end_drag()
+        if slot is None:
+            return super().mouseReleaseEvent(event)
+        if event.button() == Qt.LeftButton and self.viewport().rect().contains(
+            event.position().toPoint()
+        ):
+            self.insert_selection(slot)
+        self.setState(QAbstractItemView.NoState)
+        event.accept()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self.anchor is not None:
+            self.end_drag()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.schedule()
+
+    def schedule(self, *_):
+        if not self.timer.isActive():
+            self.timer.start(12)
+
+    def decorate(self, item):
+        source, _, angle = item.data(Qt.UserRole)
+        change = angle - self.angles[source]
+        pix = self.thumbnails[source]
+        if change:
+            pix = pix.transformed(QTransform().rotate(change), Qt.SmoothTransformation)
+        item.setIcon(QIcon(pix))
+
+    def thumbnail(self):
+        # Visible and adjacent rows first. Do not decode all 500 pages on open.
+        bounds = self.viewport().rect().adjusted(0, -190, 0, 190)
+        for i in range(self.count()):
+            item = self.item(i)
+            if not item.icon().isNull() or not bounds.intersects(
+                self.visualItemRect(item)
+            ):
+                continue
+            source, _, _ = item.data(Qt.UserRole)
+            if source not in self.thumbnails:
+                try:
+                    image = page_image(self.original, source, 220)
+                    pix = QPixmap.fromImage(
+                        QImage(
+                            image.tobytes(),
+                            image.width,
+                            image.height,
+                            image.width * 3,
+                            QImage.Format_RGB888,
+                        )
+                    )
+                except (ValueError, OSError, RuntimeError):
+                    pix = QApplication.windowIcon().pixmap(self.iconSize())
+                self.thumbnails[source] = pix
+            self.decorate(item)
+            return
+        self.timer.stop()
 
 
 def arrange(app):
-    from ui import line, column, button, label
+    from ui import button, column, label, line
 
     product = app.product
     if not product or app.job:
         return
-    if product.count > 500:
-        app.set_status("请先用页码范围选取不超过 500 页。")
+    if product.count > LIMIT:
+        app.set_status(f"请先用页码范围选取不超过 {LIMIT} 页。")
         return
     ids = (
         selection(app.pages.text(), 3000)
@@ -30,96 +278,66 @@ def arrange(app):
         return
     dialog = QDialog(app)
     dialog.setWindowTitle("整理页面")
-    dialog.resize(780, 570)
+    dialog.resize(814, 570)
     layout = column(dialog)
-    view = QListWidget()
-    view.setViewMode(QListView.IconMode)
-    view.setMovement(QListView.Snap)
-    view.setResizeMode(QListView.Adjust)
-    view.setDragDropMode(QAbstractItemView.InternalMove)
-    view.setDefaultDropAction(Qt.MoveAction)
-    view.setSelectionMode(QAbstractItemView.ExtendedSelection)
-    view.setIconSize(QSize(126, 150))
-    view.setGridSize(QSize(151, 190))
-    view.setWrapping(True)
+    view = PageBoard(app, ids)
+    undo = button("撤销", view.undo)
+    redo = button("重做", lambda: view.undo(True))
+    front = button("前移", lambda: view.shift(-1))
+    back = button("后移", lambda: view.shift(1))
+    rotate = button("右转", view.rotate)
+    copy = button("复制", view.duplicate)
+    remove = button("移除", view.remove)
+    status = label("", "small")
+
+    def refresh():
+        selected = view.selected()
+        count = view.count()
+        undo.setEnabled(bool(view.steps))
+        redo.setEnabled(bool(view.undone))
+        front.setEnabled(bool(selected) and min(selected) > 0)
+        back.setEnabled(bool(selected) and max(selected) < count - 1)
+        rotate.setEnabled(bool(selected))
+        copy.setEnabled(bool(selected) and count + len(selected) <= LIMIT)
+        remove.setEnabled(0 < len(selected) < count)
+        status.setText(f"已选 {len(selected)} 页  /  共 {count} 页")
+
+    for command, key in (
+        (undo, "Ctrl+Z"),
+        (redo, "Ctrl+Y"),
+        (front, "Alt+Left"),
+        (back, "Alt+Right"),
+        (remove, "Delete"),
+        (copy, "Ctrl+D"),
+        (rotate, "Ctrl+R"),
+    ):
+        command.setToolTip(key)
+        QShortcut(QKeySequence(key), dialog).activated.connect(command.click)
+    view.state_changed.connect(refresh)
+    refresh()
     layout.addLayout(
-        line(
-            label("拖动排序，按住 Ctrl 多选", "info"),
-            None,
-            label("取消可放弃本次调整", "small"),
-        )
+        line(label("拖动排序，按住 Ctrl 多选", "info"), status, None, undo, redo)
     )
     layout.addWidget(view, 1)
-    for i, index in enumerate(ids):
-        item = QListWidgetItem(f"原页 {index + 1}")
-        item.setData(Qt.UserRole, (i, index, app.rotations[i] if app.rotations else 0))
-        item.setTextAlignment(Qt.AlignCenter)
-        view.addItem(item)
-    view.setCurrentRow(app.page)
-
-    def remove():
-        if len(view.selectedItems()) < view.count():
-            for item in view.selectedItems():
-                view.takeItem(view.row(item))
-
-    def duplicate():
-        for item in sorted(view.selectedItems(), key=view.row, reverse=True):
-            view.insertItem(view.row(item) + 1, item.clone())
-
-    def rotate():
-        for item in view.selectedItems():
-            n, index, angle = item.data(Qt.UserRole)
-            item.setData(Qt.UserRole, (n, index, (angle + 90) % 360))
-            item.setIcon(
-                QIcon(
-                    item.icon()
-                    .pixmap(view.iconSize())
-                    .transformed(QTransform().rotate(90))
-                )
-            )
-
     layout.addLayout(
         line(
-            button("右转", rotate),
-            button("复制", duplicate),
-            button("移除", remove),
+            front,
+            back,
+            rotate,
+            copy,
+            remove,
             None,
             button("取消", dialog.reject),
             button("应用", dialog.accept, "primary"),
         )
     )
-    timer = QTimer(dialog)
-
-    def thumbnail():
-        for i in range(view.count()):
-            item = view.item(i)
-            if item.icon().isNull():
-                n, index, angle = item.data(Qt.UserRole)
-                try:
-                    image = page_image(product.views[0], n, 220)
-                    pix = QPixmap.fromImage(
-                        QImage(
-                            image.tobytes(),
-                            image.width,
-                            image.height,
-                            image.width * 3,
-                            QImage.Format_RGB888,
-                        )
-                    )
-                    change = angle - (app.rotations[n] if app.rotations else 0)
-                    item.setIcon(QIcon(pix.transformed(QTransform().rotate(change))))
-                except Exception:
-                    item.setIcon(app.windowIcon())
-                return
-        timer.stop()
-
-    timer.timeout.connect(thumbnail)
-    timer.start(10)
     accepted = dialog.exec()
-    timer.stop()
-    if accepted and view.count():
-        data = [view.item(i).data(Qt.UserRole) for i in range(view.count())]
+    view.timer.stop()
+    view.end_drag()
+    if accepted and view.steps:
+        data = view.data_rows()
         app.pages.setText(",".join(str(index + 1) for _, index, _ in data))
         app.rotations = tuple(angle for _, _, angle in data)
+        app.page = max(0, view.currentRow())
         app.changed()
     dialog.deleteLater()

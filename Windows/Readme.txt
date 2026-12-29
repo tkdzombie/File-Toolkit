@@ -1,16 +1,21 @@
-File Toolkit 2.0.2   /   Windows x64
+File Toolkit 2.1.0   /   Windows x64
 解压整个文件夹，然后双击 File Toolkit.exe。请保留 _internal 和 Office 文件夹。
-将文件拖入主窗口，或拖到指定工具。预览后选择保存位置，点「确认导出」。
+拖入文件，看过预览后改名、选保存位置，再点「确认导出」。同名文件自动编号。
+多份 Word、Excel 或 PPT 默认分别转 PDF。照片默认合成一份，可在预览中切换。
+Ctrl+V 粘贴截图识字，Ctrl+K 搜工具。首页右键工具可固定到常用。
+Ctrl+G 输入页码，Ctrl+滚轮缩放，Ctrl+0 适应整页。Ctrl+Shift+S 编辑输出名。
 保存后拖入下一批会新开任务。需要合并到上一批时，点「添加」。
-校对结果可在相同原件、页码、区域和识别模式下沿用。结束任务前请先保存或复制。
+转 Excel 或 CSV 时点「校对」，可对照原稿改数字、纠正整行错列。结束前请先保存或复制。
+相同原件、页码、区域和识别模式下可沿用校对。换过原件请先刷新预览。
 快捷盘启用后，在原处按住文件半秒再拖动，或在首页改成仅按 Alt 触发。
 拖入 SVG 默认转 JPG，快捷盘还可选透明 PNG 或 PDF。
-点右下角托盘图标恢复预览，右击可以退出。处理中的文件请等任务完成后再关闭。
+点托盘图标恢复预览，在预览顶部可直接换工具。右击托盘图标可粘贴截图或退出。
+不需要快捷盘时，在首页选择「仅保留托盘」。
 轻量版的 Office 转 PDF 需要安装 64 位 LibreOffice。完整版已内置。
 裁剪只改变 PDF 可见范围。灰度及有损压缩会使页面变为图片。请保留原件。
 
 Project and corresponding build instructions
-https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.0.2/Windows
+https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.1.0/Windows
 
 Third-party notices and license terms are in Notices, _internal and Office (when included).
 Qt for Python and Qt are dynamically linked under LGPLv3. Recipients may replace the

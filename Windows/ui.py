@@ -1654,17 +1654,20 @@ class Toolkit(QWidget):
             self.changed()
 
     def copy_text(self):
-        if self.product and self.product.proof:
-            try:
-                self.product.validate()
-            except SourceChanged as error:
-                self.stale_preview(str(error))
-                self.controls()
-                return
-            QApplication.clipboard().setText("\n\n".join(self.product.proof))
-            self.set_status("已复制")
-            if self.quick:
-                self.card.name.setText("已复制文字")
+        product = self.product
+        if self.job or not product or not product.proof:
+            return
+
+        def validated_text():
+            text = "\n\n".join(product.proof)
+            product.validate()
+            return text
+
+        self.run("copy", validated_text)
+
+    @Slot()
+    def clipboard_updated(self):
+        self.copy_superseded = True
 
     def copy_draft(self):
         if self.corrections:
@@ -1968,6 +1971,10 @@ class Toolkit(QWidget):
 
     def run(self, kind, function):
         self.job = kind
+        if kind == "copy":
+            # Observe only notifications, only while a requested copy is pending.
+            self.copy_superseded = False
+            QApplication.clipboard().dataChanged.connect(self.clipboard_updated)
         if kind == "build":
             self.card.volume.clear()
             self.card.volume.setToolTip("")
@@ -1995,6 +2002,8 @@ class Toolkit(QWidget):
     @Slot(object, object)
     def finished(self, data, error):
         kind, self.job = self.job, None
+        if kind == "copy":
+            QApplication.clipboard().dataChanged.disconnect(self.clipboard_updated)
         if kind == "turn":
             target, self.turn_target = self.turn_target, None
             if not error and target != data[0] and target != self.page:
@@ -2027,11 +2036,20 @@ class Toolkit(QWidget):
                 self.card.describe(message)
             self.status.setToolTip(f"{message}\n{type(error).__name__}")
         elif kind == "copy":
-            mime = QMimeData()
-            mime.setUrls([QUrl.fromLocalFile(str(data))])
-            QApplication.clipboard().setMimeData(mime)
-            self.set_status("已复制  " + data.name)
-            self.card.name.setText("已复制，可直接粘贴")
+            if self.copy_superseded:
+                message = "剪贴板已更新，保留了新内容"
+                self.set_status(message)
+                self.card.describe(message)
+            elif isinstance(data, str):
+                QApplication.clipboard().setText(data)
+                self.set_status("已复制文字")
+                self.card.describe("已复制文字")
+            else:
+                mime = QMimeData()
+                mime.setUrls([QUrl.fromLocalFile(str(data))])
+                QApplication.clipboard().setMimeData(mime)
+                self.set_status("已复制  " + data.name)
+                self.card.describe("已复制，可直接粘贴")
         elif kind == "save":
             if self.preview_key and self.corrected_key == self.preview_key:
                 self.unsaved_proof = False

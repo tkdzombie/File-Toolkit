@@ -12,6 +12,7 @@ def check_workflow(window, root, wait, passed):
     check_catalogue(window, passed)
     check_fast_navigation(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
+    check_copy_race(window, root, wait, passed)
     documents = root / "连续任务"
     documents.mkdir()
     out = documents / "交付"
@@ -189,6 +190,33 @@ def check_workflow(window, root, wait, passed):
     passed(
         "incomplete cloud PDF, inline retry, measured compression size and saved byte count"
     )
+
+
+def check_copy_race(window, root, wait, passed):
+    from PySide6.QtWidgets import QApplication
+
+    source = root / "邮件正文.txt"
+    source.write_text("Shipping line 042", encoding="utf-8")
+    window.start([source], "text", True)
+    wait()
+    assert window.product.proof and window.card.copy.isVisible()
+    window.card.copy.click()
+    # Simulate the notification from a newer copy before the job returns.
+    # Never read the user's clipboard or place test data there.
+    QApplication.clipboard().dataChanged.emit()
+    wait()
+    assert "剪贴板" in window.card.name.text() and window.product.proof
+    assert not window.saved and window.card.copy.isEnabled()
+    window.card.confirm.click()
+    wait()
+    assert window.saved != source and window.saved.is_file()
+    window.card.share.click()
+    QApplication.clipboard().dataChanged.emit()
+    wait()
+    assert "剪贴板" in window.status.text() and window.card.share.isEnabled()
+    assert window.saved.is_file()
+    window.home()
+    passed("a newer clipboard update wins during text and result checks")
 
 
 def check_pending_file(window, root, wait, passed):

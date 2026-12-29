@@ -22,7 +22,7 @@ jobs:
         run: ./Windows/build.ps1 -TestLite
       - name: Run the extracted full edition on Windows Server 2025
         run: |
-          ./Windows/test-package.ps1 -Archive Releases/Windows/File-Toolkit-2.2.0-win-x64.zip -Report reports/full
+          ./Windows/test-package.ps1 -Archive Releases/Windows/File-Toolkit-2.3.0-win-x64.zip -Report reports/full
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -49,8 +49,8 @@ jobs:
       - name: Run the same x64 files on Windows 11 Arm
         run: |
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
-          ./Windows/test-package.ps1 -Archive packages/File-Toolkit-2.2.0-win-x64-lite.zip -Report reports/lite
-          ./Windows/test-package.ps1 -Archive packages/File-Toolkit-2.2.0-win-x64.zip -Report reports/full
+          ./Windows/test-package.ps1 -Archive packages/File-Toolkit-2.3.0-win-x64-lite.zip -Report reports/lite
+          ./Windows/test-package.ps1 -Archive packages/File-Toolkit-2.3.0-win-x64.zip -Report reports/full
       - uses: actions/upload-artifact@v4
         if: always()
         with:

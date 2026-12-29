@@ -1,6 +1,6 @@
-# File Toolkit · Windows 2.0.2
+# File Toolkit · Windows 2.1.0
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/File-Toolkit-2.0.2-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/File-Toolkit-2.0.2-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.0.2/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/File-Toolkit-2.1.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/File-Toolkit-2.1.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.1.0/SHA256SUMS)
 
 **完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
@@ -20,9 +20,10 @@
 
 ## 离线 OCR
 
+- **粘贴截图**　在首页按 Ctrl+V，或右键托盘图标，选「粘贴并识别文字」。只想做成 PDF 时选「粘贴转 PDF」。程序只在执行粘贴时读取剪贴板。
 - **复制文字**　在资源管理器中原地按住文件半秒再拖，指向左上角「OCR」松手。右下角会显示原稿和识别文字，点「复制文字」即可复制全部。点「详细编辑」可框选、校对。
 - **保留校对**　在同一任务中切换可编辑格式时，原件版本、顺序、页码、框选和识别模式都一致才会沿用校对。条件变化时可复制上次校对，或恢复原范围后继续。只保留最近一份校对，结束任务前请先保存。
-- **扫表格**　拖到「转 Excel」，可直接在原图上拖框识别局部。点「校对」，按 Tab 分列，换行分行。选择每页一张表或合并同表头清单。合并单元格和密集小字可能错列，请检查金额和编号。
+- **扫表格**　拖到「转 Excel」或「转 CSV」，框住原稿中的表格，点「校对」逐格修改。缺了空白格时点「补空格」，多了空白格时选中它点「左移」，只影响当前行。可撤销、重做或复制选区。导出前请核对金额和编号。
 - **可搜索 PDF**　默认只识别没有文字的页，给扫描页加隐形文字层。已有文字层错误时选「整页重新识别」，会重绘页面并重建文字层，链接与交互内容可能丢失。校对后导出可编辑文字请使用「提取文字 OCR」等转换工具。
 - **识别照片**　倾斜或有阴影的纸张可以先用「扫描增强」。手写、竖排及低清照片的结果需要人工复核。模型随包提供，首次打开无需下载。
 
@@ -31,15 +32,27 @@
   <img src="../Docs/Windows/ocr-tray.png" width="31%" alt="托盘 OCR">
 </p>
 
+![采购清单中的空白格、数量和单号校对](../Docs/Windows/table.png)
+
 ## 拖放和保存
 
-把文件拖入窗口、具体工具或快捷盘。Ctrl K 搜索，Ctrl O 打开，Ctrl S 导出。快捷盘回圆心松手取消。拖放、翻页和校对时只准备临时结果。点「确认导出」才会保存到原文件夹、桌面、下载或自选位置，重名自动编号。
+把文件拖入窗口、具体工具或快捷盘。回圆心松手取消。托盘预览顶部可切换工具。检查页码、文件名和保存位置，点「确认导出」才会另存，重名自动编号。
+
+**多份文档**　多份 Word、Excel 或 PPT 默认各存一份 PDF，照片默认合成一份。可以在预览里切换。遇到网盘还在下载，可等文件同步完成后点重试。原件在预览后被替换时，请重新加载。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 打开文件、粘贴截图或文件 | Ctrl+O、Ctrl+V |
+| 搜索工具，支持「Word → PDF」「表格识别」 | Ctrl+K |
+| 跳到指定页、前后翻页 | Ctrl+G、Page Up / Page Down |
+| 放大核对、恢复整页 | Ctrl+滚轮、Ctrl+0 |
+| 编辑输出名、确认导出 | Ctrl+Shift+S、Ctrl+S |
 
 **连续处理**　保存后拖入新文件、按 Ctrl O 或使用快捷盘，会独立开始下一批。要继续合并，请点「添加」。尚未保存时，向工作区拖入仍会追加到当前任务。无法写入的目录可直接改选，应用的临时工作目录不能作为保存位置。
 
 默认在原地按住文件约半秒再拖起。直接拖走、拖到文件夹上停留、按住 Ctrl 复制时都不会弹盘。首页「快捷盘」可改为「仅按 Alt 拖动」或关闭。
 
-快捷盘开启时，关掉窗口后程序可以留在托盘。单击图标恢复任务，右键退出。快捷盘在空闲时接收本地文件，不接收文件夹。
+选「仅保留托盘」可以停用快捷盘手势。单击托盘图标恢复任务，右键可粘贴或退出。快捷盘在空闲时接收本地文件，不接收文件夹。
 
 <p align="center">
   <img src="../Docs/Windows/wheel.png" alt="资源管理器快捷盘" width="300">
@@ -86,18 +99,18 @@ python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
 .\Windows\build.ps1 -TestLite
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.0.2-win-x64.zip -Report .build\full-check
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.1.0-win-x64.zip -Report .build\full-check
 ~~~
 
 ## Windows 实测记录
 
-[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820)
+[查看发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792)
 
 | GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820/job/162526912580) | 87 项通过 | 88 项通过 |
-| [Windows 11 Enterprise Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52531809820/job/162530617069) | 87 项通过 | 88 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792/job/162565062597) | 107 项通过 | 109 项通过 |
+| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52542915792/job/162569807551) | 107 项通过 | 109 项通过 |
 
-两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。样张和文档为合成数据。检查识别结果、可搜索层与原页像素、混合扫描页、表格分列、校对、取消、遮盖、格式转换、重名保护和失败重试。截图来自 Windows 程序。
+两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。逐项对照两个环境的结果，检查托盘改名、批量输出顺序、错列修正、OCR、可搜索层、缩放裁剪、未保存提示和小屏布局。示例均为合成数据。表格校对截图由同一套 Qt 界面离屏渲染，其余截图来自 Windows Server 2025 测试。
 
 自动化测试使用 Qt 拖放事件和预设的文件夹选择结果。尚未在实体 Windows 电脑上手动验证资源管理器长按、跨屏拖拽、系统文件夹选择框和安全提示。未在 Windows 10 上验证。

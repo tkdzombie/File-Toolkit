@@ -39,7 +39,7 @@ struct AssemblyEditor:View {
         }
         .task(id:desk.assemblyRequest) { await desk.prepareAssembly() }
         .sheet(item:$desk.assemblyProof) { proof in
-            AssemblyViewer(proof:proof).id(proof.id)
+            AssemblyViewer(previews:desk.previews,proof:proof).id(proof.id)
         }
     }
 
@@ -150,6 +150,7 @@ struct AssemblyEditor:View {
 }
 
 private struct AssemblyViewer:View {
+    let previews:PreviewSession
     @Environment(\.dismiss) private var dismiss
     let proof:AssemblyProof
     @LocalState private var index=0
@@ -166,7 +167,7 @@ private struct AssemblyViewer:View {
                 let page=proof.pages[index]
                 let w=max(120,geo.size.width-28),h=max(120,geo.size.height-28)
                 ScrollView([.horizontal,.vertical]) {
-                    PreviewImage(request:RenderRequest(pages:[page],pixels:zoom ? 2880:1560)) { image in
+                    PreviewImage(session: previews, request:RenderRequest(pages:[page],pixels:zoom ? 2880:1560)) { image in
                         Image(nsImage:image).resizable().scaledToFit()
                             .shadow(color:.black.opacity(0.15),radius:3,y:2)
                     }.frame(width:zoom ? w*1.8:w,height:zoom ? h*1.8:h)

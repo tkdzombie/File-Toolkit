@@ -110,7 +110,7 @@ struct DeliveryEditor:View {
             request.delivery = DeliveryRendering(quality:.original,imageOnly:false,visibleOnly:request.delivery?.visibleOnly == true)
         }
         return VStack(spacing:2) {
-            PreviewImage(request:request) { image in
+            PreviewImage(session: desk.previews, request:request) { image in
                 GeometryReader { geometry in
                     let size = geometry.size
                     let scale = min((size.width-40)/image.size.width,(size.height-40)/image.size.height)

@@ -110,7 +110,7 @@ struct ProofEditor: View {
             HStack(spacing: 0) {
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
-                        PreviewImage(request: RenderRequest(pages:[proof.page],pixels:2200)) { image in
+                        PreviewImage(session: desk.previews, request: RenderRequest(pages:[proof.page],pixels:2200)) { image in
                             Image(nsImage: image).resizable().scaledToFit()
                                 .shadow(color: .black.opacity(0.07), radius: 7, y: 3)
                         }.padding(14).frame(width: geo.size.width * zoom, height: geo.size.height * zoom)

@@ -462,7 +462,9 @@ final class Desk: ObservableObject {
     private static func newTemp() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("FileToolkit-session-" + UUID().uuidString, isDirectory: true)
     }
+    private(set) var previews = PreviewSession()
     func cleanup(deferRemoval: Bool = false) {
+        previews = PreviewSession()
         compressed = nil
         clearMedia()
         assemblyProof = nil

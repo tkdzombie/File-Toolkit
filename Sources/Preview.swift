@@ -31,6 +31,13 @@ struct RenderRequest: Equatable {
     }
     func render() throws -> NSImage {
         try Task.checkCancellation()
+        let inputs = try InputSnapshot(pages)
+        let image = try renderPages()
+        try Task.checkCancellation()
+        try inputs.validate()
+        return image
+    }
+    private func renderPages() throws -> NSImage {
         guard let first = pages.first else { throw DeskError("请检查导出页码。") }
         if let delivery { return try delivery.render(self) }
         if let scan { return try ScanEngine.preview(first, options: scan, pixels: pixels) }
@@ -65,15 +72,74 @@ struct RenderRequest: Equatable {
     }
 }
 
-// Separate queues keep the page rail responsive while building a composite preview.
+// Each document owns the two queues. Scrolling the page rail should not
+// wait for a full-size page, and closing the document releases both.
+final class PreviewSession: Sendable {
+    private let pages = Renderer(megabytes: 56, count: 8)
+    private let thumbnails = Renderer(megabytes: 12, count: 96)
+
+    func frame(_ request: RenderRequest) async throws -> (NSImage,String?) {
+        let worker = request.pixels <= 256 ? thumbnails : pages
+        return try await worker.image(request)
+    }
+}
+
 private actor Renderer {
-    static let previews = Renderer()
-    static let thumbnails = Renderer()
-    func image(_ job: RenderRequest) throws -> (NSImage,String?) {
+    private final class Frame {
+        let request: RenderRequest
+        let image: NSImage
+        init(_ request: RenderRequest, _ image: NSImage) {
+            self.request = request
+            self.image = image
+        }
+    }
+    private let recent = NSCache<NSUUID, Frame>()
+
+    init(megabytes: Int, count: Int) {
+        recent.totalCostLimit = megabytes * 1024 * 1024
+        recent.countLimit = count
+    }
+
+    func image(_ job: RenderRequest) async throws -> (NSImage,String?) {
+        try Task.checkCancellation()
+        let adjustable = job.delivery != nil || job.photo != nil || job.scan != nil ||
+            job.layout != nil || job.visual != nil || job.cards != nil || job.join != .separate || job.mark != nil
+        // Keep only ordinary, revision-bound pages. Never reuse a stamped
+        // or assembled proof, or hold on to the source of a signature.
+        let page = job.pages.first
+        let key: NSUUID? = !adjustable && job.cutout == nil && job.pages.count == 1 &&
+            page?.revision != nil && page?.notes.isEmpty == true ? page?.id as NSUUID? : nil
+        if let key, let frame = recent.object(forKey: key), frame.request == job {
+            _ = try InputSnapshot(job.pages)
+            try Task.checkCancellation()
+            return (frame.image, nil)
+        }
+        if job.cutout == nil {
+            if job.pixels <= 256 { try await Task.sleep(for: .milliseconds(48)) }
+            else if adjustable { try await Task.sleep(for: .milliseconds(job.photo != nil ? 265 : 155)) }
+            else if page?.isPicture == true { try await Task.sleep(for: .milliseconds(22)) }
+        }
+        let result = try render(job)
+        try Task.checkCancellation()
+        if let key {
+            let cost = Int(result.0.size.width * result.0.size.height) * 4
+            if cost <= recent.totalCostLimit / 2 {
+                recent.setObject(Frame(job, result.0), forKey: key, cost: cost)
+            }
+        }
+        return result
+    }
+
+    private func render(_ job: RenderRequest) throws -> (NSImage,String?) {
         try autoreleasepool {
+            try Task.checkCancellation()
             if let options = job.photo, let page = job.pages.first {
+                let inputs = try InputSnapshot([page])
                 let encoded = try PhotoEngine.encode(page, options:options)
-                return (try encoded.preview(), encoded.detail)
+                try Task.checkCancellation()
+                let image = try encoded.preview()
+                try inputs.validate()
+                return (image, encoded.detail)
             }
             return (try job.render(),nil)
         }
@@ -81,6 +147,7 @@ private actor Renderer {
 }
 
 struct PreviewImage<Content: View>: View {
+    let session: PreviewSession
     let request: RenderRequest
     @ViewBuilder var content: (NSImage) -> Content
     @LocalState private var loaded: NSImage?
@@ -110,11 +177,7 @@ struct PreviewImage<Content: View>: View {
                 lastCutout?.crop != request.pages.first?.crop { loaded = nil }
             failure = nil
             do {
-                let worker = small ? Renderer.thumbnails : Renderer.previews
-                if request.cutout == nil && (request.delivery != nil || request.photo != nil || request.scan != nil || request.layout != nil || request.visual != nil || request.cards != nil || request.join != .separate || request.mark != nil || small || request.pages.first?.isPicture == true) {
-                    try await Task.sleep(for: .milliseconds(request.photo != nil ? 265 : (small ? 85 : 155)))
-                }
-                let result = try await worker.image(request)
+                let result = try await session.frame(request)
                 try Task.checkCancellation()
                 loaded = result.0
                 info = result.1
@@ -204,7 +267,7 @@ struct PreviewArea: View {
                 ContentUnavailableView("选择两个版本",systemImage:tool.symbol,
                                        description:Text("拖入另一份文件，或选两页"))
             } else {
-            PreviewImage(request: proof?.request ?? Self.request(for: page, tool: tool, desk: desk)) { image in
+            PreviewImage(session: desk.previews, request: proof?.request ?? Self.request(for: page, tool: tool, desk: desk)) { image in
                 if tool == .crop || desk.area != nil {
                     GeometryReader { area in
                         let fit = max(0,min((area.size.width-44)/image.size.width,(area.size.height-44)/image.size.height))
@@ -320,7 +383,7 @@ struct PageRail: View {
         let file = desk.original(item)
         let preview = desk.tool == .crop ? item.fullPage : item
         return HStack(spacing: 10) {
-            PreviewImage(request: RenderRequest(pages: [preview], pixels: 150)) { image in
+            PreviewImage(session: desk.previews, request: RenderRequest(pages: [preview], pixels: 150)) { image in
                 Image(nsImage: image).resizable().scaledToFit().shadow(color: .black.opacity(0.16), radius: 2, y: 1)
             }.frame(width: 43, height: 57)
                 .overlay(alignment: .topLeading) {

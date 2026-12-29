@@ -244,7 +244,7 @@ private struct WheelTextPage: View {
             }
             Group {
                 if original {
-                    PreviewImage(request: page.request) { image in
+                    PreviewImage(session: work.previews, request: page.request) { image in
                         Image(nsImage: image).resizable().scaledToFit()
                     }
                 } else if let text {
@@ -372,7 +372,7 @@ struct WheelCard: View {
                         WheelTextPage(work: work, preview: preview, page: page).id(sheet.id)
                     } else if let page = preview.page {
                         VStack(spacing: 2) {
-                            PreviewImage(request: page.request) { image in
+                            PreviewImage(session: work.previews, request: page.request) { image in
                                 Image(nsImage: image).resizable().scaledToFit()
                                     .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
                             }.frame(maxWidth: .infinity, maxHeight: .infinity).padding([.horizontal, .top], 12)

@@ -38,8 +38,33 @@ enum NavigationTests {
         desk.busy = "blocked"
         try expect(!desk.jumpTo("9") && desk.index==0,"任务期间不能跳转")
         desk.busy = nil
+        let first = RenderRequest(pages:[desk.pages[0]], pixels:900)
+        _ = try first.render()
+        let replacement = try f.pdf("新版本.pdf", pages:2)
+        try Data(contentsOf:replacement).write(to:file, options:.atomic)
+        let stale = try? first.render()
+        try expect(stale == nil, "预览中的文档被替换后，不能混用新旧版本的页面")
         desk.reset()
         try expect(!desk.jumpTo("1"),"首页禁用跳转")
         print("OK  jump and zoom, full-width digits, sheet navigation, overview and range preservation")
+        let a = try PictureTests.sample(f("凭证.png")).source
+        let b = try PictureTests.sample(f("附件.png")).source
+        desk.load([a,b], as:.photo)
+        try await BatchTests.wait(desk)
+        try expect(desk.pages.count == 2, "两张凭证都可预览")
+        let frames = desk.pages.map { RenderRequest(pages:[$0], pixels:900) }
+        for request in frames { _ = try await desk.previews.frame(request) }
+        let started = ContinuousClock.now
+        for i in 0..<8 { _ = try await desk.previews.frame(frames[i % 2]) }
+        let elapsed = started.duration(to: .now)
+        print("Repeated preview of two pictures, eight turns:", elapsed)
+        try expect(elapsed < .milliseconds(450), "反复查看最近两张凭证不应每次都等待参数防抖")
+        var rotated = desk.pages[0]
+        rotated.turns = 1
+        let portrait = try await desk.previews.frame(RenderRequest(pages:[rotated], pixels:900)).0
+        try expect(portrait.size.height > portrait.size.width, "旋转后显示新的画面")
+        try Data(contentsOf:a).write(to:b, options:.atomic)
+        let outdated = try? await desk.previews.frame(frames[1])
+        try expect(outdated == nil, "原件被替换时不能显示之前的画面")
     }
 }

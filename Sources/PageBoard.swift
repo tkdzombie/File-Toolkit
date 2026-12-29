@@ -106,7 +106,7 @@ struct PageBoard:View {
         let label = item.sourceLabel(file)
         let tint = active || checked ? Color.linkInk : .dim
         return VStack(spacing:7) {
-            PreviewImage(request:RenderRequest(pages:[item],pixels:256)) { image in
+            PreviewImage(session: desk.previews, request:RenderRequest(pages:[item],pixels:256)) { image in
                 Image(nsImage:image).resizable().scaledToFit()
                     .shadow(color:.black.opacity(0.16),radius:2,y:1)
             }.frame(maxWidth:.infinity).frame(height:compact ? 95 : 140)

@@ -1307,6 +1307,16 @@ class Toolkit(QWidget):
     def proofread(self):
         if not self.product or not self.product.proof:
             return
+        if self.tools.currentData() in {"xlsx", "csv"} and self.preview_key:
+            from table_review import review_table
+
+            corrected = review_table(self)
+            if corrected is not None:
+                if corrected != self.product.proof:
+                    self.corrections = corrected
+                    self.corrected_key = self.preview_key
+                    self.changed()
+                return
         dialog = QDialog(self)
         dialog.setWindowTitle("校对识别结果")
         dialog.resize(680, 540)

@@ -47,6 +47,7 @@ def check_workflow(window, root, wait, passed):
     for folder, text in ((left, "Alpha"), (right, "Beta")):
         (folder / "合同.txt").write_text(text, encoding="utf-8")
     files = [left / "合同.txt", right / "合同.txt"]
+    check_table_review(window, files, out, wait, passed)
     window.start(files, "pdf")
     assert window.cancel.isVisible(), "no way to interrupt batch conversions"
     window.directory = out
@@ -117,4 +118,89 @@ def check_workflow(window, root, wait, passed):
     window.home()
     passed(
         "tray to editor rename, path rejection, no duplicate extension and no overwrite"
+    )
+
+
+def check_table_review(window, files, out, wait, passed):
+    from openpyxl import load_workbook
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QComboBox, QTableView
+
+    window.start(files, "xlsx")
+    wait()
+    observed = []
+
+    def adjust_table():
+        panel = QApplication.activeModalWidget()
+        if not panel:
+            return
+        table = panel.findChild(QTableView)
+        if table is None:
+            panel.reject()
+            return
+        try:
+            pick = panel.findChild(QComboBox)
+            model = table.model()
+            observed.append(model.data(model.index(0, 0)))
+            model.setData(model.index(0, 0), "项目  A")
+            pick.setCurrentIndex(1)
+            observed.append(table.model().data(table.model().index(0, 0)))
+            table.model().setData(table.model().index(0, 0), "000482")
+            pick.setCurrentIndex(0)
+            observed.append(table.model().data(table.model().index(0, 0)))
+        finally:
+            panel.accept()
+
+    QTimer.singleShot(200, adjust_table)
+    window.review.click()
+    wait()
+    assert observed == ["Alpha", "Beta", "项目  A"], observed
+    window.directory = out
+    window.confirm_button.click()
+    wait()
+    book = load_workbook(window.saved)
+    assert len(book.worksheets) == 2
+    assert book.worksheets[0]["A1"].value == "项目  A"
+    assert book.worksheets[1]["A1"].value == "000482"
+    book.close()
+    window.home()
+    passed(
+        "editable grid retains page corrections, interior spaces and leading zeros in Excel"
+    )
+    from PySide6.QtWidgets import QPushButton
+    from office_checks import _table
+
+    window.start([_table(out)], "xlsx")
+    wait()
+    values = []
+
+    def adjust_column():
+        panel = QApplication.activeModalWidget()
+        grid = panel.findChild(QTableView)
+        keys = {b.text(): b for b in panel.findChildren(QPushButton)}
+        try:
+            model = grid.model()
+            grid.setCurrentIndex(model.index(1, 1))
+            for key in ("左移", "撤销", "左移", "补空格"):
+                if key not in keys:
+                    break
+                keys[key].click()
+                values.append(model.data(model.index(1, 1)))
+            model.setData(model.index(1, 0), "=1+2")
+        finally:
+            panel.accept()
+
+    QTimer.singleShot(150, adjust_column)
+    window.review.click()
+    wait()
+    assert values == ["100", "", "100", ""], values
+    sheet = load_workbook(window.product.source).active
+    assert (
+        sheet["A2"].data_type == "s"
+        and sheet["B2"].value is None
+        and sheet["C2"].value == "100"
+    )
+    window.home()
+    passed(
+        "fix a shifted amount in one row and undo without turning corrected text into formulas"
     )

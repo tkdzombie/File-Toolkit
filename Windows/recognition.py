@@ -174,8 +174,12 @@ def write_csv(path, data):
         csv.writer(stream).writerows([safe_cell(v) for v in row] for row in data)
 
 
-def cell_rows(text):
-    return [re.split(r"\t| {2,}", s) for s in text.splitlines() if s.strip()]
+def cell_rows(text, corrected=False):
+    return [
+        s.split("\t") if corrected or "\t" in s else re.split(r" {2,}", s)
+        for s in text.splitlines()
+        if s.strip() or (corrected and "\t" in s)
+    ]
 
 
 def add_rows(sheet, data, numeric=False):
@@ -204,7 +208,7 @@ def add_rows(sheet, data, numeric=False):
     sheet.auto_filter.ref = sheet.dimensions
 
 
-def export_text(folder, ext, pages, variant=0, pdf=None):
+def export_text(folder, ext, pages, variant=0, pdf=None, corrected=False):
     from io import BytesIO
 
     path = folder / ("output." + ext)
@@ -212,7 +216,7 @@ def export_text(folder, ext, pages, variant=0, pdf=None):
     if ext == "txt":
         path.write_text(text, encoding="utf-8-sig")
     elif ext == "csv":
-        write_csv(path, cell_rows(text))
+        write_csv(path, cell_rows(text, corrected))
     elif ext == "xlsx":
         from openpyxl import Workbook
 
@@ -220,7 +224,7 @@ def export_text(folder, ext, pages, variant=0, pdf=None):
         book.remove(book.active)
         first = None
         for n, body in enumerate(pages):
-            cells = cell_rows(body)
+            cells = cell_rows(body, corrected)
             if not variant or not n:
                 sheet = book.create_sheet("汇总" if variant else f"第 {n + 1} 页")
             if variant and first and cells and cells[0] == first:
@@ -454,7 +458,7 @@ def convert(pdf, opt, folder, name, cache):
         writer.write(str(out))
         return Product(out, name + ".pdf", (out,), len(pages), tuple(pages))
     ext = "txt" if kind == "text" else kind
-    out = export_text(folder, ext, pages, variant, pdf)
+    out = export_text(folder, ext, pages, variant, pdf, corrected=bool(opt.proof))
     return Product(
         out, name + "." + ext, (pdf,), len(pages), () if pictorial else tuple(pages)
     )

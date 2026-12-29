@@ -583,7 +583,7 @@ soft=Image.open(images[4]).convert("RGBA")
 solid=Image.open(images[5]).convert("RGB")
 assert soft.size==solid.size==(3,2) and soft.getpixel((0,0))[3]==0
 assert soft.getpixel((1,0))==(255,0,0,128) and soft.getpixel((0,1))==(0,0,255,255)
-assert set(solid.getdata())=={(0,255,0)}
+assert solid.getextrema()==((0,0),(255,255),(0,0))
 print("PASS  mixed image gallery, original Office bytes, nested PDF images with soft mask, source order")
 
 distinct=list(dict.fromkeys(originals))

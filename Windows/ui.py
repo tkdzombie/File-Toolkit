@@ -27,9 +27,7 @@ from features import BOX, DIRECT, FIELDS, GROUPS, NOTES, TEXT, VARIANTS
 from feedback import failure_message, size_summary
 from PySide6.QtCore import (
     QMimeData,
-    QObject,
     QRect,
-    QRunnable,
     QSettings,
     QSize,
     QStandardPaths,
@@ -76,6 +74,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from quickwheel import Wheel, auto_tool, dropped
+from rendering import Job, pixmap_for
 
 EDITABLE = TEXT - {"searchable"}
 
@@ -219,25 +218,6 @@ class Tile(QPushButton):
     def dropEvent(self, event):
         tint(self, False)
         self.app.receive_drop(event, self.tool)
-
-
-class JobSignal(QObject):
-    done = Signal(object, object)
-
-
-class Job(QRunnable):
-    def __init__(self, fn):
-        super().__init__()
-        self.fn = fn
-        self.signals = JobSignal()
-
-    def run(self):
-        try:
-            data = self.fn()
-        except Exception as exc:  # noqa: BLE001 - send all worker errors to the UI
-            self.signals.done.emit(None, exc.with_traceback(None))
-        else:
-            self.signals.done.emit(data, None)
 
 
 class CanvasLabel(QLabel):
@@ -1885,23 +1865,10 @@ class Toolkit(QWidget):
         self.status.setText(text)
 
     def draw(self, image, message=""):
-        pixmap = None
+        pixmap = pixmap_for(image)
         if image is None:
             # A new build owns a new set of renders, even with identical page numbers.
             self.recent_pages.clear()
-        elif isinstance(image, QPixmap):
-            pixmap = image
-        else:
-            data = image.tobytes()
-            pixmap = QPixmap.fromImage(
-                QImage(
-                    data,
-                    image.width,
-                    image.height,
-                    image.width * 3,
-                    QImage.Format_RGB888,
-                )
-            )
         if pixmap:
             # Reuse the exact raster shown on screen. Limit history both by
             # count and by decoded pixels so zoom never adds another large copy.
@@ -2365,7 +2332,12 @@ class Toolkit(QWidget):
         self.inputs.clear()
         self.product = self.saved = None
         if self.work:
-            self.work.close()
+            # A dismissed dialog can still be decoding a page. On Windows a
+            # file open in PDFium prevents deletion of the temporary folder.
+            if self.pool.activeThreadCount():
+                self.pool.start(self.work.close)
+            else:
+                self.work.close()
             self.work = None
         if self.quick and not self.tray.isSystemTrayAvailable():
             self.show()

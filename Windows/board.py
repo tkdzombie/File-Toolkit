@@ -1,10 +1,11 @@
 """Apply a page plan to a document only when its thumbnail board is accepted."""
 
 from collections import deque
+from functools import partial
 
 from engine import page_image, selection
 from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QImage, QKeySequence, QPixmap, QShortcut, QTransform
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
 )
+from rendering import PageLoader
 
 LIMIT = 500
 
@@ -29,6 +31,10 @@ class PageBoard(QListWidget):
         self.angles = app.rotations or (0,) * len(ids)
         self.steps, self.undone = deque(maxlen=50), []
         self.thumbnails = {}
+        self.loader = PageLoader(
+            self, app.pool, partial(page_image, self.original, edge=220)
+        )
+        self.loader.ready.connect(self.loaded)
         self.setViewMode(QListView.IconMode)
         # Snap moves icons around a canvas without necessarily moving model rows.
         self.setMovement(QListView.Static)
@@ -47,6 +53,7 @@ class PageBoard(QListWidget):
         self.scroller = QTimer(self)
         self.scroller.timeout.connect(self.auto_scroll)
         self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.thumbnail)
         self.verticalScrollBar().valueChanged.connect(self.schedule)
         self.itemSelectionChanged.connect(self.state_changed.emit)
@@ -221,7 +228,7 @@ class PageBoard(QListWidget):
         self.schedule()
 
     def schedule(self, *_):
-        if not self.timer.isActive():
+        if self.loader.running is None and not self.timer.isActive():
             self.timer.start(12)
 
     def decorate(self, item):
@@ -234,6 +241,7 @@ class PageBoard(QListWidget):
 
     def thumbnail(self):
         # Visible and adjacent rows first. Do not decode all 500 pages on open.
+        self.timer.stop()
         bounds = self.viewport().rect().adjusted(0, -190, 0, 190)
         for i in range(self.count()):
             item = self.item(i)
@@ -243,23 +251,19 @@ class PageBoard(QListWidget):
                 continue
             source, _, _ = item.data(Qt.UserRole)
             if source not in self.thumbnails:
-                try:
-                    image = page_image(self.original, source, 220)
-                    pix = QPixmap.fromImage(
-                        QImage(
-                            image.tobytes(),
-                            image.width,
-                            image.height,
-                            image.width * 3,
-                            QImage.Format_RGB888,
-                        )
-                    )
-                except (ValueError, OSError, RuntimeError):
-                    pix = QApplication.windowIcon().pixmap(self.iconSize())
-                self.thumbnails[source] = pix
+                self.loader.request(source)
+                return
             self.decorate(item)
+
+    def loaded(self, source, pix):
+        if not self.isVisible():
             return
-        self.timer.stop()
+        if not pix or pix.isNull():
+            pix = QApplication.windowIcon().pixmap(self.iconSize())
+        self.thumbnails[source] = pix
+        # Rows may have moved, disappeared or been duplicated and rotated.
+        # Resolve their current source IDs, never a captured list item.
+        self.thumbnail()
 
 
 def arrange(app):
@@ -334,6 +338,7 @@ def arrange(app):
         )
     )
     accepted = dialog.exec()
+    view.loader.request(None)
     view.timer.stop()
     view.end_drag()
     if accepted and view.steps:

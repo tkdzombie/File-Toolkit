@@ -11,6 +11,7 @@ from quickwheel import auto_tool
 def check_workflow(window, root, wait, passed):
     check_catalogue(window, passed)
     check_fast_navigation(window, root, wait, passed)
+    check_board_loading(window, root, wait, passed)
     check_pending_file(window, root, wait, passed)
     check_copy_race(window, root, wait, passed)
     check_recent_destinations(window, root, wait, passed)
@@ -397,6 +398,56 @@ def check_finder(window, wait, passed):
     passed(
         "find another tool in the editor without losing page position or a custom export name"
     )
+
+
+def check_board_loading(window, root, wait, passed):
+    from threading import Event
+    from time import monotonic, sleep
+
+    from board import PageBoard
+    from PySide6.QtWidgets import QApplication
+    from reportlab.pdfgen.canvas import Canvas
+
+    doc = root / "整理预览.pdf"
+    pdf = Canvas(str(doc), pagesize=(320, 500))
+    for color in ("red", "blue"):
+        pdf.setFillColor(color)
+        pdf.rect(0, 0, 320, 500, fill=1)
+        pdf.showPage()
+    pdf.save()
+    window.start([doc], "merge")
+    wait()
+    view = PageBoard(window, [0, 1])
+    view.resize(550, 340)
+    view.show()
+    gate = Event()
+    # Hold the single PDF worker. The dialog must remain editable with no
+    # PDFium decoding on the UI thread while it is occupied.
+    window.pool.start(lambda: gate.wait(5))
+    try:
+        QApplication.processEvents()
+        view.thumbnail()
+        view.duplicate()
+        view.rotate()
+        assert view.count() == 3 and view.item(0).icon().isNull(), (
+            "decoded a PDF on the GUI thread while the document worker was busy"
+        )
+    finally:
+        gate.set()
+    limit = monotonic() + 10
+    while any(view.item(i).icon().isNull() for i in range(3)):
+        QApplication.processEvents()
+        sleep(0.01)
+        assert monotonic() < limit, "missing thumbnail after moving a page"
+    frames = [view.item(i).icon().pixmap(120, 120) for i in range(3)]
+    assert frames[0].height() > frames[0].width()
+    assert frames[1].height() < frames[1].width()
+    assert frames[1].toImage().pixelColor(20, 20).red() > 220
+    assert frames[2].toImage().pixelColor(20, 20).blue() > 220
+    view.close()
+    view.deleteLater()
+    window.home()
+    passed("PDF board remains editable during decoding and rotates a pending duplicate")
 
 
 def check_board(window, files, wait, passed):

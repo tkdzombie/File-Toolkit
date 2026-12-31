@@ -12,6 +12,7 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
+import word_pdf
 from features import DIRECT, MORE, TEXT
 from PIL import Image, ImageOps, ImageSequence
 
@@ -336,7 +337,10 @@ class RecognitionCache(dict):
 
 
 class Workspace:
-    def __init__(self):
+    def __init__(self, word_engine=None):
+        self.word_engine = word_engine or (
+            word_pdf.WORD if word_pdf.installed() else word_pdf.LIBRE
+        )
         self.temp = tempfile.TemporaryDirectory(
             prefix="FileToolkit-", ignore_cleanup_errors=True
         )
@@ -397,10 +401,25 @@ class Workspace:
                 start = total - len(pending) + 1
                 self.file_progress(start, start + len(group) - 1, total)
             out = Path(tempfile.mkdtemp(dir=self.root))
-            products = convert_office([r.path for r in group], out, "pdf")
-            for rev, pdf in zip(group, products, strict=True):
+            native = [
+                r
+                for r in group
+                if self.word_engine == word_pdf.WORD
+                and r.path.suffix.lower() in word_pdf.EXTENSIONS
+            ]
+            other = [r for r in group if r not in native]
+            outputs = {}
+            if native:
+                products = word_pdf.convert([r.path for r in native], out / "word")
+                outputs.update(zip(native, products, strict=True))
+            self.checkpoint()
+            if other:
+                products = convert_office([r.path for r in other], out, "pdf")
+                outputs.update(zip(other, products, strict=True))
+            self.checkpoint()
+            for rev in group:
                 rev.validate()
-                self.cache[rev] = pdf
+            self.cache.update(outputs)
             pending = remaining
 
     def input_pdf(self, file):
@@ -409,6 +428,9 @@ class Workspace:
         if ext == "pdf":
             return file
         key = Revision.read(file)
+        if ext in OFFICE and key not in self.cache:
+            self.prepare_office([file])
+            key.validate()
         if key in self.cache:
             return self.cache[key]
         dest = Path(tempfile.mkdtemp(dir=self.root))
@@ -420,8 +442,6 @@ class Workspace:
             from vector_svg import svg_pdf
 
             result = svg_pdf(file, dest / "vector.pdf")
-        elif ext in OFFICE:
-            result = office_pdf(file, dest)
         else:
             result = dest / "photo.pdf"
             if ext in {"heic", "heif"}:
@@ -560,6 +580,19 @@ class Workspace:
         name = stem + "-" + TOOLS[tool]
         if tool not in DIRECT | {"images"} and len(files) > 1:
             self.prepare_office(files)
+        if (
+            tool == "pdf"
+            and len(files) == 1
+            and not options.pages
+            and not options.rotations
+            and files[0].suffix.lower() in word_pdf.EXTENSIONS
+        ):
+            pdf = self.input_pdf(files[0])
+            with pdf.open("rb") as stream:
+                count = len(PdfReader(stream).pages)
+            if not 1 <= count <= 3000:
+                raise ValueError("请选择 1 至 3000 页。")
+            return Product(pdf, files[0].stem[:110] + ".pdf", (pdf,), count)
         if tool in {"png", "jpg"}:
             return self._export_images(files, options, folder, name)
         if tool in DIRECT or (

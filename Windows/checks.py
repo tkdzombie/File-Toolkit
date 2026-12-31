@@ -456,9 +456,13 @@ def test(app, root, log, output):
     assert window.product and window.confirm_button.isEnabled()
     window.home()
     passed("redaction cannot export before selecting a region")
-    if office_path():
+    from word_checks import run_word_checks
+
+    run_word_checks(root, passed)
+    if office_path() or window.word_engine == "Microsoft Word":
         drop(window.tiles["pdf"], [doc], QPoint(20, 20))
         assert window.product and window.product.count == 2, window.status.toolTip()
+        assert window.word_engine in window.status.text(), window.status.text()
         assert not doc.with_suffix(".pdf").exists()
         window.confirm_button.click()
         wait()
@@ -476,6 +480,7 @@ def test(app, root, log, output):
         window.start([doc, sample, doc], "pdf", True)
         wait()
         assert window.product and window.product.count == 6, window.status.toolTip()
+        assert window.word_engine in window.card.name.toolTip()
         assert window.product.source.is_dir()
         window.card.preview.forward.click()
         wait()

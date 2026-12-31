@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
+import word_pdf
 from artwork import DocumentStack, Picker, symbol
 from board import arrange
 from catalog import pinned_tools, search_tools
@@ -39,6 +40,7 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import (
+    QActionGroup,
     QDesktopServices,
     QFont,
     QIcon,
@@ -878,6 +880,30 @@ class Toolkit(QWidget):
         box = column(home, 26, 16)
         logo = label("")
         logo.setPixmap(QApplication.windowIcon().pixmap(36, 36))
+        available = word_pdf.installed()
+        saved = self.preferences.value("wordPDFEngine")
+        self.word_engine = (
+            saved
+            if saved in (word_pdf.WORD, word_pdf.LIBRE)
+            else (word_pdf.WORD if available else word_pdf.LIBRE)
+        )
+        self.word_button = QPushButton("Word 排版")
+        self.word_button.setCursor(Qt.PointingHandCursor)
+        menu = QMenu(self.word_button)
+        choices = QActionGroup(menu)
+        for name, hint in (
+            (word_pdf.WORD, "核对页数" if available else "未安装"),
+            (word_pdf.LIBRE, "请核对分页"),
+        ):
+            option = menu.addAction(f"{name} · {hint}")
+            option.setCheckable(True)
+            option.setChecked(name == self.word_engine)
+            option.setEnabled(name != word_pdf.WORD or available)
+            option.setData(name)
+            choices.addAction(option)
+        choices.triggered.connect(self.choose_word_engine)
+        self.word_button.setMenu(menu)
+        self.word_button.setToolTip("DOC 和 DOCX 转 PDF · " + self.word_engine)
         self.wheel_mode = Picker()
         self.wheel_mode.setAccessibleName("资源管理器快捷盘")
         self.wheel_mode.addItem("原地按住半秒再拖", "hold")
@@ -893,6 +919,7 @@ class Toolkit(QWidget):
                 label("File Toolkit", "title"),
                 None,
                 button("粘贴  Ctrl+V", self.paste_clipboard),
+                self.word_button,
                 label("快捷盘", "small"),
                 self.wheel_mode,
             )
@@ -961,6 +988,11 @@ class Toolkit(QWidget):
         box.addWidget(self.empty)
         box.addLayout(self.grid, 1)
         self.category("常用")
+
+    def choose_word_engine(self, action):
+        self.word_engine = action.data()
+        self.preferences.setValue("wordPDFEngine", self.word_engine)
+        self.word_button.setToolTip("DOC 和 DOCX 转 PDF · " + self.word_engine)
 
     def category(self, title):
         self.group = title
@@ -1284,7 +1316,7 @@ class Toolkit(QWidget):
                 if image.width() * image.height() > 90_000_000:
                     raise ValueError("截图过大，请缩小后重试。")
                 if starting:
-                    created = Workspace()
+                    created = Workspace(word_engine=self.word_engine)
                 work = created or self.work
                 image_file = work.root / "剪贴板.png"
                 n = 1
@@ -1411,7 +1443,7 @@ class Toolkit(QWidget):
             if not self.can_leave():
                 return
             self.home()
-        self.work = workspace or Workspace()
+        self.work = workspace or Workspace(word_engine=self.word_engine)
         self.hint.setText("也可直接拖到下方工具")
         self.batch_choice = None
         self.work.ocr.progress = self.progress.emit
@@ -2250,10 +2282,24 @@ class Toolkit(QWidget):
             self.set_status(self.note.text())
         if self.product:
             title = self.input_title()
+            sources = self.files
             if self.product.documents:
                 n, name, page, count = self.product.document(self.page)
-                title = f"{n + 1}/{len(self.product.documents)}  {name}  ·  第 {page + 1}/{count} 页"
+                sources = [self.files[n]]
+                title = f"{n + 1}/{len(self.product.documents)}  {name}"
                 self.note.setText("分别保存到新文件夹，遇重名自动编号。")
+            mode = ""
+            if self.tools.currentData() == "pdf" and any(
+                path.suffix.lower() in word_pdf.EXTENSIONS for path in sources
+            ):
+                mode = (
+                    "Microsoft Word · 已核对页数"
+                    if self.work.word_engine == word_pdf.WORD
+                    else "LibreOffice · 请核对分页"
+                )
+                title += "  ·  " + mode
+            if self.product.documents:
+                title += f"  ·  第 {page + 1}/{count} 页"
             if self.quick:
                 self.card.describe(title)
             self.set_status(
@@ -2261,10 +2307,12 @@ class Toolkit(QWidget):
                 if self.saved
                 else title
                 if self.product.documents
-                else self.card.volume.text()
+                else (mode + "  ·  " if mode else "") + self.card.volume.text()
             )
             if not self.saved and not self.product.documents:
-                self.status.setToolTip(self.card.volume.toolTip())
+                self.status.setToolTip(
+                    (mode + "\n" if mode else "") + self.card.volume.toolTip()
+                )
 
     def remember_folder(self, folder):
         # A menu shortcut, never a new default. Paths stay in this session.

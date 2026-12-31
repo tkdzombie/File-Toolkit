@@ -1,3 +1,9 @@
+if __name__ == "__main__":
+    # PyInstaller must route a Word worker before importing Qt or starting the UI.
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+
 import sys
 from pathlib import Path
 

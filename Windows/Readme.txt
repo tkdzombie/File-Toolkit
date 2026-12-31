@@ -1,4 +1,4 @@
-File Toolkit 2.3.0   /   Windows x64
+File Toolkit 2.3.1   /   Windows x64
 解压整个文件夹，然后双击 File Toolkit.exe。请保留 _internal 和 Office 文件夹。
 拖入文件，看过预览后改名、选保存位置，再点「确认导出」。同名文件自动编号。
 多份 Word、Excel 或 PPT 默认分别转 PDF。照片默认合成一份，可在预览中切换。
@@ -15,11 +15,15 @@ Ctrl+Shift+C 复制当前页图片。多页识别可以只复制本页，也可�
 拖入 SVG 默认转 JPG，快捷盘还可选透明 PNG 或 PDF。
 点托盘图标恢复预览，在预览顶部可直接换工具。右击托盘图标可粘贴截图或退出。
 不需要快捷盘时，在首页选择「仅保留托盘」。
-轻量版的 Office 转 PDF 需要安装 64 位 LibreOffice。完整版已内置。
+首页「Word 排版」可选择 Microsoft Word 或 LibreOffice，重新导入时生效。
+已安装桌面版 Microsoft Word 时，默认用它导出普通 DOC 和 DOCX，并核对页数。
+Word 导出失败或页数不一致时会停止。只用 Word 打开可信文档，请先保存原件中的修改。
+LibreOffice 排版可能不同，请在预览中核对页末图片和图注。完整版内置 LibreOffice，
+轻量版使用兼容模式或转换 Excel 和 PPT 时需另装 64 位 LibreOffice。
 裁剪只改变 PDF 可见范围。灰度及有损压缩会使页面变为图片。请保留原件。
 
 Project and corresponding build instructions
-https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.3.0/Windows
+https://github.com/tkdzombie/File-Toolkit/tree/windows-v2.3.1/Windows
 
 Third-party notices and license terms are in Notices, _internal and Office (when included).
 Qt for Python and Qt are dynamically linked under LGPLv3. Recipients may replace the

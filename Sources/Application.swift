@@ -4,7 +4,7 @@ import Combine
 
 @MainActor
 final class ToolkitApplication: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
-    let desk = Desk()
+    let desk = Desk(wordEngine: .preferred)
     private lazy var status = WheelStatus(desk: desk) { [weak self] in self?.showWindow() }
     private lazy var wheel = FinderWheel(desk: desk) { [weak self] in
         DispatchQueue.main.async { self?.status.show() }

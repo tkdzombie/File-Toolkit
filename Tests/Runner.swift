@@ -108,7 +108,7 @@ enum Runner {
             ("workflow", { try await WorkflowTests.main() }),
             ("engine", { try EngineTests.main() }),
             ("crop", { CropTests.main() }),
-            ("word", { try WordTests.main() }),
+            ("word", { try await WordTests.main() }),
             ("effects", { try EffectsTests.main() }),
             ("office", { try OfficeTests.main() }),
             ("text", { try TextTests.main() }),

@@ -18,6 +18,16 @@
 
 **经常用同一套设置？** 按 `⌘K` 搜索「合同对比」「PDF to Excel」或「SVG → PNG」。指定图片格式时会直接选好输出格式。右键工具可「固定到常用」。在预览里点闪电可记住设置，右键工具可「清除拖入设置」。
 
+### Word 转 PDF 的分页
+
+Mac 4.2.2 起，首页右上角「Word 排版」可选择 DOC 和 DOCX 转 PDF 使用的程序。改动从下一次导入生效，已打开的预览保持原样。
+
+- **Microsoft Word**　已安装时默认使用。先保存 Word 中的修改，再把 DOC 或 DOCX 拖进来。File Toolkit 让 Word 只读打开临时副本，重新分页并导出 PDF。它会核对 Word 统计的页数与 PDF 实际页数。两者不一致或 Word 报错时停止导出。页数相同也可能存在位置差异，重要文件仍建议预览页末图片、表格和签名。
+- **首次授权**　macOS 可能请求允许 File Toolkit 控制 Microsoft Word。Word 也可能请求访问专用于临时 PDF 的 `~/Library/Caches/File Toolkit/Word PDF` 文件夹。若拒绝了自动化权限，可在「系统设置 → 隐私与安全性 → 自动化」中调整。
+- **旧版 DOC**　只用 Word 处理来源可信的原稿。导出前会检查 DOC 的文件目录，发现宏存储、嵌入的 OLE 对象、加密或无法识别的结构时会停止。普通内嵌图片可直接转换。遇到不支持的文件，可用 Word 另存为无宏 DOCX，或选择 LibreOffice 预览。
+- **外部资源**　含宏、数字签名或链接图片、外部模板的 DOCX 会在交给 Word 前停止。普通网页超链接可以保留在源文件中。请用已嵌入资源的无宏副本，或在 Word 中直接导出。
+- **LibreOffice**　未安装 Word 时默认使用。字体、行距和页末空间的计算差异可能影响分页，图和图注可能一起移到下一页。拖入转 PDF 时会先显示预览，即使已开启「拖入即导出」。核对无误后按 `⌘S`。
+
 ## 访达快捷盘
 
 让 File Toolkit 停在首页，或关闭主窗口。在访达中原地按住文件约半秒，再轻轻拖起。直接拖走或在文件夹上停留都不会触发。指向工具后松手，菜单栏下方会弹出预览。移回圆心再松手可取消。
@@ -124,7 +134,7 @@
 从[发行页](https://github.com/tkdzombie/File-Toolkit/releases/latest)下载适用于 Apple 芯片的版本。解压后，将 **File Toolkit.app** 移到个人的「应用程序」文件夹。应用不会自动更改文件关联。
 
 - **完整版** 内置 LibreOffice，适合需要 Office 转 PDF 或排版预览的用户。
-- **轻量版** 可直接拆合新版 Office 文档、汇总表格、提取图片和瘦身。要转换或预览 Office、RTF、OpenDocument、CSV 和 TSV 的页面，需另外安装 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
+- **轻量版** 可直接拆合新版 Office 文档、汇总表格、提取图片和瘦身。4.2.2 起，有 Microsoft Word 即可将普通 DOC 和 DOCX 转成 PDF。其他 Office 格式的转换与预览以及 RTF、OpenDocument、CSV 和 TSV 页面仍需 [LibreOffice](https://www.libreoffice.org/download/)，可放在 `/Applications` 或 `~/Applications`。
 
 发行包已在 macOS 27.3.1 实测，采用本地临时签名，未经 Apple 公证。其他 Mac 可能阻止打开，可在目标 Mac 上从源码构建。
 

@@ -2,6 +2,22 @@
 
 测试机使用 Apple 芯片、macOS 27.3.1（26C91）、Apple Swift 6.4.4。使用合成的中文、英文、数字、表格、矢量、照片和混合扫描样本。未使用用户原稿。
 
+## Mac 4.2.2 · 旧版 DOC 转 PDF
+
+- 在内部测试版 4.2.1 中，选择 Microsoft Word 后拖入旧版 DOC，仍然进入 LibreOffice 预览。4.2.2 用带标题、表格、24 行正文、插图和图注的合成 DOC 回归测试，确认直接导出使用 Microsoft Word，图注留在第一页，原件字节不变。
+- 离线测试检查普通 DOC、带有模拟宏存储目录项的副本和只剩文件头的副本。后两者在启动 Word 前被拒绝。
+- 开启 `TOOLKIT_TEST_WORD=1` 后，Word、Office 批量转换、快捷盘、取消、瘦身流程、Word 排版、Office 格式、文档拆合、拆分边界和拆合流程共 10 组测试通过。
+
+## Mac 4.2.1 · Word 转 PDF（内部测试版）
+
+用同一份 A4 测试稿对照两个程序。正文共 44 行，宋体 12 磅，单倍行距，四边页边距均为 25.4 毫米。在这台 Mac 上，4.2.0 的 LibreOffice 将末 4 行排到了第二页，Microsoft Word 16.109.1 显示 1 页。两份 PDF 嵌入的字体均为 SimSun。单独用 38 行样例测量，末行位置已相差约 24 毫米。
+
+![两版转换的实际页面，色块标出最后四行](WordPagination.png)
+
+- 分别在 Word 界面选择「最适合打印」和通过新版的 Word 转换器导出 38 行与 44 行的样例。每对 PDF 用 Poppler 以 90 dpi 和 144 dpi 渲染，同一分辨率下的 PNG 逐字节相同。
+- 在装有 Microsoft Word 和宋体的 Mac 上运行 `TOOLKIT_TEST_WORD=1 ./test.sh word`。验证首页直接导出保留最后一行、PDF 沿用预览原始数据、DOCX 原件不变。快捷盘按顺序导入单页 DOCX、XLSX 和带手动分页符的 DOCX，得到 1 + 1 + 2 页。外链图片触发错误时不输出半批文件。
+- 默认测试使用 LibreOffice，覆盖兼容模式先预览、确认后保存和损坏文档处理。应用包的离线自检仍使用内置 LibreOffice，无需 Word 授权。
+
 ## 4.2.0 与 Windows 2.3.0
 
 ### 预览、改名与复制

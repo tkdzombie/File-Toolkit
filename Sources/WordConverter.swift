@@ -2,7 +2,8 @@ import Foundation
 import CoreGraphics
 import Darwin
 
-/// Runs synchronously on an export worker. No running Office session is touched.
+/// Runs synchronously on an export worker. Keep the whole batch private until
+/// both renderers have finished and all inputs and outputs have been checked.
 enum WordConverter {
     private struct ConversionError: LocalizedError {
         let message: String
@@ -96,18 +97,15 @@ enum WordConverter {
 
     }
 
-    /// One disposable LibreOffice process per small batch. Use independent,
-    /// unpredictable basenames so same-named documents cannot overwrite one another.
-    static func convert(_ jobs: [Conversion], format: OfficeFile = .pdf) throws {
+    static func convert(_ jobs: [Conversion], format: OfficeFile = .pdf,
+                        wordEngine: WordPDFEngine = .libreOffice) throws {
         guard !jobs.isEmpty else { return }
-        guard let engine = executable else {
-            throw ConversionError("请将 LibreOffice 安装到“应用程序”文件夹，然后重试。")
-        }
         let fm = FileManager.default
         let scratch = try Scratch()
         defer { scratch.clean() }
         let work = scratch.root
-        var inputs = [URL](), sources = [URL: FileStamp]()
+        var office = [URL](), native = [Conversion](), outputs = [URL]()
+        var sources = [URL: FileStamp]()
         var targets = Set<URL>()
         for job in jobs {
             try Task.checkCancellation()
@@ -128,9 +126,49 @@ enum WordConverter {
             let staged = scratch.url(UUID().uuidString + "." + ext)
             try fm.copyItem(at: source, to: staged)
             try verify(staged, original: job.source)
-            inputs.append(staged)
+            let output = staged.deletingPathExtension().appendingPathExtension(format.rawValue)
+            if format == .pdf && wordEngine.renderer(for:ext) == .microsoft {
+                try MicrosoftWordPDF.validate(staged)
+                native.append(Conversion(source:staged, target:output))
+            } else {
+                office.append(staged)
+            }
+            outputs.append(output)
         }
         try Task.checkCancellation()
+        if !office.isEmpty { try libreOffice(office, format:format, work:work) }
+        for item in native {
+            try Task.checkCancellation()
+            try MicrosoftWordPDF.export(item.source, to:item.target)
+        }
+        for (job, output) in zip(jobs, outputs) {
+            let failure = ConversionError("无法转换“\(job.source.lastPathComponent)”。请检查文件是否损坏或加密。")
+            guard try FileStamp(output)?.regular == true else { throw failure }
+            if format == .pdf {
+                guard let pdf = CGPDFDocument(output as CFURL), pdf.numberOfPages > 0 else { throw failure }
+            } else { try verify(output,original:job.source) }
+        }
+        for (file, version) in sources where try !version.sameContents(as: FileStamp(file)) {
+            throw ConversionError("转换期间文档有变化，请重新导入。")
+        }
+        var published = [URL]()
+        do {
+            for (job, output) in zip(jobs, outputs) {
+                try Task.checkCancellation()
+                try fm.moveItem(at: output, to: job.target)
+                published.append(job.target)
+            }
+        } catch {
+            for url in published { try? fm.removeItem(at: url) }
+            throw error
+        }
+    }
+
+    private static func libreOffice(_ inputs: [URL], format: OfficeFile, work: URL) throws {
+        guard let engine = executable else {
+            throw ConversionError("请使用完整版，或将 LibreOffice 安装到“应用程序”文件夹后重试。")
+        }
+        let fm = FileManager.default
         let profile = work.appendingPathComponent("profile", isDirectory: true)
         let user = profile.appendingPathComponent("user", isDirectory: true)
         try fm.createDirectory(at: user, withIntermediateDirectories: true)
@@ -160,29 +198,8 @@ enum WordConverter {
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         try ProcessRunner.run(task,seconds:Double(180 + 15 * (inputs.count - 1)),timeout:"转换超时。请尝试将较大的文档分段导出。")
-        var outputs = [URL]()
-        for (i,input) in inputs.enumerated() {
-            let output = input.deletingPathExtension().appendingPathExtension(format.rawValue)
-            let failure = ConversionError("无法转换“\(jobs[i].source.lastPathComponent)”。请检查文件是否损坏或加密。")
-            guard task.terminationStatus == 0, fm.fileExists(atPath: output.path) else { throw failure }
-            if format == .pdf {
-                guard let pdf = CGPDFDocument(output as CFURL), pdf.numberOfPages > 0 else { throw failure }
-            } else { try verify(output,original:jobs[i].source) }
-            outputs.append(output)
-        }
-        for (file, version) in sources where try !version.sameContents(as: FileStamp(file)) {
-            throw ConversionError("转换期间文档有变化，请重新导入。")
-        }
-        var published = [URL]()
-        do {
-            for (job, output) in zip(jobs, outputs) {
-                try Task.checkCancellation()
-                try fm.moveItem(at: output, to: job.target)
-                published.append(job.target)
-            }
-        } catch {
-            for url in published { try? fm.removeItem(at: url) }
-            throw error
+        guard task.terminationStatus == 0 else {
+            throw ConversionError("LibreOffice 转换失败，请检查文件是否损坏或加密。")
         }
     }
 

@@ -40,7 +40,10 @@ final class WheelPreview {
 
     var sourceTitle: String {
         let current = work.current.map(work.original) ?? files.first
-        let name = current?.lastPathComponent ?? ""
+        var name = current?.lastPathComponent ?? ""
+        if let engine = work.current?.wordEngine {
+            name += engine == .microsoft ? " · Microsoft Word" : " · LibreOffice，请核对分页"
+        }
         guard files.count > 1, let current, let position = files.firstIndex(of: current) else { return name }
         return "\(position + 1)/\(files.count)  \(name)"
     }

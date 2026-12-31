@@ -7,7 +7,7 @@ enum AssemblyTests {
 
     /// Use the same relationship, style and numbering ids for both documents.
     static func fixture(_ target:URL,title:String,color:String,landscape:Bool,photo:Data,header:Bool=true,
-                        extra:String="") throws {
+                        beforePicture:String="",extra:String="") throws {
         try OfficeWriter.package(target,main:"word/document.xml") { p in
             let orient=landscape ? #"w:w="16838" w:h="11906" w:orient="landscape""# : #"w:w="11906" w:h="16838""#
             var parts=[("styles","styles.xml"),("numbering","numbering.xml"),("image","media/picture.png")]
@@ -33,6 +33,7 @@ enum AssemblyTests {
               <w:tcPr><w:tcW w:w="4800" w:type="dxa"/></w:tcPr>
               <w:p><w:r><w:t>Table \(title)</w:t></w:r></w:p>
             </w:tc></w:tr></w:tbl>
+            \(beforePicture)
             <w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="1371600" cy="914400"/>
               <wp:docPr id="1" name="Picture"/><a:graphic><a:graphicData uri="\(b)/picture">
               <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Picture"/><pic:cNvPicPr/></pic:nvPicPr>
@@ -68,15 +69,15 @@ enum AssemblyTests {
         }
     }
 
+    static func data(_ color:CGColor) throws -> Data {
+        let c=CGContext(data:nil,width:240,height:160,bitsPerComponent:8,bytesPerRow:0,
+                        space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                        bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(color)
+        c.fill(.init(x:0,y:0,width:240,height:160))
+        return try PhotoEngine.data(c.makeImage()!,codec:.png,dpi:96,quality:1)
+    }
     static func sample(_ directory:URL) throws -> (URL,URL) {
-        func data(_ color:CGColor) throws -> Data {
-            let c=CGContext(data:nil,width:240,height:160,bitsPerComponent:8,bytesPerRow:0,
-                            space:CGColorSpace(name:CGColorSpace.sRGB)!,
-                            bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-            c.setFillColor(color)
-            c.fill(.init(x:0,y:0,width:240,height:160))
-            return try PhotoEngine.data(c.makeImage()!,codec:.png,dpi:96,quality:1)
-        }
         let a=directory.appendingPathComponent("A.docx"),b=directory.appendingPathComponent("B.docx")
         try fixture(a,title:"Alpha",color:"D91C42",landscape:false,photo:data(.init(red:1,green:0,blue:0,alpha:1)))
         try fixture(b,title:"Beta",color:"215BDC",landscape:true,photo:data(.init(red:0,green:0,blue:1,alpha:1)))

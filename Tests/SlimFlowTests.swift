@@ -68,6 +68,10 @@ enum SlimFlowTests {
                    desk.resultDetail.contains("→") && ExportJob.bytes(file)<ExportJob.bytes(receipt.files[0]),"单份原格式、设置重用与节省体积")
         desk.continueWith(.word)
         try await BatchTests.wait(desk)
+        try expect(desk.result == nil && desk.tool == .word && desk.current?.wordEngine == .libreOffice &&
+                   desk.current.map(desk.original) == file,"兼容排版继续转 PDF 时先预览瘦身副本")
+        desk.quickSave()
+        try await BatchTests.wait(desk)
         guard let pdf=desk.result,let pages=PDFDocument(url:pdf),pages.pageCount>0,let text=pages.string else {
             throw DeskError(desk.error ?? "没有转换出 PDF")
         }

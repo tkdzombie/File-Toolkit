@@ -15,7 +15,7 @@
 
 | 工具 | 用途与边界 |
 | --- | --- |
-| 转 PDF | 导入 DOC、DOCX、XLS、XLSX、PPT、PPTX、RTF、ODT、ODS、ODP、TXT、Markdown、CSV、TSV 和图片。Office 排版取决于本机字体和 LibreOffice 的兼容性。 |
+| 转 PDF | 导入 DOC、DOCX、XLS、XLSX、PPT、PPTX、RTF、ODT、ODS、ODP、TXT、Markdown、CSV、TSV 和图片。Mac 4.2.2 起，普通 DOC 和 DOCX 默认用已安装的 Microsoft Word 导出并核对页数。首页「Word 排版」可切换为 LibreOffice，使用时请先预览并核对分页再保存。 |
 | 图片转 PDF | 将 JPG、PNG、HEIC、HEIF、TIFF、WebP、BMP 等合为多页文档。可先调整顺序。长截图可选「长图分页」，按 A4 或 Letter 分页。 |
 | 格式互转 | 批量在 Office 新版、97–2003、OpenDocument 中转换同类文档、表格和演示稿。宏、特殊字体、复杂图表和动画可能变化。 |
 | 文档拆合 | 多份同格式的 DOCX、XLSX 或 PPTX 合为一份，或按章节、工作表、幻灯片分组另存。保留可编辑的文档格式。 |

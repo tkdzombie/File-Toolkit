@@ -121,6 +121,15 @@ struct DocumentShortcuts:View {
                     guard !Task.isCancelled, let dim else { return }
                     size = CGSize(width:dim.width*25.4/72,height:dim.height*25.4/72)
                 }
+            if let engine = page.wordEngine, let count = page.sourcePageCount {
+                if engine == .microsoft {
+                    Label("Microsoft Word · 原稿 \(count) 页",systemImage:"checkmark.circle")
+                        .font(.caption).foregroundStyle(Color.dim)
+                } else {
+                    Label("LibreOffice 排版，请核对分页",systemImage:"exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false, vertical:true)
+                }
+            }
             ForEach(actions) { action in
                 Button {
                     if action == .layout { desk.sizePages() }

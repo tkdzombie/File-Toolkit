@@ -200,10 +200,10 @@ final class OPCArchive {
 }
 
 // All offsets are checked against a complete header or descriptor first.
-private extension Data {
+extension Data {
     func ft16(_ pos:Int) -> Int { Int(self[pos]) | (Int(self[pos+1])<<8) }
     func ft32(_ pos:Int) -> Int { ft16(pos) | (ft16(pos+2)<<16) }
-    mutating func ftSet(_ value:Int,at pos:Int) {
+    fileprivate mutating func ftSet(_ value:Int,at pos:Int) {
         for i in 0..<4 { self[pos+i]=UInt8(truncatingIfNeeded:value>>(8*i)) }
     }
 }

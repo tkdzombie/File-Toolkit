@@ -29,7 +29,8 @@ struct Imported {
         }
         return result
     }
-    static func read(_ files: [URL], in temp: URL, rawOffice:Bool=false, update: (String) -> Void) throws -> Imported {
+    static func read(_ files: [URL], in temp: URL, rawOffice:Bool=false,
+                     wordEngine: WordPDFEngine = .libreOffice, update: (String) -> Void) throws -> Imported {
         var result = Imported()
         let fm = FileManager.default
         var staged = [Int: URL]()
@@ -70,7 +71,10 @@ struct Imported {
                         prepared[index] = try FileStamp(document)
                     }
                     if jobs.count > 1 { update("正在批量转换  \(n+1)–\(n+jobs.count) / \(files.count)") }
-                    try WordConverter.convert(jobs)
+                    if jobs.contains(where:{ wordEngine.renderer(for:$0.source.pathExtension) == .microsoft }) {
+                        update("正在用 Microsoft Word 导出 PDF…\n首次使用请允许 File Toolkit 控制 Word")
+                    }
+                    try WordConverter.convert(jobs,wordEngine:wordEngine)
                 }
                 source = staged[n] ?? temp.appendingPathComponent(UUID().uuidString + ".pdf")
                 staged[n] = source
@@ -95,6 +99,7 @@ struct Imported {
             for i in loaded.indices {
                 loaded[i].revision = revision
                 loaded[i].sourcePageCount = loaded.count
+                loaded[i].wordEngine = wordEngine.renderer(for:ext)
                 if let stamp = prepared[n] { loaded[i].convertedFrom = (file, stamp) }
             }
             guard !loaded.isEmpty else { throw DeskError("“\(file.lastPathComponent)”没有可用的页面。") }
@@ -110,8 +115,12 @@ struct Imported {
 final class Desk: ObservableObject {
     private let presetStore:UserDefaults
     @Published private(set) var presets: [Tool:DragPreset]
-    init(presetStore: UserDefaults = .standard) {
+    @Published var wordEngine: WordPDFEngine {
+        didSet { presetStore.set(wordEngine.rawValue, forKey:WordPDFEngine.key) }
+    }
+    init(presetStore: UserDefaults = .standard, wordEngine: WordPDFEngine = .libreOffice) {
         self.presetStore = presetStore
+        self.wordEngine = wordEngine
         presets = DragPreset.fetch(from:presetStore)
     }
     func savePreset() {
@@ -235,7 +244,7 @@ final class Desk: ObservableObject {
     func receiveWheel(_ files: [URL], tool: Tool, format: PictureFormat? = nil) -> Bool {
         let actions = WheelLayout.actions(for: files)
         guard wheelReady, actions.contains(where: { $0.tool == tool && (format == nil || $0.format == format) }) else { return false }
-        let work = Desk(presetStore: presetStore)
+        let work = Desk(presetStore: presetStore, wordEngine: wordEngine)
         work.wheelFolder = savedFolder
         beginPreview(work, files: files, tool: tool, format: format)
         return true
@@ -243,7 +252,7 @@ final class Desk: ObservableObject {
     func pastePreview(from board: NSPasteboard, tool: Tool) throws {
         guard wheelReady else { throw DeskError("请先完成当前任务，再粘贴。") }
         let input = try ClipboardInput(board)
-        let work = Desk(presetStore: presetStore)
+        let work = Desk(presetStore: presetStore, wordEngine: wordEngine)
         do {
             let files = try input.materialize(in: work.temp)
             guard [.word, .text].contains(tool), !WheelLayout.actions(for: files).isEmpty else {
@@ -660,6 +669,7 @@ final class Desk: ObservableObject {
         let stage = session.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let starting = tool == nil || replacing
         let target = starting ? mode : tool
+        let engine = wordEngine
         if target == .sheetRows && !starting && !options.range.isEmpty {
             error="请清除选页后再添加表格。"
             return
@@ -709,9 +719,11 @@ final class Desk: ObservableObject {
                             return (imported,files,work)
                         }
                         if target == .officeAssembly { try OfficeAssembly.validateTypes(Array(knownFiles)+files) }
-                        let fastOffice = canUseOriginals && Tool.resolved(target,files:files) == .officeSlim
+                        let action = Tool.resolved(target,files:files)
+                        let fastOffice = canUseOriginals && action == .officeSlim
                         let imported = try fastOffice ? Imported.officeOriginals(files) :
-                            Imported.read(files, in:stage,rawOffice:target?.readsOfficeDirectly==true,update:update)
+                            Imported.read(files, in:stage,rawOffice:target?.readsOfficeDirectly==true,
+                                          wordEngine:action.pdfOutput ? engine : .libreOffice,update:update)
                         try continuation?.validate()
                         try Task.checkCancellation()
                         return (imported, files,nil)
@@ -763,6 +775,10 @@ final class Desk: ObservableObject {
                 }
                 let saved = presets[requested] != nil && !(requested == .organize && files.count == 1)
                 if direct && starting && (saved || Tool.shouldRun(target, files: files)) {
+                    if requested.pdfOutput && imported.pages.contains(where:{ $0.wordEngine == .libreOffice }) {
+                        toast("LibreOffice 排版可能与 Word 不同，请核对分页后按 ⌘S 保存")
+                        return
+                    }
                     let task = try job()
                     let url = try task.automaticDestination(in: directory)
                     try await run(task, to: url, replace: false)
@@ -1056,6 +1072,10 @@ final class Desk: ObservableObject {
             let bytes = ExportJob.bytes(target)
             let format: (Int64) -> String = { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
             var info = target.hasDirectoryPath ? "\(count) 个文件" : format(bytes)
+            if job.tool == .word, let engine = job.pages.first?.wordEngine,
+               job.pages.allSatisfy({ $0.wordEngine == engine }) {
+                info = "\(engine.rawValue) · \(job.pages.count) 页 · " + info
+            }
             if let rows=job.rowExport { info="\(rows.report.count) 行 · "+info }
             if job.tool == .compress, count == 1 {
                 let old = job.inputBytes
@@ -1164,6 +1184,7 @@ extension Desk {
     fileprivate func renderForTool(_ value:Tool) {
         guard busy==nil else { return }
         let pending=pages.filter(\.isOfficePlaceholder)
+        let engine: WordPDFEngine = value.pdfOutput ? wordEngine : .libreOffice
         let root=temp.appendingPathComponent(UUID().uuidString,isDirectory:true)
         let generation=stopGeneration
         busy="正在生成文档预览…"
@@ -1178,7 +1199,7 @@ extension Desk {
                 guard generation==stopGeneration else { throw CancellationError() }
                 let imported=try await background {
                     let snapshot=try InputSnapshot(pending)
-                    let files=try Imported.read(pending.map(\.source),in:root) { _ in }
+                    let files=try Imported.read(pending.map(\.source),in:root,wordEngine:engine) { _ in }
                     try snapshot.validate()
                     try Task.checkCancellation()
                     return files

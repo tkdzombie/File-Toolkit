@@ -10,6 +10,7 @@ struct Sheet: Identifiable {
     fileprivate var svgSize: CGSize?
     var revision: FileStamp?
     var convertedFrom: (URL, FileStamp)?
+    var wordEngine: WordPDFEngine?
     var sourcePageCount: Int?
     var parentSource: URL?
     // Materialized edits have page index zero in their working copy. Keep

@@ -221,6 +221,20 @@ struct Home: View {
                     Rectangle().fill(Color.line).frame(width: 1, height: 15).padding(.horizontal, 6)
                     DestinationPicker()
                     Menu {
+                        Picker("DOC 和 DOCX 转 PDF", selection:$desk.wordEngine) {
+                            Text(MicrosoftWordPDF.installed ? "Microsoft Word · 核对页数" : "Microsoft Word · 未安装")
+                                .tag(WordPDFEngine.microsoft).disabled(!MicrosoftWordPDF.installed)
+                            Text("LibreOffice · 先预览").tag(WordPDFEngine.libreOffice)
+                                .disabled(!WordConverter.hasOffice)
+                        }.pickerStyle(.inline)
+                        Divider()
+                        Text("请仅用 Word 打开来源可信的文档")
+                    } label: {
+                        Label("Word 排版", systemImage:"doc.text")
+                            .foregroundStyle(desk.wordEngine == .microsoft ? Color.linkInk : Color.dim)
+                    }.menuStyle(.borderlessButton).fixedSize()
+                        .help("DOC 和 DOCX 转 PDF 使用 \(desk.wordEngine.rawValue)，下次导入时生效")
+                    Menu {
                         Picker("访达快捷盘", selection: $desk.wheelMode) {
                             ForEach(WheelMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }.pickerStyle(.inline)

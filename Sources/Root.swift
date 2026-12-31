@@ -94,6 +94,7 @@ struct Root: View {
 }
 
 struct Guide: View {
+    @EnvironmentObject var desk: Desk
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -105,6 +106,7 @@ struct Guide: View {
             }
             Divider()
             row("拖入", "Office 或图片转 PDF，多份 PDF 合并，单份 PDF 打开编辑。")
+            row("Word 排版", "DOC 和 DOCX 可用本机 Microsoft Word 导出并核对页数。用 LibreOffice 时请先检查分页。")
             row("快捷盘", "访达按住半秒再拖，松开预览。首页可改为按 ⌥ 触发或只留菜单栏。")
             row("菜单栏", "拖到图标预览，点标题换工具。点击图标还可粘贴截图取字。")
             row("选工具", "⌘K 搜索。拖到图标直接用，点击图标先预览。")
@@ -116,7 +118,7 @@ struct Guide: View {
             row("下次复用", "点闪电记住设置，右键工具可清除。")
             Divider()
             HStack {
-                Text("本机处理 · \(WordConverter.engineName)")
+                Text("DOC / DOCX 转 PDF · \(desk.wordEngine.rawValue)")
                 if !WordConverter.hasOffice {
                     Link("下载 LibreOffice",destination:URL(string:"https://www.libreoffice.org/download/")!)
                 }

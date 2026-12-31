@@ -1,6 +1,6 @@
-# File Toolkit · Windows 2.3.0
+# File Toolkit · Windows 2.3.1
 
-[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/SHA256SUMS)
+[下载完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/File-Toolkit-2.3.1-win-x64.zip)　[下载轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/File-Toolkit-2.3.1-win-x64-lite.zip)　[校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/SHA256SUMS)
 
 **完整解压 ZIP，双击 File Toolkit.exe。** 保留旁边的文件夹。无需安装 Python 或登录。Windows 可能提示未知发布者，程序尚未签名。
 
@@ -8,9 +8,20 @@
 | --- | --- | --- |
 | 中英文 OCR、可搜索 PDF、扫描件转 Word 和 Excel | 内置 | 内置 |
 | 图片与 PDF 工具、表格汇总、Office 拆合与瘦身 | 内置 | 内置 |
-| Word、Excel、PPT 转 PDF，Office 格式互转 | 内置 LibreOffice | 需另装 [64 位 LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) 到默认目录 |
+| 用桌面版 Microsoft Word 将 DOC、DOCX 转为 PDF | 支持 | 支持 |
+| 未安装 Word 时转换 DOC、DOCX，或转换 Excel、PPT 和其他 Office 格式 | 内置 LibreOffice | 需另装 [64 位 LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) 到默认目录 |
 
 ![Windows 首页](../Docs/Windows/home.png)
+
+## Word 转 PDF
+
+先在 Word 中保存修改，再把 DOC 或 DOCX 拖入首页或快捷盘。预览会显示排版程序。需要换程序时，回到首页点击「Word 排版」，选择后重新导入。下次打开应用时会保留选择。
+
+- **Microsoft Word**　已安装并注册 Windows 桌面版 Word 时默认使用。应用会在独立的 Word 实例里只读打开临时副本，重新分页并导出 PDF。Word 报错或统计的页数和 PDF 不一致时，应用会停止并显示原因。
+- **LibreOffice**　未检测到桌面 Word 时默认使用。字体、行距或页末空间的计算可能与 Word 有差异。请在预览里核对图片、图注和表格，再点「确认导出」。
+- **只读副本**　只用 Word 处理来源可信的文档。遇到含宏、加密或格式不支持的旧版 DOC，可用 Word 另存为无宏 DOCX。若 DOCX 引用了外部图片或模板，请先将资源嵌入文档。
+
+「已核对页数」表示 Word 统计和导出的 PDF 页数相同。图片位置、页末文字和签名仍需查看预览。默认单独保存时保留原始 PDF 数据，选择合并、选页、旋转、加水印等操作时会按设置处理。
 
 ## SVG 转图片
 
@@ -108,17 +119,19 @@ python -m venv .build\win-env
 .\.build\win-env\Scripts\Activate.ps1
 python -m pip install -r Windows\requirements.txt
 .\Windows\build.ps1 -TestLite
-.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.3.0-win-x64.zip -Report .build\full-check
+.\Windows\test-package.ps1 -Archive Releases\Windows\File-Toolkit-2.3.1-win-x64.zip -Report .build\full-check
 ~~~
 
 ## Windows 实测记录
 
-[查看 2.3.0 发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470)
+[查看 2.3.1 发行包测试日志](https://github.com/tkdzombie/File-Toolkit/actions/runs/52914886627)
 
 | GitHub 托管环境 | 轻量版 | 完整版 |
 | --- | --- | --- |
-| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470/job/162676033442) | 121 项通过 | 123 项通过 |
-| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52574803470/job/162680539480) | 121 项通过 | 123 项通过 |
+| [Windows Server 2025 x64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52914886627/job/163820884819) | 127 项通过 | 129 项通过 |
+| [Windows 11 Arm64](https://github.com/tkdzombie/File-Toolkit/actions/runs/52914886627/job/163823535678) | 127 项通过 | 129 项通过 |
+
+**Word 分页测试范围**　两台测试机都没有安装桌面版 Microsoft Word。实测了 Windows COM 组件加载、未安装时的提示和完整版的 LibreOffice 转换。通过模拟 Word 返回结果，检查了只读打开、重新分页、页数不符时停止、批量保存和导出失败后的清理。已安装 Windows 版 Word 的实际分页仍需验证。
 
 两台虚拟机在含中文和空格的路径中解压同一批 x64 发行包。Windows 11 Arm 使用系统的 x64 兼容模式。两边的检查项目和结果逐项一致，覆盖快速翻页、后台解码、连续输入、未同步文件重试、最近位置、剪贴板保护、OCR、表格校对、批量输出和小屏布局。示例均为合成数据。表格校对截图由同一套 Qt 界面离屏渲染，其余截图来自 Windows Server 2025 测试。
 

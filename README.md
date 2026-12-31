@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
+  <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/File-Toolkit-2.3.1-win-x64.zip"><img src="Docs/Brand/windows.png" width="146" alt="下载 Windows x64 完整版"></a>&nbsp;&nbsp;
   <a href="https://github.com/tkdzombie/File-Toolkit/releases/download/v4.2.2/File-Toolkit-4.2.2-arm64.zip"><img src="Docs/Brand/mac.png" width="146" alt="下载 Apple 芯片 Mac 完整版"></a>
 </p>
 
 <p align="center">
-  <a href="Windows/README.md">Windows 2.3.0</a> · <a href="Docs/Guide.md">macOS 4.2.2</a> · <a href="#安装">轻量版与安装说明</a>
+  <a href="Windows/README.md">Windows 2.3.1</a> · <a href="Docs/Guide.md">macOS 4.2.2</a> · <a href="#安装">轻量版与安装说明</a>
 </p>
 
 <p align="center">
@@ -35,6 +35,8 @@
 ## Windows 快速操作
 
 在资源管理器里**原地按住文件半秒再拖**，指向工具后松手。托盘预览可以切换工具、改名和选位置，点「确认导出」才保存。也可改为只在按住 Alt 时触发，或「仅保留托盘」。
+
+**[Word 转 PDF](Windows/README.md#word-转-pdf)**　默认使用已安装的桌面版 Microsoft Word，导出 DOC 和 DOCX 后核对页数。可在首页「Word 排版」切换程序。用 LibreOffice 时请先检查图注、表格和页末文字。
 
 **批量转 PDF**　多份 Office 文档默认分别保存，也能合成一份。生成预览时就能选位置。预览就绪后可把文件夹直接拖到「保存到」一栏。
 
@@ -76,9 +78,9 @@
 
 ### Windows x64
 
-[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/File-Toolkit-2.3.0-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.0/SHA256SUMS)
+[完整版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/File-Toolkit-2.3.1-win-x64.zip) · [轻量版](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/File-Toolkit-2.3.1-win-x64-lite.zip) · [校验值](https://github.com/tkdzombie/File-Toolkit/releases/download/windows-v2.3.1/SHA256SUMS)
 
-完整解压 ZIP，双击 **File Toolkit.exe**。两版都内置中英文 OCR。需要 Word、Excel、PPT 转 PDF 或 Office 格式互转，建议下载完整版。轻量版执行这些操作需安装 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
+完整解压 ZIP，双击 **File Toolkit.exe**。两版都内置中英文 OCR。已安装桌面版 Word 时，两版都能将普通 DOC、DOCX 转为 PDF。未安装 Word 或需要转换 Excel、PPT 时，建议下载内置 LibreOffice 的完整版。轻量版执行这些操作需另装 64 位 LibreOffice。程序未使用商业代码签名，Windows 可能提示未知发布者。
 
 ### macOS
 

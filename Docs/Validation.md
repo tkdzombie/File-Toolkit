@@ -2,6 +2,12 @@
 
 测试机使用 Apple 芯片、macOS 27.3.1（26C91）、Apple Swift 6.4.4。使用合成的中文、英文、数字、表格、矢量、照片和混合扫描样本。未使用用户原稿。
 
+## Windows 2.3.1 · Word 转 PDF
+
+- [Windows 发行包测试](https://github.com/tkdzombie/File-Toolkit/actions/runs/52914886627)在 Windows Server 2025 x64 和 Windows 11 Arm64 的 x64 兼容模式下，各通过轻量版 127 项、完整版 129 项。主窗口和托盘均显示 Word 转 PDF 使用的排版程序。
+- 两台机器均未安装桌面版 Word。验证了独立进程检测缺少 Word、兼容模式转换、中文路径和重复文件。模拟 Word 返回 1 页而 PDF 有 2 页时阻止导出。实测不包含 Windows 版 Word 的排版结果。
+- 另用带页底插图、图注和手动分页符的合成 DOC 与 DOCX，在本机用 Mac 版 Word 生成对照 PDF。把这两份 PDF 交给 Windows 版的 Qt 预览和保存流程，单份与批量输出均保留原始 PDF 字节。
+
 ## Mac 4.2.2 · 旧版 DOC 转 PDF
 
 - 在内部测试版 4.2.1 中，选择 Microsoft Word 后拖入旧版 DOC，仍然进入 LibreOffice 预览。4.2.2 用带标题、表格、24 行正文、插图和图注的合成 DOC 回归测试，确认直接导出使用 Microsoft Word，图注留在第一页，原件字节不变。
